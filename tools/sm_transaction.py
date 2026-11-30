@@ -4,6 +4,14 @@ Close SuperMemo before use. The lock coordinates these Python writers only.
 After a process interruption, call recover(collection) before reading/writing.
 Backups are retained until all replacements and the committed journal are saved.
 This handles process interruptions, not a guaranteed power-loss filesystem protocol.
+
+The lock file is transient: it exists only while a commit/recover critical section
+runs, and every exit path (success, rollback, exception, interruption) removes it.
+SuperMemo 19 reads a surviving `.sm-write.lock` as "collection in use" and reports
+errors, so the file must never outlive the operation. Because Windows refuses to
+unlink a file that still has an open handle, removal happens after unlocking and
+is guarded by a file identity check (device + file index) so a competitor that
+grabbed the same path in that gap keeps its own lock file.
 """
 from contextlib import contextmanager
 import json
@@ -14,14 +22,38 @@ import tempfile
 TRANSACTION = '.sm-transaction'
 LOCK = '.sm-write.lock'
 
+# A handle can lock a file that a competitor unlinked first; the identity check
+# detects that and the acquisition retries against the live file.
+LOCK_ATTEMPTS = 8
+
 
 class RecoveryRequired(RuntimeError):
     pass
 
 
-@contextmanager
-def _locked(root):
-    with open(root / LOCK, 'a+b') as stream:
+def _identity(stat_result):
+    """Identity of an open handle or a path: filesystem id + inode / file index.
+
+    Zero values mean the filesystem cannot report an index; callers then treat
+    "path still exists" as the only available evidence.
+    """
+    return (stat_result.st_dev, stat_result.st_ino)
+
+
+def _same_file(path, identity):
+    try:
+        actual = _identity(os.stat(path))
+    except OSError:
+        return False
+    if not actual[1] or not identity[1]:
+        return path.exists()
+    return actual == identity
+
+
+def _lock_handle(path):
+    """Open `path` (creating it) and take the non-blocking exclusive OS lock."""
+    stream = open(path, 'a+b')
+    try:
         stream.seek(0, 2)
         if not stream.tell():
             stream.write(b'\0')
@@ -33,14 +65,60 @@ def _locked(root):
         else:
             import fcntl
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        stream.close()
+        raise
+    return stream, _identity(os.fstat(stream.fileno()))
+
+
+def _unlock_handle(stream):
+    try:
+        stream.seek(0)
+        if os.name == 'nt':
+            import msvcrt
+            msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream, fcntl.LOCK_UN)
+    finally:
+        stream.close()
+
+
+def _release(path, stream, identity):
+    """Drop the lock, then delete the lock file so SuperMemo stays unaffected.
+
+    The unlink runs even if unlocking raises, because a surviving lock file breaks
+    SuperMemo. It is best effort by construction: if another writer replaced or
+    took over the path, the file on disk is no longer the one we locked and is
+    left in place (it is that writer's lock, not our leftover).
+    """
+    try:
+        _unlock_handle(stream)
+    finally:
         try:
-            yield
-        finally:
-            stream.seek(0)
-            if os.name == 'nt':
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(stream, fcntl.LOCK_UN)
+            if _same_file(path, identity):
+                os.unlink(path)
+        except OSError:
+            # Still held open by a competitor: theirs to remove, not ours.
+            pass
+
+
+@contextmanager
+def _locked(root):
+    path = Path(root) / LOCK
+    for _ in range(LOCK_ATTEMPTS):
+        stream, identity = _lock_handle(path)
+        if _same_file(path, identity):
+            break
+        # We locked a file that was already unlinked by a competitor; drop it
+        # and race for the live path instead of running unserialised.
+        _unlock_handle(stream)
+    else:
+        raise OSError('write lock at %s keeps being replaced; retry the operation' % path)
+    try:
+        yield
+    finally:
+        _release(path, stream, identity)
 
 
 def assert_ready(collection):
@@ -119,6 +197,10 @@ def commit_files(collection, mapping):
 
     A crash leaves a pending journal. Recovery is explicit and idempotent.
     Does not coordinate with SuperMemo or lock a caller's preceding reads.
+
+    The `.sm-write.lock` guard is removed on every exit path (normal commit,
+    rollback, and exception) by `_locked`, so a successful call leaves the
+    collection directory exactly as SuperMemo expects it.
     """
     root = Path(collection).resolve(strict=True)
     prepared, seen = [], set()
@@ -197,5 +279,14 @@ if __name__ == '__main__':
     if args.command == 'recover':
         print(recover(args.collection))
     else:
-        assert_ready(args.collection)
-        print('ready')
+        # Taking the lock does two jobs here: it proves no writer is live, and it
+        # removes a lock file left behind by a killed process (which SuperMemo
+        # would otherwise report as "collection in use").
+        root = Path(args.collection).resolve()
+        stale = (root / LOCK).exists()
+        try:
+            with _locked(root):
+                assert_ready(root)
+        except OSError as exc:
+            raise SystemExit('busy: %s' % exc) from None
+        print('ready (stale lock removed)' if stale else 'ready')
