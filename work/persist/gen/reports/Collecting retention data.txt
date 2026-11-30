@@ -1,0 +1,13 @@
+SuperMemo Report
+   Activity: Collecting retention data
+   Collection: c:\supermemo\systems\extest
+   Date: Sunday, November 22, 2026, 1:49:15 AM
+   SuperMemo 19 (Build 19.01, Oct 7, 2023)
+
+Retention data errors can be ignored
+
+Process completed at 1:49:15 AM in 00:00:00 sec (Sunday, November 22, 2026)
+
+NO ERRORS (Collecting retention data)
+
+____________________________________________________________

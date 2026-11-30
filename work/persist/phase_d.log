@@ -1,0 +1,6 @@
+snapshot after_edit: 110 files -> F:\Projects\逆向\work\persist\hash_after_edit.csv
+posting WM_CLOSE to TElWind 0xb01c30
+process gone after 2s
+windows left for pid 23648: []
+snapshot after_close: 63 files -> F:\Projects\逆向\work\persist\hash_after_close.csv
+sm19 windows still on desktop: [(38796, 'Concept: EXTEST'), (38796, 'extest (SuperMemo 19: c:\\supermemo\\systems\\)')]

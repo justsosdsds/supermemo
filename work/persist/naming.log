@@ -1,0 +1,6 @@
+launched pid 41968
+ELEMENT TITLE: 'AAA first paragraph BBB second paragraph CCC third paragraph'
+after PgDn #1 title=['BBB second paragraph']
+after PgDn #2 title=['AAA first paragraph  <P></P><SPAN> <P>BBB <SPAN class=cloze>[.]</SPAN> paragraph</P> <P></SPAN>CCC third paragraph']
+after PgDn #3 title=['AAA first paragraph  <P></P><SPAN> <P>BBB <SPAN class=cloze>[.]</SPAN> paragraph</P> <P></SPAN>CCC third paragraph']
+closed after 1s

@@ -1,0 +1,15 @@
+copied C:\supermemo\systems\EX_PERSIST -> C:\supermemo\systems\EX_PERSIST3
+bodies before: ['1.HTM', '3.HTM', '4.HTM']
+launched pid 23444
+dialog 'Question' -> Enter
+element now: ['AAA first paragraph BBB second paragraph CCC third paragraph']
+  click (1851, 321) (surface (1176, 291, 1350, 821))
+  title after typing: ['AAA first paragraph BBB second paragraph CCC third paragraph']
+element now: ['AAA first paragraph BBB second paragraph CCC third paragraph']
+  click (1851, 321) (surface (1176, 291, 1350, 821))
+  title after typing: ['AAA first paragraph BBB second paragraph CCC third paragraph']
+closed after 2s
+bodies after: ['2.HTM', '3.HTM', '4.HTM']
+  2.HTM      123  b'AAA first paragraph \r\n<P></P><SPAN>\r\n<P>XYZZBBB <SPAN class=cloze>[...]</SPAN> paragraph</P>\r\n<P></SPAN>CCC third paragr'
+  3.HTM      109  b'AAA first paragraph \r\n<P></P><SPAN class=extract>\r\n<P>BBB second paragraph</P>\r\n<P></SPAN>CCC third paragraph'
+  4.HTM      135  b'AAA first paragraph \r\n<P></P><SPAN class=extract>\r\n<P>BBB <SPAN class=clozed>second</SPAN> paragraph</P>\r\n<P></SPAN>CCC '

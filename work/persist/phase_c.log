@@ -1,0 +1,44 @@
+windows of pid 23648: [('TMyFindDlg', 'Find elements'), ('TElWind', 'AAA first paragraph BBB second paragraph CCC third paragraph'), ('TProgressBox', 'Collecting retention data'), ('TStatBar', ''), ('TContents', 'EXTEST'), ('TApplication', 'EX_PERSIST (SuperMemo 19: c:\\supermemo\\systems\\)'), ('Internet Explorer_Hidden', '')]
+start elements\2.HTM len=119 sha=ae1e3c4342303309
+start elements\3.HTM len=109 sha=244a3f27d6fb6b7f
+start elements\4.HTM len=135 sha=46ce19967ee82c96
+closing Find dialog 0x482130
+progress box 0x20243a buttons: [('Cancel', (1459, 768, 190, 50))]
+  still present, trying WM_CLOSE
+progress boxes now: []
+force_fg(0xb01c30) ret=True foreground=True now=['AAA first paragraph BBB second paragraph CCC third paragraph']
+  0x8e2226 TBitBtn rect=(1380, 1144, 165, 52) 'Add new'
+  0x3019fc TBitBtn rect=(1160, 1144, 220, 52) 'Learn'
+  0x242224 TPanel rect=(1545, 1144, 1007, 52) ''
+    0xb125ee TTabControl rect=(1545, 1170, 1007, 26) ''
+    0xce1b18 TToolBar rect=(1545, 1144, 1007, 52) ''
+  0xb125ee TTabControl rect=(1545, 1170, 1007, 26) ''
+  0xce1b18 TToolBar rect=(1545, 1144, 1007, 52) ''
+  0x6425da TToolBar rect=(1165, 237, 1382, 29) ''
+    0x4d1bca TPanel rect=(2150, 237, 397, 29) 'EX_PERSIST (SuperMemo 19: c:\\supermemo\\systems\\)'
+    0xfa1682 TEdit rect=(1950, 237, 200, 29) 'Root: EXTEST'
+  0x4d1bca TPanel rect=(2150, 237, 397, 29) 'EX_PERSIST (SuperMemo 19: c:\\supermemo\\systems\\)'
+  0xfa1682 TEdit rect=(1950, 237, 200, 29) 'Root: EXTEST'
+  0x781626 TScrollBox rect=(1160, 271, 1392, 883) ''
+    0xd91330 Shell Embedding rect=(1176, 291, 1350, 821) ''
+      0x9a01f2 Shell DocObject View rect=(1176, 291, 1350, 821) ''
+        0x47118a Internet Explorer_Server rect=(1176, 291, 1350, 821) ''
+      0x47118a Internet Explorer_Server rect=(1176, 291, 1350, 821) ''
+    0x9a01f2 Shell DocObject View rect=(1176, 291, 1350, 821) ''
+      0x47118a Internet Explorer_Server rect=(1176, 291, 1350, 821) ''
+    0x47118a Internet Explorer_Server rect=(1176, 291, 1350, 821) ''
+  0xd91330 Shell Embedding rect=(1176, 291, 1350, 821) ''
+    0x9a01f2 Shell DocObject View rect=(1176, 291, 1350, 821) ''
+      0x47118a Internet Explorer_Server rect=(1176, 291, 1350, 821) ''
+    0x47118a Internet Explorer_Server rect=(1176, 291, 1350, 821) ''
+  0x9a01f2 Shell DocObject View rect=(1176, 291, 1350, 821) ''
+    0x47118a Internet Explorer_Server rect=(1176, 291, 1350, 821) ''
+  0x47118a Internet Explorer_Server rect=(1176, 291, 1350, 821) ''
+paint surface 0x47118a Internet Explorer_Server rect=(1176, 291, 1350, 821)
+click (1918, 321)
+element title now: ['AAA first paragraph BBB second paragraph CCC third paragraph']
+typing ZZ
+element title now: ['AAA first paragraph BBB second paragraph CCC third paragraph']
+after typing elements\2.HTM len=119 sha=ae1e3c4342303309
+after typing elements\3.HTM len=109 sha=244a3f27d6fb6b7f
+after typing elements\4.HTM len=135 sha=46ce19967ee82c96

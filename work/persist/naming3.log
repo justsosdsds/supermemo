@@ -1,0 +1,8 @@
+bodies: ['1.HTM', '10.HTM', '11.HTM', '12.HTM', '3.HTM', '4.HTM', '6.HTM', '7.HTM', '8.HTM', '9.HTM']
+pid 24416
+dialog 'Question'
+e2 title='AAA first paragraph  <P></P><SPAN> <P>BBB <SPAN class=cloze>[.]</SPAN> paragraph</P> <P></SPAN>CCC third paragraph'
+e3 title=['AAA first paragraph  <P></P><SPAN> <P>BBB <SPAN class=cloze>[.]</SPAN> paragraph</P> <P></SPAN>CCC third paragraph']
+e4 title=['AAA first paragraph  <P></P><SPAN> <P>BBB <SPAN class=cloze>[.]</SPAN> paragraph</P> <P></SPAN>CCC third paragraph']
+closed after 1s
+bodies after: ['1.HTM', '10.HTM', '11.HTM', '12.HTM', '3.HTM', '4.HTM', '6.HTM', '7.HTM', '8.HTM', '9.HTM']

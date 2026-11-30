@@ -1,0 +1,6 @@
+launched pid 17056
+dialog 'Question' []
+e2 title=['AAA first paragraph BBB second paragraph CCC third paragraph']
+e3 title=['BBB second paragraph']
+e4 title=['AAA first paragraph  <P></P><SPAN> <P>BBB <SPAN class=cloze>[.]</SPAN> paragraph</P> <P></SPAN>CCC third paragraph']
+closed after 2s

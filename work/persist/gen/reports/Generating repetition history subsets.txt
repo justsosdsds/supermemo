@@ -1,0 +1,12 @@
+SuperMemo Report
+   Activity: Generating repetition history subsets
+   Collection: c:\supermemo\systems\extest
+   Date: Sunday, November 22, 2026, 1:49:15 AM
+   SuperMemo 19 (Build 19.01, Oct 7, 2023)
+
+
+Process completed at 1:49:15 AM in 00:00:00 sec (Sunday, November 22, 2026)
+
+NO ERRORS (Generating repetition history subsets)
+
+____________________________________________________________

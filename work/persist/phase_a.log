@@ -1,0 +1,22 @@
+sm19 window pids before launch: [38796]
+launched pid 20640
+after pump: main window present = True
+  win TProgressBox 0x761626 pid=20640 rect=(896, 564, 767, 264) title='Collecting retention data'
+  win TElWind    0xf91682 pid=20640 rect=(1152, 181, 1408, 1023) title='AAA first paragraph BBB second paragraph CCC third paragraph'
+  win TStatBar   0xb020ec pid=20640 rect=(0, 1363, 2560, 29) title=''
+  win TContents  0x672754 pid=20640 rect=(727, 296, 425, 275) title='EXTEST'
+  win TApplication 0xb31c86 pid=20640 rect=(1280, 720, 0, 0) title='EX_PERSIST (SuperMemo 19: c:\\supermemo\\systems\\)'
+  win Internet Explorer_Hidden 0x122232 pid=20640 rect=(0, 0, 0, 0) title=''
+main window: TElWind 'AAA first paragraph BBB second paragraph CCC third paragraph'
+element windows: [('0xf91682', (1152, 181, 1408, 1023), 'AAA first paragraph BBB second paragraph CCC third paragraph')]
+typing Z
+Ctrl+S
+  win TElWind    0xf91682 title='AAA first paragraph BBB second paragraph CCC third paragraph'
+  win TProgressBox 0x761626 title='Collecting retention data'
+  win TStatBar   0xb020ec title=''
+  win TContents  0x672754 title='EXTEST'
+  win TApplication 0xb31c86 title='EX_PERSIST (SuperMemo 19: c:\\supermemo\\systems\\)'
+  win Internet Explorer_Hidden 0x122232 title=''
+closing via WM_CLOSE
+process exited rc=0 after 2s
+remaining windows of pid 20640: []

@@ -1,0 +1,40 @@
+launched pid 30052
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+box 'Collecting retention data' -> Cancel
+  win TElWind      0xb27f0   rect=(1152, 181, 1408, 1023) title='AAA first paragraph BBB second paragraph CCC third paragraph'
+  win TStatBar     0x4280e   rect=(0, 1363, 2560, 29) title=''
+  win TContents    0xb27f2   rect=(727, 296, 425, 275) title='EXTEST'
+  win TProgressBox 0x6280c   rect=(896, 564, 767, 264) title='Collecting retention data'
+  win TApplication 0x927d6   rect=(1280, 720, 0, 0) title='EX_PERSIST (SuperMemo 19: c:\\supermemo\\systems\\)'
+  win Internet Explorer_Hidden 0x482090  rect=(0, 0, 0, 0) title=''
+ELEMENT WINDOW TITLE: 'AAA first paragraph BBB second paragraph CCC third paragraph'
+doc surface rect=(1176, 291, 1350, 821)
+snapshot reopened: 110 files
