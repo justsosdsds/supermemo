@@ -1,0 +1,20 @@
+﻿# Free Pascal / Lazarus 编译产物
+*.o
+*.ppu
+*.a
+*.or
+*.compiled
+*.res
+lib/
+backup/
+
+# 测试程序的输出
+tools/bin/
+tools/bin2/
+tools/*_out.txt
+tools/*.exe
+
+# 保留：.pas / .lpr / .lpi / .lfm / .md / .cmd
+!*.pas
+!*.lpr
+!*.lpi
