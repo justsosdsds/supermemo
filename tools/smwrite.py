@@ -253,14 +253,36 @@ def build_block(slot_no, geometries, registry_ids, reserved=RESERVED_ZERO):
     return bytes(out)
 
 
-def new_element_record(template, element_type, title_id, compon_pos):
-    """Copy an element record, then stamp only the fields we have verified."""
+# A-Factor 默认值（原版行为，见 tools/sm_afactor.py）
+AF_DEFAULT_TOPIC = 1.2
+AF_DEFAULT_ITEM = 3.92
+
+
+def new_element_record(template, element_type, title_id, compon_pos, af=None):
+    """Copy an element record, then stamp the fields we have verified.
+
+    A-Factor（+28 的 6 字节）现在可以正确编码了：Real48 但指数在前。
+    原版行为是 Topic/Concept 用 1.2、Item 用 3.92，所以新元素不再
+    盲目继承模板的 AF。
+
+    未解字段仍原样复制：unknownId / unknown3..5 / templateId / conceptId /
+    ordinal[5]（+103）。写回以整条 raw 为底稿，这些字节不会被碰。
+    """
     rec = bytearray(template['raw'])
     rec[E_TYPE] = element_type
     rec[E_UNK1] = 0x01
     struct.pack_into('<i', rec, E_TITLE_ID, title_id)
     struct.pack_into('<i', rec, E_COMPON, compon_pos)
-    # unknownId / AF / templateId / conceptId / ordinal stay as the template's
+
+    # A-Factor：按元素类型给默认值（或调用方指定）
+    if af is None:
+        af = AF_DEFAULT_ITEM if element_type == TYPE_ITEM else AF_DEFAULT_TOPIC
+    try:
+        import sm_afactor
+        rec[E_AF:E_AF + 6] = sm_afactor.encode_af(af)
+    except Exception:
+        pass   # 编码器不可用时退回模板值，不阻断写入
+
     return bytes(rec)
 
 
