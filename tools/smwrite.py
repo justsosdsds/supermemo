@@ -143,32 +143,24 @@ def parse_text(rtx):
 
 
 def component_blocks(comp):
-    """Scan compon.dat for every 31-D4 group. Returns list of dicts."""
-    out, pos = [], 0
-    while True:
-        pos = comp.find(b'\x31\xd4', pos)
-        if pos < 0 or pos + 11 > len(comp):
-            break
-        length = struct.unpack_from('<H', comp, pos + 2)[0]
-        count = comp[pos + 8]
-        skip = struct.unpack_from('<H', comp, pos + 9)[0]
-        total = 4 + length
-        if count == 0 or count > 8 or pos + total > len(comp) or length != 50 + count * COMP_SIZE or skip != 43:
-            pos += 2
-            continue
-        comps = []
-        cstart = pos + 11 + skip
-        for k in range(count):
-            cs = cstart + k * COMP_SIZE
-            comps.append(dict(
-                type_header=struct.unpack_from('<H', comp, cs)[0],
-                registry_id=struct.unpack_from('<i', comp, cs + REG_ID_OFF)[0],
-                raw=bytes(comp[cs:cs + COMP_SIZE])))
-        out.append(dict(pos=pos, length=length, total=total, slot=struct.unpack_from('<i', comp, pos + 4)[0] & 0xFF,
-                        count=count, skip=skip, reserved=bytes(comp[pos + 11:pos + 11 + skip]),
-                        components=comps))
-        pos += total
-    return out
+    """扫描 compon.dat，返回所有组件组。
+
+    早期版本假设「每个组件固定 31 字节、length == 50 + n*31」，
+    那只对纯 HTML 组成立。组件的真实尺寸由类型头高字节决定：
+
+        size = (type_header >> 8) + 3
+
+        HTML 0x1C0D -> 31   Text 0x2200 -> 37   Image 0x1902 -> 28
+        Sound 0x3003 -> 51  Video 0x1F04 -> 34  Shape 0x1B0x -> 30
+
+    旧校验会把含非 HTML 组件的组整组丢弃（实测每集合 42 个组件只认出 12 个）。
+    现在交给 sm_component 顺序扫描，并按真实尺寸切分组件。
+    """
+    import sm_component
+    groups, _dirty, _end = sm_component.scan_groups(comp)
+    for g in groups:
+        g['total'] = g['span']   # 兼容旧字段名
+    return groups
 
 
 # --------------------------------------------------------------------- writer
