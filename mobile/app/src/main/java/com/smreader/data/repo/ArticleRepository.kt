@@ -164,5 +164,17 @@ class ArticleRepository(private val db: AppDatabase) {
             append(e.body)
         }
     }
+    /** Copy an element (title, body, spans, formatting) as a new sibling. */
+    suspend fun duplicate(id: Long): Long {
+        val e = elements.findById(id) ?: return 0
+        val order = (e.parentId?.let { elements.maxSortKey(it) } ?: -1) + 1
+        val copy = e.copy(
+            id = 0,
+            title = e.title + " 副本",
+            createdAt = System.currentTimeMillis(),
+            sortKey = order
+        )
+        return elements.insert(copy)
+    }
 
 }

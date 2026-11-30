@@ -37,10 +37,10 @@ class ArticleListViewModel(private val repo: ArticleRepository) : ViewModel() {
     fun setView(mode: ViewMode) { _viewMode.value = mode }
 
     /** Insert an empty element, optionally under an existing one. */
-    fun insertBlank(title: String, parentId: Long? = null) {
+    fun insertBlank(title: String, type: com.smreader.data.model.ElementType = com.smreader.data.model.ElementType.TOPIC, parentId: Long? = null) {
         viewModelScope.launch {
             try {
-                val id = repo.insertBlank(title, parentId = parentId)
+                val id = repo.insertBlank(title, type = type, parentId = parentId)
                 _message.value = "已插入（id=$id）"
             } catch (t: Throwable) {
                 _message.value = "插入失败：${t.message}"
@@ -75,6 +75,13 @@ class ArticleListViewModel(private val repo: ArticleRepository) : ViewModel() {
         viewModelScope.launch {
             val ok = repo.rename(id, title)
             _message.value = if (ok) "已重命名" else "重命名失败：标题为空"
+        }
+    }
+
+    fun duplicate(id: Long) {
+        viewModelScope.launch {
+            val nid = repo.duplicate(id)
+            _message.value = if (nid > 0) "已复制（id=$nid）" else "复制失败"
         }
     }
 

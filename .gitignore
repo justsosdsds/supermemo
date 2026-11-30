@@ -83,3 +83,10 @@ mobile/local.properties
 *.aab
 *.hprof
 .kotlin/
+# 与本项目无关的临时产物
+_hoi4_cracks/
+_hoi4_shot.png
+_hoi4_shot2.png
+badusb/
+shanhu3d/
+ysh.html

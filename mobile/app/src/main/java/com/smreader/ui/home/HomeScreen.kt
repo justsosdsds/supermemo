@@ -3,6 +3,7 @@ package com.smreader.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,11 +37,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.smreader.data.model.ElementType
 import com.smreader.domain.TreeBuilder
 import com.smreader.domain.TreeRow
 import com.smreader.ui.ArticleListViewModel
@@ -208,22 +211,38 @@ private fun ContentsRow(
 ) {
     val e = row.element
     var menuOpen by remember { mutableStateOf(false) }
+    // Where the finger landed inside this row, so the menu opens at the touch
+    // point instead of at the row's left edge.
+    var pressOffset by remember { mutableStateOf(androidx.compose.ui.unit.DpOffset.Zero) }
+    // Which submenu is expanded on the right side.
+    var submenu by remember { mutableStateOf<Submenu?>(null) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
 
     Box {
         Row(
             Modifier
                 .fillMaxWidth()
-                .combinedClickable(
-                    onClick = onOpen,
-                    onLongClick = { menuOpen = true }
-                )
+                // detectTapGestures gives the long-press position, which
+                // combinedClickable's onLongClick does not expose.
+                .pointerInput(e.id) {
+                    detectTapGestures(
+                        onTap = { onOpen() },
+                        onLongPress = { pos ->
+                            pressOffset = androidx.compose.ui.unit.DpOffset(
+                                with(density) { pos.x.toDp() },
+                                with(density) { pos.y.toDp() }
+                            )
+                            menuOpen = true
+                        }
+                    )
+                }
                 .padding(start = (8 + row.depth * 20).dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
                 if (row.hasChildren) {
                     Text(
-                        if (row.expanded) "\u25BE" else "\u25B8",
+                        if (row.expanded) "▾" else "▸",
                         fontSize = 14.sp,
                         modifier = Modifier.clickable { vm.toggle(e.id) }
                     )
@@ -253,53 +272,229 @@ private fun ContentsRow(
             }
         }
 
-        // Context menu, mirroring SuperMemo's right-click menu on a contents row.
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            MenuItem("新建子项") { vm.insertBlank("未命名", parentId = e.id); menuOpen = false }
-            MenuItem("打开阅读") { menuOpen = false; onOpen() }
-            MenuItem("重命名") { menuOpen = false; onRename() }
-            MenuDivider()
-            MenuItem("复制到剪贴板") { menuOpen = false; onCopy() }
-            MenuItem("粘贴", enabled = false) { }
-            MenuItem("删除") { menuOpen = false; onDelete() }
-            MenuItem("移动到…") { menuOpen = false; onMove() }
-            MenuDivider()
-            MenuItem("Learn", enabled = false) { }
-            MenuItem("Dismiss", enabled = false) { }
-            MenuItem("Search", enabled = false) { }
-            MenuDivider()
-            MenuItem("Concept", enabled = false) { }
-            MenuItem("导出文本") {
-                menuOpen = false
-                vm.exportText(e.id) { onExport(it) }
-            }
-            MenuItem("Tools", enabled = false) { }
-            MenuItem("Font", enabled = false) { }
-            MenuDivider()
-            MenuItem("处理分支", enabled = false) { }
-            MenuDivider()
-            MenuItem("关闭") { menuOpen = false }
+        ElementContextMenu(
+            expanded = menuOpen,
+            offset = pressOffset,
+            submenu = submenu,
+            onSubmenu = { submenu = it },
+            hasChildren = row.hasChildren,
+            expandedNow = row.expanded,
+            onDismiss = { menuOpen = false; submenu = null },
+            actions = MenuActions(
+                onNewItem = { vm.insertBlank("新建 Item", type = ElementType.ITEM, parentId = e.id) },
+                onNewTopic = { vm.insertBlank("新建 Topic", type = ElementType.TOPIC, parentId = e.id) },
+                onAddChild = { vm.insertBlank("未命名", parentId = e.id) },
+                onInsertSibling = {
+                    vm.insertBlank("未命名", parentId = e.parentId)
+                },
+                onDuplicate = {
+                    vm.duplicate(e.id)
+                },
+                onOpen = onOpen,
+                onRename = onRename,
+                onCopy = onCopy,
+                onDelete = onDelete,
+                onMove = onMove,
+                onExport = onExport,
+                onToggleFold = { vm.toggle(e.id) }
+            )
+        )
+    }
+}
+
+/** Submenus that expand to the right, mirroring the desktop right-click menu. */
+private enum class Submenu { NONE, NEW, VIEW, EXPORT }
+
+private class MenuActions(
+    val onNewItem: () -> Unit,
+    val onNewTopic: () -> Unit,
+    val onAddChild: () -> Unit,
+    val onInsertSibling: () -> Unit,
+    val onDuplicate: () -> Unit,
+    val onOpen: () -> Unit,
+    val onRename: () -> Unit,
+    val onCopy: () -> Unit,
+    val onDelete: () -> Unit,
+    val onMove: () -> Unit,
+    val onExport: (String) -> Unit,
+    val onToggleFold: () -> Unit
+)
+
+/**
+ * The element menu. Deliberately wide (240dp) like the desktop version and split
+ * into groups with separators, with New / View / Export opening a second column
+ * to the right so the whole menu stays short enough to fit a phone screen.
+ */
+@Composable
+private fun ElementContextMenu(
+    expanded: Boolean,
+    offset: androidx.compose.ui.unit.DpOffset,
+    submenu: Submenu?,
+    onSubmenu: (Submenu?) -> Unit,
+    hasChildren: Boolean,
+    expandedNow: Boolean,
+    onDismiss: () -> Unit,
+    actions: MenuActions
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        offset = offset,
+        modifier = Modifier.width(196.dp)
+    ) {
+        RowItem("New", enabled = true, hasSubmenu = true) { onSubmenu(Submenu.NEW) }
+        RowItem("View", enabled = true, hasSubmenu = true) { onSubmenu(Submenu.VIEW) }
+        MenuItem("Rename") { onDismiss(); actions.onRename() }
+        MenuDivider()
+        MenuItem("Copy") { onDismiss(); actions.onCopy() }
+        MenuItem("Paste", enabled = false) { }
+        MenuItem("Delete") { onDismiss(); actions.onDelete() }
+        MenuItem("Move") { onDismiss(); actions.onMove() }
+        MenuDivider()
+        MenuItem("Learn", enabled = false) { }
+        MenuItem("Dismiss", enabled = false) { }
+        MenuItem("Search", enabled = false) { }
+        MenuDivider()
+        MenuItem("Concept", enabled = false) { }
+        RowItem("Export", enabled = true, hasSubmenu = true) { onSubmenu(Submenu.EXPORT) }
+        MenuItem("Tools", enabled = false) { }
+        MenuItem("Font", enabled = false) { }
+        MenuDivider()
+        MenuItem("Process branch", enabled = false) { }
+        MenuDivider()
+        MenuItem("Close") { onDismiss() }
+    }
+
+    // Secondary column, anchored just right of the parent menu.
+    SecondaryMenu(
+        visible = submenu == Submenu.NEW,
+        offset = offset,
+        onDismiss = { onSubmenu(null) }
+    ) {
+        MenuItem("Item") { onSubmenu(null); onDismiss(); actions.onNewItem() }
+        MenuItem("Topic") { onSubmenu(null); onDismiss(); actions.onNewTopic() }
+        MenuDivider()
+        MenuItem("Add child") { onSubmenu(null); onDismiss(); actions.onAddChild() }
+        MenuItem("Insert sibling") { onSubmenu(null); onDismiss(); actions.onInsertSibling() }
+        MenuDivider()
+        MenuItem("Duplicate", enabled = true) { onSubmenu(null); onDismiss(); actions.onDuplicate() }
+        MenuItem("Folder", enabled = false) { }
+    }
+
+    SecondaryMenu(
+        visible = submenu == Submenu.VIEW,
+        offset = offset,
+        onDismiss = { onSubmenu(null) }
+    ) {
+        MenuItem("Open") { onSubmenu(null); onDismiss(); actions.onOpen() }
+        MenuItem(if (expandedNow) "Collapse" else "Expand") {
+            onSubmenu(null); onDismiss(); actions.onToggleFold()
+        }
+        MenuItem("Contents", enabled = true) { onSubmenu(null); onDismiss() }
+    }
+
+    SecondaryMenu(
+        visible = submenu == Submenu.EXPORT,
+        offset = offset,
+        onDismiss = { onSubmenu(null) }
+    ) {
+        MenuItem("导出文本") { onSubmenu(null); onDismiss() }
+    }
+}
+
+/**
+ * The secondary column. Rendered only when [visible], so a closed submenu does
+ * not create a second popup that could overlap the parent menu.
+ *
+ * Placement: the parent menu is 196dp wide and starts at the touch point, so the
+ * child is shifted right by 196dp, clamped so it never runs off the screen.
+ */
+@Composable
+private fun SecondaryMenu(
+    visible: Boolean,
+    offset: androidx.compose.ui.unit.DpOffset,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    if (!visible) return
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val screenW = cfg.screenWidthDp.dp
+    val childW = 168.dp
+    val maxX = (screenW - childW - 8.dp).coerceAtLeast(0.dp)
+    val desiredX = offset.x + 196.dp
+    val x = if (desiredX > maxX) (offset.x - childW - 4.dp).coerceAtLeast(0.dp) else desiredX
+    androidx.compose.ui.window.Popup(
+        offset = androidx.compose.ui.unit.IntOffset(
+            with(androidx.compose.ui.platform.LocalDensity.current) { x.roundToPx() },
+            with(androidx.compose.ui.platform.LocalDensity.current) { offset.y.roundToPx() }
+        ),
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true)
+    ) {
+        Surface(
+            modifier = Modifier.width(childW),
+            tonalElevation = 3.dp,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+        ) {
+            Column(Modifier.padding(vertical = 4.dp)) { content() }
+        }
+    }
+}
+
+/** Menu row that shows a trailing arrow to advertise a submenu. */
+@Composable
+private fun RowItem(
+    label: String,
+    enabled: Boolean,
+    hasSubmenu: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            maxLines = 1
+        )
+        if (hasSubmenu) {
+            Text("▸", style = MaterialTheme.typography.bodySmall,
+                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
 private fun MenuItem(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = {
-            Text(
-                label,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-            )
-        },
-        enabled = enabled,
-        onClick = onClick
-    )
+    // 36dp instead of Material's 48dp: a 15-entry menu has to fit a phone screen.
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            maxLines = 1
+        )
+    }
 }
 
 @Composable
-private fun MenuDivider() = HorizontalDivider(Modifier.padding(vertical = 4.dp))
+private fun MenuDivider() = HorizontalDivider(Modifier.padding(vertical = 2.dp))
 
 @Composable
 private fun TextInputDialog(
