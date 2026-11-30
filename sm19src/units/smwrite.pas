@@ -140,8 +140,51 @@ procedure PutElementRecord(var Info: TBytes; Slot: Integer; const Rec: TBytes);
 procedure InsertAsLastChild(var Conts: TBytes; ParentSlot, NewSlot: Integer);
 
 { 校验 contents 是否自洽：父子互指、兄弟链完整、DescendantCount 正确。
-  Detail 里是 ASCII 明细（首行是统计）。 }
-function VerifyContents(const Conts: TBytes; out Detail: TStringList): Boolean;
+  Detail 里是 ASCII 明细（首行是统计）。
+
+  SkipDeadRows = False（默认）：严格按活元素校验。原版删掉元素后留在 contents.dat 里的
+    死行（flags <> 0，parent 还指着旧父元素、但早就不在子链里——EXTEST 的 slot12/13 就是）
+    会被当成"有 parent 却不在父链里"，报 orphan 错。这是本单元一直以来的行为，
+    tools\testwrite.pas 第 4 步就是拿它来验证"插入前必须先报错"，所以默认不动。
+  SkipDeadRows = True：把这些死行只统计、不检查父链归属（仍然要求它们没有子元素、
+    计数为 0）。要校验"原版删过元素的集合"时用它。 }
+function VerifyContents(const Conts: TBytes; out Detail: TStringList;
+  SkipDeadRows: Boolean = False): Boolean;
+
+{ ---- 以下是给上层单元（smelementops 等）复用的 contents 工具 ---- }
+
+{ contents 行数（字节数 / 37）。 }
+function ContentsRows(const Conts: TBytes): Integer;
+
+{ 把 Conts 扩到至少 Needed 行，新增行清 0。 }
+procedure EnsureContentsRows(var Conts: TBytes; Needed: Integer);
+
+{ 按行号（1-based）+ 字段偏移读/写 Word 字段。
+  字段偏移用本单元的 CT_* 常量（CT_PARENT / CT_FIRST / ... / CT_CHILD_COUNT）。 }
+function ContentsWord(const Conts: TBytes; Row, Field: Integer): Word;
+procedure SetContentsWord(var Conts: TBytes; Row, Field: Integer; Value: Word);
+
+{ 行是否死行（flags <> 0）。原版用 1 标记已删除 / 空槽残留。 }
+function IsDeadRow(const Conts: TBytes; Row: Integer): Boolean;
+
+{ 把 NewSlot 从它当前的父链上摘下来（如果挂着），再挂成 ParentSlot 的 AfterSlot
+  之后的下一个兄弟；AfterSlot = 0 表示挂成第一个子元素。
+  会同时维护两端的 first/last/prev/next、ParentSlot 的直接子数（+25）
+  与 ParentSlot 及所有祖先的子孙总数（+21）。 }
+procedure InsertAfterSibling(var Conts: TBytes; ParentSlot, AfterSlot, NewSlot: Integer);
+
+{ 把一行标成死行：flags := 1，first/last/prev/next/DescendantCount/ChildCount 清 0。
+  KeepParent = True 时保留 parent（= 原版行为：EXTEST 的 slot12/13 都还写着 parent=7）；
+  False 时 parent 也清 0（smelementops.DeleteElement 的默认：树里只留一个根，
+  VerifyContents 也就不会把死行算成第二个根）。 }
+procedure MarkRowDead(var Conts: TBytes; Row: Integer; KeepParent: Boolean);
+
+{ 把 Row 从它当前的父节点子链上摘下来（若确实挂着）：修好两端 first/last/prev/next，
+  旧父元素直接子数 -1，旧祖先链子孙总数各 -1。 }
+procedure DetachRow(var Conts: TBytes; Row, Rows: Integer);
+
+{ 从 StartRow 起沿 parent 链往上（含 StartRow 自己），每行 DescendantCount 加 Delta。 }
+procedure BumpAncestors(var Conts: TBytes; StartRow, Delta, Rows: Integer);
 
 implementation
 
@@ -457,10 +500,12 @@ begin
   BumpAncestors(Conts, ParentSlot, 1, rows);
 end;
 
-function VerifyContents(const Conts: TBytes; out Detail: TStringList): Boolean;
+function VerifyContents(const Conts: TBytes; out Detail: TStringList;
+  SkipDeadRows: Boolean): Boolean;
 var
-  n, i, cur, prevRow, guard, errors, roots, checks: Integer;
+  n, i, cur, prevRow, guard, errors, roots, checks, dead: Integer;
   par, fst, lst, prv, nxt, dsc: TIntArray;
+  isdead: TBoolArray;
   seen: TBoolArray;
   actual: Integer;
   loopFound: Boolean;
@@ -541,10 +586,13 @@ begin
   SetLength(nxt, n + 1);
   SetLength(dsc, n + 1);
   SetLength(seen, n + 1);
+  SetLength(isdead, n + 1);
   FillChar(seen[0], (n + 1) * SizeOf(Boolean), 0);
+  FillChar(isdead[0], (n + 1) * SizeOf(Boolean), 0);
 
   for i := 1 to n do
   begin
+    isdead[i] := Conts[(i - 1) * SM_CONTENT_SIZE + CT_FLAGS] <> 0;
     par[i] := GetU16(Conts, (i - 1) * SM_CONTENT_SIZE + CT_PARENT);
     fst[i] := GetU16(Conts, (i - 1) * SM_CONTENT_SIZE + CT_FIRST);
     lst[i] := GetU16(Conts, (i - 1) * SM_CONTENT_SIZE + CT_LAST);
@@ -630,10 +678,24 @@ begin
         [i, lst[i], prevRow]));
   end;
 
-  { 2) 每个有 parent 的行都必须出现在父节点的子链里（父子互指） }
+  { 2) 每个有 parent 的行都必须出现在父节点的子链里（父子互指）
+       死行（flags <> 0）不参与：原版留下的删除痕迹 parent 字段还指着旧父元素，
+       但它早就不在子链里了（EXTEST 的 slot12/13 就是），那不是损坏。 }
   roots := 0;
+  dead := 0;
   for i := 1 to n do
   begin
+    if SkipDeadRows and isdead[i] then
+    begin
+      Inc(dead);
+      { 死行只能是叶子：它自己被摘出树了，不可能还挂着子元素 }
+      if (fst[i] <> 0) or (lst[i] <> 0) then
+        Err(Format('dead row %d: firstChild=%d lastChild=%d, expected 0/0',
+          [i, fst[i], lst[i]]));
+      if dsc[i] <> 0 then
+        Err(Format('dead row %d: DescendantCount=%d, expected 0', [i, dsc[i]]));
+      Continue;
+    end;
     if par[i] = 0 then
     begin
       Inc(roots);
@@ -653,6 +715,8 @@ begin
   begin
     if fst[i] = 0 then
       Continue;
+    if SkipDeadRows and isdead[i] then
+      Continue;
     actual := SubtreeSize(i, loopFound);
     if loopFound then
       Err(Format('row %d: cycle while counting descendants', [i]))
@@ -662,12 +726,114 @@ begin
       Inc(checks);
   end;
 
-  Detail.Insert(0, Format(
-    'contents: %d rows, %d root(s), %d check(s), %d error(s)',
-    [n, roots, checks, errors]));
+  if dead > 0 then
+    Detail.Insert(0, Format(
+      'contents: %d rows, %d root(s), %d dead row(s), %d check(s), %d error(s)',
+      [n, roots, dead, checks, errors]))
+  else
+    Detail.Insert(0, Format(
+      'contents: %d rows, %d root(s), %d check(s), %d error(s)',
+      [n, roots, checks, errors]));
   if errors = 0 then
     Detail.Add('RESULT: OK (parent/child links, sibling chains, DescendantCount)');
   Result := errors = 0;
+end;
+
+{ --------------------------------------------------- 给上层复用的 contents 工具 }
+
+function ContentsRows(const Conts: TBytes): Integer;
+begin
+  Result := Length(Conts) div SM_CONTENT_SIZE;
+end;
+
+procedure EnsureContentsRows(var Conts: TBytes; Needed: Integer);
+begin
+  EnsureContentRows(Conts, Needed);
+end;
+
+function ContentsWord(const Conts: TBytes; Row, Field: Integer): Word;
+begin
+  if (Row < 1) or (Row > ContentsRows(Conts)) then
+    raise ESMWriteError.CreateFmt('contents row %d out of range (rows=%d)',
+      [Row, ContentsRows(Conts)]);
+  Result := GetU16(Conts, (Row - 1) * SM_CONTENT_SIZE + Field);
+end;
+
+procedure SetContentsWord(var Conts: TBytes; Row, Field: Integer; Value: Word);
+begin
+  EnsureContentRows(Conts, Row);
+  PutU16(Conts, (Row - 1) * SM_CONTENT_SIZE + Field, Value);
+end;
+
+function IsDeadRow(const Conts: TBytes; Row: Integer): Boolean;
+begin
+  Result := (Row >= 1) and (Row <= ContentsRows(Conts)) and
+    (Conts[(Row - 1) * SM_CONTENT_SIZE + CT_FLAGS] <> 0);
+end;
+
+procedure InsertAfterSibling(var Conts: TBytes; ParentSlot, AfterSlot, NewSlot: Integer);
+var
+  rows, pbase, nbase, prevRow, nextRow: Integer;
+begin
+  if NewSlot < 1 then
+    raise ESMWriteError.CreateFmt('new slot must be >= 1, got %d', [NewSlot]);
+  if ParentSlot < 1 then
+    raise ESMWriteError.CreateFmt('parent slot must be >= 1, got %d', [ParentSlot]);
+  if ParentSlot = NewSlot then
+    raise ESMWriteError.Create('an element cannot be its own child');
+  if AfterSlot < 0 then
+    raise ESMWriteError.CreateFmt('after slot must be >= 0, got %d', [AfterSlot]);
+
+  EnsureContentRows(Conts, ParentSlot);
+  EnsureContentRows(Conts, NewSlot);
+  rows := ContentsRows(Conts);
+
+  { 同一个槽位只能有一条父边 }
+  DetachRow(Conts, NewSlot, rows);
+
+  pbase := (ParentSlot - 1) * SM_CONTENT_SIZE;
+  nbase := (NewSlot - 1) * SM_CONTENT_SIZE;
+
+  prevRow := AfterSlot;
+  if prevRow <> 0 then
+    nextRow := GetU16(Conts, (prevRow - 1) * SM_CONTENT_SIZE + CT_NEXT)
+  else
+    nextRow := GetU16(Conts, pbase + CT_FIRST);
+
+  PutU16(Conts, nbase + CT_PREV, Word(prevRow));
+  PutU16(Conts, nbase + CT_NEXT, Word(nextRow));
+  PutU16(Conts, nbase + CT_PARENT, Word(ParentSlot));
+
+  if prevRow <> 0 then
+    PutU16(Conts, (prevRow - 1) * SM_CONTENT_SIZE + CT_NEXT, Word(NewSlot))
+  else
+    PutU16(Conts, pbase + CT_FIRST, Word(NewSlot));
+  if nextRow <> 0 then
+    PutU16(Conts, (nextRow - 1) * SM_CONTENT_SIZE + CT_PREV, Word(NewSlot))
+  else
+    PutU16(Conts, pbase + CT_LAST, Word(NewSlot));
+
+  PutU16(Conts, pbase + CT_CHILD_COUNT, GetU16(Conts, pbase + CT_CHILD_COUNT) + 1);
+  BumpAncestors(Conts, ParentSlot, 1, ContentsRows(Conts));
+end;
+
+procedure MarkRowDead(var Conts: TBytes; Row: Integer; KeepParent: Boolean);
+var
+  b: Integer;
+begin
+  if (Row < 1) or (Row > ContentsRows(Conts)) then
+    raise ESMWriteError.CreateFmt('contents row %d out of range (rows=%d)',
+      [Row, ContentsRows(Conts)]);
+  b := (Row - 1) * SM_CONTENT_SIZE;
+  Conts[b + CT_FLAGS] := 1;
+  PutU16(Conts, b + CT_FIRST, 0);
+  PutU16(Conts, b + CT_LAST, 0);
+  PutU16(Conts, b + CT_PREV, 0);
+  PutU16(Conts, b + CT_NEXT, 0);
+  PutU16(Conts, b + CT_DESC, 0);
+  PutU16(Conts, b + CT_CHILD_COUNT, 0);
+  if not KeepParent then
+    PutU16(Conts, b + CT_PARENT, 0);
 end;
 
 end.
