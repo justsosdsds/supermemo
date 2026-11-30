@@ -20,7 +20,7 @@
 interface
 
 uses
-  Classes, SysUtils;
+  Classes, SysUtils, smcompon;
 
 const
   SM_DIM = 21;
@@ -126,6 +126,13 @@ type
     function RootOrdinal: Integer;
     function ChildrenOf(const AOrdinal: Integer): TIntArray;
     function ElementText(const ElemId: Integer): string;
+    { 元素正文：从 componPos 找到第一个 HTML 组件，再用它的 registryId 取文本池记录。
+      ElementText 取的是 titleTextId（标题），不是正文。 }
+    function ElementBody(const ElemId: Integer): string;
+    { 按槽位（1-based）取正文 }
+    function ElementBodyBySlot(const ASlot: Integer): string;
+    { 读整个 compon.dat 到内存，供多次查询复用 }
+    function ComponData: TBytes;
     property Root: string read FRoot;
     property Name: string read FName;
     property Loaded: Boolean read FLoaded;
@@ -332,6 +339,10 @@ begin
       Inc(i);
     end;
 
+    { 去掉富文本控制字符 0x02。原版把它当格式标记，Python 侧也是直接过滤掉，
+      否则正文前面会出现一长串不可见字符。 }
+    s := StringReplace(s, #2, '', [rfReplaceAll]);
+
     SetLength(Result, n + 1);
     Result[n].Text := s;
     Result[n].A := a;
@@ -400,6 +411,51 @@ begin
       Result := Trim(Copy(Result, start, MaxInt));
       Exit;
     end;
+end;
+
+
+function TSMCollection.ComponData: TBytes;
+begin
+  if not LoadComponFile(IncludeTrailingPathDelimiter(FRoot) + 'info' + PathDelim + 'compon.dat', Result) then
+    SetLength(Result, 0);
+end;
+
+function TSMCollection.ElementBody(const ElemId: Integer): string;
+var
+  els: TSMElements;
+  i: Integer;
+  comp: TBytes;
+  rid: LongInt;
+  recs: TSMTextRecords;
+  k: Integer;
+begin
+  Result := '';
+  els := Elements;
+  comp := ComponData;
+  recs := nil;
+  for i := 0 to High(els) do
+    if els[i].TitleId = ElemId then
+    begin
+      rid := FirstHtmlRegistryId(comp, els[i].ComponPos);
+      if rid <= 0 then
+        Exit;
+      recs := TextPool('Text');
+      for k := 0 to High(recs) do
+        if recs[k].A = rid then
+          Exit(recs[k].Text);
+      Exit;
+    end;
+end;
+
+function TSMCollection.ElementBodyBySlot(const ASlot: Integer): string;
+var
+  els: TSMElements;
+begin
+  Result := '';
+  els := Elements;
+  if (ASlot < 1) or (ASlot > Length(els)) then
+    Exit;
+  Result := ElementBody(els[ASlot - 1].TitleId);
 end;
 
 
