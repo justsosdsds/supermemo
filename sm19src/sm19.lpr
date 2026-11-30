@@ -2,7 +2,7 @@ program sm19;
 {$mode objfpc}{$H+}
 
 uses
-  Interfaces, Forms, LResources, SysUtils, compat,
+  Interfaces, Forms, LResources, SysUtils, Classes, Menus, ExtCtrls, compat,
   uAboutBox,
   uAddressDlg,
   uAddTranscription,
@@ -161,6 +161,11 @@ begin
   end;
 end;
 
+{ --menuclick=MIOpenContents,MIAbout 的调度：真正的实现放在 uSMMain 里
+  （SMMain.StartMenuClicks），因为 TTimer.OnTimer 要一个对象方法。
+  定时器每次点一个真实的 TMenuItem：TMenuItem.Click 自己会检查 Enabled，
+  所以灰掉的项不会被点出去 —— 和用鼠标点完全同一条路径。模态对话框会在这里
+  阻塞，正好让外面的脚本截图。 }
 begin
   Application.Initialize;
   Application.Title := 'SuperMemo 19';
@@ -181,6 +186,8 @@ begin
   if CmdOpt('open', '') <> '' then
   begin
     ElWind.LoadCollection(CmdOpt('open', ''));
+    { 主窗口的菜单状态跟着走：开集合以后 Close / Learn / Contents 由灰变亮 }
+    SMMain.CollectionOpened(CmdOpt('open', ''));
     ElWind.ShowElement(StrToIntDef(CmdOpt('slot', '2'), 2));
     if CmdOpt('select', '') <> '' then
       ApplySelect(ElWind, CmdOpt('select', ''));
@@ -254,5 +261,34 @@ begin
     if CmdOpt('learn-log', '') <> '' then
       LearnForm.SaveLog(CmdOpt('learn-log', ''));
   end;
+  { --mainmenu=1：把主窗口（五个菜单所在的那张窗体）真正显示出来。
+    默认行为不变（只显示元素窗口），因为这个开关是给菜单接线/截图用的。 }
+  if CmdOpt('mainmenu', '0') = '1' then
+  begin
+    SMMain.AlphaBlend := False;
+    SMMain.Caption := 'SuperMemo 19 - main window';
+    SMMain.Position := poDesigned;
+    SMMain.Left := 20;
+    SMMain.Top := 20;
+    SMMain.Width := 1000;
+    SMMain.Height := 600;
+    SMMain.Show;
+    SMMain.BringToFront;
+  end;
+  { --menutable=<file>：把整棵菜单树（路径|变量名|接线标记|启用状态）写出来 }
+  if CmdOpt('menutable', '') <> '' then
+    SMMain.DumpMenuTable(CmdOpt('menutable', ''));
+  { --menuselftest=<file>：菜单接线自检，跑完直接退出（0 = 全过） }
+  if CmdOpt('menuselftest', '') <> '' then
+  begin
+    if SMMain.RunMenuSelfTest(CmdOpt('open', ''), CmdOpt('menuselftest', '')) then
+      Halt(0)
+    else
+      Halt(1);
+  end;
+  { --menuclick=ITEM[,ITEM...] [--menuclick-delay=MS]：定时点真实的菜单项 }
+  if CmdOpt('menuclick', '') <> '' then
+    SMMain.StartMenuClicks(CmdOpt('menuclick', ''),
+      StrToIntDef(CmdOpt('menuclick-delay', '1200'), 1200));
   Application.Run;
 end.
