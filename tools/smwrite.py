@@ -77,6 +77,7 @@ def paths(coll):
         comp=os.path.join(coll, 'info', 'compon.dat'),
         rtx=os.path.join(coll, 'registry', 'Text.rtx'),
         mem=os.path.join(coll, 'registry', 'Text.mem'),
+        lst=os.path.join(coll, 'registry', 'Text.lst'),
         ptr=os.path.join(coll, 'registry', 'Text.ptr'),
         eldir=os.path.join(coll, 'elements'),
     )
@@ -180,31 +181,37 @@ def encode_text_mem_record(offset, length, *, use_count=0, lst_related=0):
     return rec
 
 
-def add_text(rtx, mem, ptr, text_bytes, *, experimental=False):
-    """Append a research-only registry record, returning its one-based mem slot.
+def add_text(rtx, mem, ptr, text_bytes, *, lst=None, ref_slot=None, experimental=False):
+    """Append a text record, returning its one-based mem slot.
 
-    Native-compatible writes need Text.lst backlinks and the native Text.ptr
-    collation. These are not maintained by this three-buffer API. Refuse by
-    default; experimental=True is only for disposable research collections.
+    传了 lst 与 ref_slot 时走完整路径（rtx + mem + lst 引用链 + ptr 排序），
+    这是原版兼容的写法。只传 rtx/mem/ptr 时退化为研究用写入，
+    不维护引用链，需要 experimental=True。
+
+    Text.ptr 排序规则见 sm_textreg.ptr_sort_key：挖空标记 [\u2026]/[.] 按 0xFF 处理，
+    使挖空文本排在原文之后（已用 EXTEST 16 个成员逐字节验证）。
     """
+    if lst is not None and ref_slot is not None:
+        import sm_textreg
+        return sm_textreg.add_text_linked(rtx, mem, lst, ptr, text_bytes, ref_slot)
+
     if not experimental:
-        raise ValueError('native registry writes are not verified: Text.lst backlinks '
-                         'and Text.ptr sorting are not maintained; use explicit '
-                         'experimental registry mode on a disposable copy only')
+        raise ValueError('without lst/ref_slot this write does not maintain Text.lst '
+                         'backlinks; pass them, or use experimental=True on a '
+                         'disposable copy')
     if len(mem) % MEMREC or len(ptr) % 4:
         raise ValueError('truncated Text.mem or Text.ptr')
     text_bytes = bytes(text_bytes)
     if b'\x00' in text_bytes:
         raise ValueError('text cannot contain NUL')
-    # Registry ID is the one-based mem row, not lstRelated or max(ptr).
     new_id = len(mem) // MEMREC + 1
     blob = text_bytes + b'\x00' + struct.pack('<i', new_id) + b'\x01'
     rec = encode_text_mem_record(len(rtx) + 1, len(blob))
-    pointer = struct.pack('<i', new_id)
-    # Validate/build everything before changing any caller-owned buffer.
+    import sm_textreg
+    insert_at = sm_textreg.ptr_insert_position(ptr, mem, rtx, text_bytes)
     rtx += blob
     mem += rec
-    ptr += pointer                   # experimental: native sort is unresolved
+    ptr[insert_at:insert_at] = struct.pack('<i', new_id)
     return new_id
 
 

@@ -50,9 +50,6 @@ def mark_parent_body(body, keyword, occurrence=None, byte_offset=None):
 
 
 def cloze(coll, topic_id, keyword, dry_run=False, occurrence=None, byte_offset=None, experimental_registry=False):
-    if not experimental_registry:
-        return None, ('Text registry indexes are not fully reconstructed; use only a disposable copy '
-                      'with --experimental-registry for research')
     coll = os.path.abspath(coll)
     assert_ready(coll)
     P = W.paths(coll)
@@ -62,6 +59,7 @@ def cloze(coll, topic_id, keyword, dry_run=False, occurrence=None, byte_offset=N
     rtx = W.load(P['rtx'])
     mem = W.load(P['mem'])
     ptr = W.load(P['ptr'])
+    lst = W.load(P['lst'])
 
     els = W.parse_elements(info)
     candidates = [e for e in els if e['title_id'] == topic_id and topic_id != -1]
@@ -88,10 +86,10 @@ def cloze(coll, topic_id, keyword, dry_run=False, occurrence=None, byte_offset=N
     keyword_bytes = keyword.encode('utf-8')
 
     # ---- 2. text records ----
-    item_text_id = W.add_text(rtx, mem, ptr, item_bytes, experimental=True)
+    item_text_id = W.add_text(rtx, mem, ptr, item_bytes, lst=lst, ref_slot=topic['slot'])
     title_text_id = item_text_id if title_bytes == item_bytes \
-        else W.add_text(rtx, mem, ptr, title_bytes, experimental=True)
-    kw_text_id = W.add_text(rtx, mem, ptr, keyword_bytes, experimental=True)
+        else W.add_text(rtx, mem, ptr, title_bytes, lst=lst, ref_slot=topic['slot'])
+    kw_text_id = W.add_text(rtx, mem, ptr, keyword_bytes, lst=lst, ref_slot=topic['slot'])
 
     # ---- 3. component block: two html components ----
     free = W.find_free_slot(els)
@@ -130,7 +128,7 @@ def cloze(coll, topic_id, keyword, dry_run=False, occurrence=None, byte_offset=N
     touched = ['%d.HTM' % slot_no]
     if not dry_run:
         commit_files(coll, {
-            P['rtx']: rtx, P['mem']: mem, P['ptr']: ptr,
+            P['rtx']: rtx, P['mem']: mem, P['ptr']: ptr, P['lst']: lst,
             P['comp']: comp, P['info']: info,
             P['cont']: W.concat_contents(conts),
             body_path: marked, child_body_path: child_body,

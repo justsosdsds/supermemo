@@ -56,9 +56,6 @@ def wrap_selection(body, needle, occurrence=None, byte_offset=None):
 
 
 def extract(coll, parent_id, selection, dry_run=False, occurrence=None, byte_offset=None, experimental_registry=False):
-    if not experimental_registry:
-        return None, ('Text registry indexes are not fully reconstructed; use only a disposable copy '
-                      'with --experimental-registry for research')
     coll = os.path.abspath(coll)
     assert_ready(coll)
     P = W.paths(coll)
@@ -68,6 +65,7 @@ def extract(coll, parent_id, selection, dry_run=False, occurrence=None, byte_off
     rtx = W.load(P['rtx'])
     mem = W.load(P['mem'])
     ptr = W.load(P['ptr'])
+    lst = W.load(P['lst'])
 
     els = W.parse_elements(info)
     candidates = [e for e in els if e['title_id'] == parent_id and parent_id != -1]
@@ -99,8 +97,8 @@ def extract(coll, parent_id, selection, dry_run=False, occurrence=None, byte_off
     # original reuses a single record (measured: slot3 titleId == comp rid).
     sel_bytes = selection.encode('utf-8')
     single = sel_bytes.replace(b'\r\n', b' ').replace(b'\n', b' ')
-    new_text_id = W.add_text(rtx, mem, ptr, sel_bytes, experimental=True)
-    title_id = new_text_id if single == sel_bytes else W.add_text(rtx, mem, ptr, single, experimental=True)
+    new_text_id = W.add_text(rtx, mem, ptr, sel_bytes, lst=lst, ref_slot=parent['slot'])
+    title_id = new_text_id if single == sel_bytes else W.add_text(rtx, mem, ptr, single, lst=lst, ref_slot=parent['slot'])
 
     # ---- 3. component block ----
     comp_pos = len(comp)
@@ -133,7 +131,7 @@ def extract(coll, parent_id, selection, dry_run=False, occurrence=None, byte_off
     W.attach_child(conts, parent['slot'], child_ord)
 
     if not dry_run:
-        changes = {P['rtx']: rtx, P['mem']: mem, P['ptr']: ptr,
+        changes = {P['rtx']: rtx, P['mem']: mem, P['ptr']: ptr, P['lst']: lst,
                    P['comp']: comp, P['info']: info,
                    P['cont']: W.concat_contents(conts)}
         if body_written:
