@@ -4,7 +4,7 @@ unit uElWind;
 interface
 
 uses
-  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, Dialogs, Menus, StdCtrls, ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin, ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LResources, compat, smactions;
+  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, Dialogs, Menus, StdCtrls, ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin, ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LResources, compat, smactions, IpHtml, smcollection, smnav;
 
 type
   TElWind = class(TForm)
@@ -1049,6 +1049,33 @@ type
     procedure Wikipediaarticles1Click(Sender: TObject);
     procedure WindowsDesktop1Click(Sender: TObject);
     procedure YouTubevideos1Click(Sender: TObject);
+  private
+    { Runtime-created body viewer. The .lfm is left untouched: TIpHtmlPanel is
+      parented onto the existing ScrollBox1 from FormCreate. }
+    FCollection: TSMCollection;
+    FContents: TSMContents;
+    FElems: TSMElements;
+    FOrder: TIntArray;
+    FHtml: TIpHtmlPanel;
+    FCurrentSlot: Integer;
+    FRoot: string;
+    FCollName: string;
+    function BodyToHtml(const ABody: string): string;
+    function IsUtf8(const S: string): Boolean;
+    function ToUtf8(const S: string): string;
+    function RootSlot: Integer;
+    function SlotCount: Integer;
+    function SlotTypeName(const ASlot: Integer): string;
+    procedure UpdateCaption;
+    procedure LogNav(const S: string);
+  public
+    { Display element text in the IPRO html panel (ASlot is 1-based). }
+    procedure ShowElement(ASlot: Integer);
+    { Open a collection and show its root element. }
+    procedure LoadCollection(const ARoot: string);
+    { Navigation by name: home / parent / prev / next / last / first. }
+    procedure NavigateTo(const AKind: string);
+    property CurrentSlot: Integer read FCurrentSlot;
   end;
 
 var
@@ -1209,6 +1236,7 @@ end;
 
 procedure TElWind.FirstElement1Click(Sender: TObject);
 begin
+  NavigateTo('first');
   DispatchAction(Sender, 'FirstElement1Click');
 end;
 
@@ -1232,6 +1260,32 @@ end;
 
 procedure TElWind.FormCreate(Sender: TObject);
 begin
+  FCollection := nil;
+  FContents := nil;
+  FOrder := nil;
+  FCurrentSlot := 0;
+  FCollName := '';
+  { The recovered .lfm keeps ScrollBox1 / PaintBox1 hidden because the original
+    painted the element text itself. Reveal the container and put a real html
+    renderer inside it - no .lfm edit involved. }
+  ScrollBox1.Visible := True;
+  PaintBox1.Visible := False;
+  FHtml := TIpHtmlPanel.Create(Self);
+  FHtml.Name := 'BodyHtml';
+  FHtml.Parent := ScrollBox1;
+  FHtml.Align := alClient;
+  FHtml.Visible := True;
+  FHtml.BorderStyle := bsNone;
+  FHtml.BgColor := clWhite;
+  FHtml.TextColor := clBlack;
+  FHtml.MarginWidth := 8;
+  FHtml.MarginHeight := 6;
+  FHtml.ScrollDist := 32;
+  FHtml.AllowTextSelect := True;
+  FHtml.DefaultTypeFace := 'Segoe UI';
+  FHtml.DefaultFontSize := 11;
+  FHtml.SetHtmlFromStr('<html><body><p style="color:#808080">' +
+    'SuperMemo 19 rebuild - no collection loaded.</p></body></html>');
 end;
 
 procedure TElWind.FormDeactivate(Sender: TObject);
@@ -1240,6 +1294,11 @@ end;
 
 procedure TElWind.FormDestroy(Sender: TObject);
 begin
+  FreeAndNil(FCollection);
+  FContents := nil;
+  FOrder := nil;
+  if FHtml <> nil then
+    FreeAndNil(FHtml);
 end;
 
 procedure TElWind.FormDragDrop(Sender, ASource: TObject; X, AY: Integer);
@@ -1283,6 +1342,7 @@ end;
 
 procedure TElWind.Gotoroot1Click(Sender: TObject);
 begin
+  NavigateTo('home');
   DispatchAction(Sender, 'Gotoroot1Click');
 end;
 
@@ -1328,6 +1388,7 @@ end;
 
 procedure TElWind.LastElement1Click(Sender: TObject);
 begin
+  NavigateTo('last');
   DispatchAction(Sender, 'LastElement1Click');
 end;
 
@@ -2890,7 +2951,25 @@ begin
 end;
 
 procedure TElWind.NavigationButtonClick(Sender: TObject);
+var
+  kind: string;
 begin
+  { All five navigation buttons of the recovered NavBar share this single
+    OnClick in uElWind.lfm, so dispatch on the sender instead of on a handler
+    name. }
+  kind := '';
+  if Sender = HomeB then
+    kind := 'home'
+  else if Sender = ParentB then
+    kind := 'parent'
+  else if Sender = PElementB then
+    kind := 'prev'
+  else if Sender = NElementB then
+    kind := 'next'
+  else if Sender = EndB then
+    kind := 'last';
+  if kind <> '' then
+    NavigateTo(kind);
   DispatchAction(Sender, 'NavigationButtonClick');
 end;
 
@@ -2901,6 +2980,7 @@ end;
 
 procedure TElWind.Nexthierarchyelement1Click(Sender: TObject);
 begin
+  NavigateTo('next');
   DispatchAction(Sender, 'Nexthierarchyelement1Click');
 end;
 
@@ -2935,6 +3015,7 @@ end;
 
 procedure TElWind.Previoushierarchyelement1Click(Sender: TObject);
 begin
+  NavigateTo('prev');
   DispatchAction(Sender, 'Previoushierarchyelement1Click');
 end;
 
@@ -3052,6 +3133,307 @@ end;
 procedure TElWind.YouTubevideos1Click(Sender: TObject);
 begin
   DispatchAction(Sender, 'YouTubevideos1Click');
+end;
+
+{ ------------------------------------------------------------------------- }
+{ Element body viewer + navigation (smcollection / smnav / TIpHtmlPanel)    }
+{ ------------------------------------------------------------------------- }
+
+function TElWind.IsUtf8(const S: string): Boolean;
+var
+  i, n, k, need: Integer;
+  b: Byte;
+begin
+  Result := True;
+  i := 1;
+  n := Length(S);
+  while i <= n do
+  begin
+    b := Byte(S[i]);
+    if b < $80 then
+    begin
+      Inc(i);
+      Continue;
+    end
+    else if (b and $E0) = $C0 then
+    begin
+      need := 1;
+      Inc(i);
+    end
+    else if (b and $F0) = $E0 then
+    begin
+      need := 2;
+      Inc(i);
+    end
+    else if (b and $F8) = $F0 then
+    begin
+      need := 3;
+      Inc(i);
+    end
+    else
+      Exit(False);
+    for k := 1 to need do
+    begin
+      if i > n then
+        Exit(False);
+      if (Byte(S[i]) and $C0) <> $80 then
+        Exit(False);
+      Inc(i);
+    end;
+  end;
+end;
+
+function TElWind.ToUtf8(const S: string): string;
+begin
+  if S = '' then
+    Exit('');
+  if IsUtf8(S) then
+    Result := S
+  else
+    Result := UTF8Encode(S);   { system ANSI codepage (CP936 here) -> UTF-8 }
+end;
+
+{ The text pool stores plain text for most text components, but some carry
+  inline html. Newlines must become <br> or the renderer collapses the
+  paragraphs into one line. }
+function TElWind.BodyToHtml(const ABody: string): string;
+var
+  body: string;
+begin
+  body := ToUtf8(ABody);
+  body := StringReplace(body, #13#10, #10, [rfReplaceAll]);
+  body := StringReplace(body, #13, #10, [rfReplaceAll]);
+  body := StringReplace(body, #0, '', [rfReplaceAll]);
+  if Pos('<', body) > 0 then
+  begin
+    if Pos('<html', LowerCase(body)) > 0 then
+      Result := body
+    else
+      Result := '<html><body>' + body + '</body></html>';
+    Exit;
+  end;
+  body := StringReplace(body, '&', '&amp;', [rfReplaceAll]);
+  body := StringReplace(body, '<', '&lt;', [rfReplaceAll]);
+  body := StringReplace(body, '>', '&gt;', [rfReplaceAll]);
+  body := StringReplace(body, #10, '<br>', [rfReplaceAll]);
+  Result := '<html><body><p>' + body + '</p></body></html>';
+end;
+
+function TElWind.SlotCount: Integer;
+begin
+  Result := Length(FContents);
+end;
+
+function TElWind.RootSlot: Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 0 to High(FContents) do
+    if FContents[i].Parent = 0 then
+      Exit(FContents[i].Ordinal);
+  if Length(FContents) > 0 then
+    Result := FContents[0].Ordinal;
+end;
+
+function TElWind.SlotTypeName(const ASlot: Integer): string;
+var
+  et: Byte;
+begin
+  Result := '';
+  if (ASlot < 1) or (ASlot > Length(FElems)) then
+  begin
+    Result := 'invalid slot';
+    Exit;
+  end;
+  et := FElems[ASlot - 1].ElementType;
+  case et of
+    0: Result := 'Topic';
+    1: Result := 'Item';
+    4: Result := 'Concept';
+  else
+    Result := 'type ' + IntToStr(et);
+  end;
+  if FElems[ASlot - 1].TitleId = -1 then
+    Result := Result + ' (empty slot)';
+end;
+
+procedure TElWind.UpdateCaption;
+var
+  t: string;
+begin
+  if FCollection = nil then
+  begin
+    Caption := 'Element Window - no collection';
+    Exit;
+  end;
+  t := SlotTypeName(FCurrentSlot);
+  if t <> '' then
+    Caption := Format('Element Window - %s - slot %d/%d - %s',
+      [FCollName, FCurrentSlot, SlotCount, t])
+  else
+    Caption := Format('Element Window - %s - slot %d/%d',
+      [FCollName, FCurrentSlot, SlotCount]);
+end;
+
+procedure TElWind.LogNav(const S: string);
+var
+  fn: string;
+  f: TextFile;
+begin
+  fn := ExtractFilePath(ParamStr(0)) + 'sm19nav.log';
+  try
+    AssignFile(f, fn);
+    if FileExists(fn) then
+      Append(f)
+    else
+      Rewrite(f);
+    try
+      WriteLn(f, FormatDateTime('yyyy-mm-dd hh:nn:ss.zzz', Now), ' ', S);
+    finally
+      CloseFile(f);
+    end;
+  except
+    { logging must never break navigation }
+  end;
+end;
+
+procedure TElWind.ShowElement(ASlot: Integer);
+var
+  body: string;
+begin
+  FCurrentSlot := ASlot;
+  if FHtml = nil then
+    Exit;
+  if FCollection = nil then
+  begin
+    FHtml.SetHtmlFromStr('<html><body><p>No collection loaded.</p></body></html>');
+    UpdateCaption;
+    Exit;
+  end;
+  body := '';
+  try
+    body := FCollection.ElementBodyBySlot(ASlot);
+  except
+    on E: Exception do
+      body := '';
+  end;
+  if Trim(body) = '' then
+    body := '(element at slot ' + IntToStr(ASlot) + ' has no text body)';
+  FHtml.SetHtmlFromStr(BodyToHtml(body));
+  UpdateCaption;
+  LogNav(Format('show slot=%d type=%s bytes=%d caption=[%s]',
+    [ASlot, SlotTypeName(ASlot), Length(body), Caption]));
+end;
+
+procedure TElWind.LoadCollection(const ARoot: string);
+var
+  slot: Integer;
+begin
+  if FCollection <> nil then
+    FreeAndNil(FCollection);
+  FContents := nil;
+  FElems := nil;
+  FOrder := nil;
+  FCurrentSlot := 0;
+  FRoot := ARoot;
+  FCollName := ExtractFileName(ExcludeTrailingPathDelimiter(ARoot));
+  FCollection := TSMCollection.Create(ARoot);
+  try
+    if not FCollection.Load then
+      LogNav('LoadCollection: Load returned False for ' + ARoot);
+    FElems := FCollection.Elements;
+    FContents := FCollection.Contents;
+    FOrder := FlattenTree(FContents);
+    LogNav(Format('open %s elements=%d contents=%d order=%d',
+      [ARoot, Length(FElems), Length(FContents), Length(FOrder)]));
+    slot := RootSlot;
+    if (slot < 1) or (slot > SlotCount) then
+    begin
+      if Length(FOrder) > 0 then
+        slot := FOrder[0]
+      else
+        slot := 1;
+    end;
+    ShowElement(slot);
+    if FHtml <> nil then
+      FHtml.SetFocus;
+  except
+    on E: Exception do
+      LogNav('LoadCollection EXCEPTION: ' + E.ClassName + ': ' + E.Message);
+  end;
+end;
+
+procedure TElWind.NavigateTo(const AKind: string);
+var
+  k: string;
+  r: TNavigationResult;
+  target, before: Integer;
+begin
+  if (FCollection = nil) or (FCurrentSlot < 1) then
+  begin
+    LogNav('nav ' + AKind + ' ignored: no collection / no current slot');
+    Exit;
+  end;
+  k := LowerCase(Trim(AKind));
+  before := FCurrentSlot;
+  target := 0;
+  r.Slot := 0;
+  r.Kind := '';
+  r.Reason := '';
+  if (k = 'home') or (k = 'root') then
+  begin
+    r := NavigateToRoot(FContents, before);
+    if r.Slot > 0 then
+      target := r.Slot
+    else
+    begin
+      target := RootSlot;
+      r.Kind := 'root_fallback';
+    end;
+  end
+  else if k = 'parent' then
+    r := NavigateParent(FContents, before)
+  else if k = 'prev' then
+    r := NavigatePrevInOrder(FContents, before)
+  else if k = 'next' then
+    r := NavigateNextInOrder(FContents, before)
+  else if k = 'firstchild' then
+    r := NavigateFirstChild(FContents, before)
+  else if k = 'lastchild' then
+    r := NavigateLastChild(FContents, before)
+  else if k = 'first' then
+  begin
+    if Length(FOrder) > 0 then
+    begin
+      target := FOrder[0];
+      r.Kind := 'first';
+    end;
+  end
+  else if k = 'last' then
+  begin
+    if Length(FOrder) > 0 then
+    begin
+      target := FOrder[High(FOrder)];
+      r.Kind := 'last';
+    end;
+  end
+  else
+  begin
+    LogNav('nav unknown kind: ' + AKind);
+    Exit;
+  end;
+  if target = 0 then
+    target := r.Slot;
+  if target < 1 then
+  begin
+    LogNav(Format('nav %s slot=%d FAILED kind=%s reason=%s',
+      [k, before, r.Kind, r.Reason]));
+    Exit;
+  end;
+  LogNav(Format('nav %s %d -> %d kind=%s reason=%s',
+    [k, before, target, r.Kind, r.Reason]));
+  ShowElement(target);
 end;
 
 initialization
