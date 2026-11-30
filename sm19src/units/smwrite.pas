@@ -1,0 +1,655 @@
+unit smwrite;
+{ 元素记录（info\ElementInfo.dat）与 contents 树（info\contents.dat）的写入。
+
+  这是 units\smcollection.pas 的写侧对应物：smcollection 只读，本单元负责
+  开辟空槽、以模板记录为底稿生成新元素、把记录写进指定槽位，以及维护
+  contents 树的双向链和 DescendantCount。不修改任何现有单元。
+
+  ── info\ElementInfo.dat：118 字节/条 ──────────────────────────────
+    +0    Byte     elementType     0=Topic 1=Item 4=Concept
+    +1    Byte     unknownbyte1    子元素恒 1（根为 2）
+    +2    LongInt  titleTextId     -1 = 空槽（元素已删除 / 从未使用）
+    +6    LongInt  componPos       -1 = 无组件
+    +10   LongInt  unknownId       Topic 常见 0x00010059，Item 常见 0x00010070
+    +14   LongInt  unknown3
+    +18   LongInt  unknown4
+    +22   LongInt  unknown5
+    +26   2 字节   （未命名，实测 0x7D 0x26 之类的时间戳片段）
+    +28   6 字节   AF             编码见 smnumcodec（Real48，指数在前）
+    +34   6 字节   同编码，语义未定（实测 1.0 / 0.0），照抄模板
+    +40   21 字节  未解字段（旧的 Interval / Repetition 区）
+    +61   LongInt  templateId
+    +65   LongInt  conceptId
+    +103  6 字节   ordinal        编码见 smnumcodec（+103..+108）
+    +109  9 字节   尾部未解字段
+
+  写回策略：以整条 118 字节原始记录为底稿，只覆盖"已知且确定"的字段：
+    elementType、unknownbyte1、titleTextId、componPos、AF、ordinal。
+  其余（unknownId / +14 / +18 / +22 / +34 / templateId / conceptId / 尾部）
+  一律原样保留——不猜的字段不写。
+
+  ── info\contents.dat：37 字节/条，一行 = 一个元素槽位（1-based）────
+    +0   Byte     flags           实测：根/普通元素 0，空槽残留 1
+    +1   Word     parent           0 = 根
+    +5   Word     firstChild       0 = 无子元素
+    +9   Word     lastChild
+    +13  Word     prevSibling
+    +17  Word     nextSibling
+    +21  Word     DescendantCount  子孙总数（不是直接子数）；已实测：
+                                   EXTEST_base 根只有 1 个直接子，count=1；
+                                   插一层后根 count=2
+    +23  14 字节  未解字段
+
+  ── 与 Python 侧的关系 ────────────────────────────────────────────
+  tools\smwrite.py 的 new_element_record / find_free_slot / attach_child /
+  recount_subtrees 是行为基准；本单元把它们做成可独立验证的整数运算，
+  并额外提供 VerifyContents（Python 侧没有对应的自检，只能靠 sm_nav.py 目视）。
+}
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, smcollection, smnumcodec;
+
+const
+  { 记录尺寸 }
+  SM_ELEMENT_SIZE = 118;
+  SM_CONTENT_SIZE = 37;
+
+  { ElementInfo.dat 字段偏移 }
+  EI_TYPE       = 0;
+  EI_UNKNOWN1   = 1;
+  EI_TITLE_ID   = 2;
+  EI_COMPON_POS = 6;
+  EI_UNKNOWN_ID = 10;
+  EI_UNKNOWN3   = 14;
+  EI_UNKNOWN4   = 18;
+  EI_UNKNOWN5   = 22;
+  EI_AF         = SM_AF_OFFSET;        { 28 }
+  EI_AF2        = SM_AF2_OFFSET;       { 34，同编码、语义未定、保留原值 }
+  EI_TEMPLATE   = 61;
+  EI_CONCEPT    = 65;
+  EI_ORDINAL    = SM_ORDINAL_OFFSET;   { 103 }
+  EI_ORDINAL_LEN = SM_NUM_SIZE;        { 6，+103..+108 }
+
+  { 元素类型 }
+  SM_TYPE_TOPIC   = 0;
+  SM_TYPE_ITEM    = 1;
+  SM_TYPE_CONCEPT = 4;
+
+  { 空槽标记 }
+  SM_FREE_TITLE_ID = -1;
+  SM_NO_COMPON     = -1;
+
+  { contents.dat 字段偏移 }
+  CT_FLAGS  = 0;
+  CT_PARENT = 1;
+  CT_FIRST  = 5;
+  CT_LAST   = 9;
+  CT_PREV   = 13;
+  CT_NEXT   = 17;
+  CT_DESC   = 21;
+
+type
+  ESMWriteError = class(Exception);
+
+  TSMNewElementSpec = record
+    ElementType: Byte;
+    TitleId: LongInt;
+    ComponPos: LongInt;
+    AF: Double;          { 0 = 用类型默认值（Topic/Concept 1.2，Item 3.92） }
+    Ordinal: Double;     { -1 = 自动分配 MaxOrdinal+1 }
+  end;
+
+{ 找第一个空槽（titleTextId = -1）。没有空槽返回 0。 }
+function FindFreeSlot(const Info: TBytes): Integer;
+
+{ 空槽数量（titleTextId = -1 的记录数）。Info 不是 118 的整数倍时只数整条。 }
+function CountFreeSlots(const Info: TBytes): Integer;
+
+{ 当前活元素（titleTextId <> -1）里最大的 ordinal。空集合返回 0。 }
+function MaxOrdinal(const Info: TBytes): Double;
+
+{ 以模板记录为底稿，写入新元素的已知字段。
+  AF 传 0 时按类型取默认（Topic/Concept 1.2，Item 3.92）；
+  Ordinal 传负数时——两参数版本没有 Info 可看，只能取 1.0；
+  需要"MaxOrdinal+1"语义时用下面带 Info 的重载。 }
+function NewElementRecord(const Template: TBytes;
+  const Spec: TSMNewElementSpec): TBytes; overload;
+
+{ 同上，但把整个 ElementInfo 缓冲区一并传入，Ordinal 传负数时自动取
+  MaxOrdinal(Info) + 1。 }
+function NewElementRecord(const Info, Template: TBytes;
+  const Spec: TSMNewElementSpec): TBytes; overload;
+
+{ 把一条 118 字节记录写到指定槽位（1-based）。槽位超出当前长度时自动扩展，
+  新扩出来的中间槽位一律标成空槽（titleTextId=-1、componPos=-1）。 }
+procedure PutElementRecord(var Info: TBytes; Slot: Integer; const Rec: TBytes);
+
+{ 在 contents 树里把 NewSlot 作为 ParentSlot 的最后一个子元素插入。
+  会同时维护 Parent 的 FirstChild/LastChild、NewSlot 的 PrevSibling/NextSibling、
+  以及 Parent 和它所有祖先的 DescendantCount（+1）。 }
+procedure InsertAsLastChild(var Conts: TBytes; ParentSlot, NewSlot: Integer);
+
+{ 校验 contents 是否自洽：父子互指、兄弟链完整、DescendantCount 正确。
+  Detail 里是 ASCII 明细（首行是统计）。 }
+function VerifyContents(const Conts: TBytes; out Detail: TStringList): Boolean;
+
+implementation
+
+type
+  TBoolArray = array of Boolean;
+
+{ ------------------------------------------------------------------ 小工具 }
+
+function GetU16(const D: TBytes; Off: Integer): Word;
+begin
+  Result := Word(D[Off]) or (Word(D[Off + 1]) shl 8);
+end;
+
+procedure PutU16(var D: TBytes; Off: Integer; Value: Word);
+begin
+  D[Off] := Byte(Value and $FF);
+  D[Off + 1] := Byte((Value shr 8) and $FF);
+end;
+
+{ 用 Move 而不是移位拼接：不受符号位影响，也不依赖字节序推断 }
+function GetI32(const D: TBytes; Off: Integer): LongInt;
+begin
+  Move(D[Off], Result, SizeOf(LongInt));
+end;
+
+procedure PutI32(var D: TBytes; Off: Integer; Value: LongInt);
+begin
+  Move(Value, D[Off], SizeOf(LongInt));
+end;
+
+{ 从 Info 里切出第 Slot 条记录（1-based），返回 118 字节副本 }
+function ElementSlice(const Info: TBytes; Slot: Integer): TBytes;
+begin
+  SetLength(Result, SM_ELEMENT_SIZE);
+  Move(Info[(Slot - 1) * SM_ELEMENT_SIZE], Result[0], SM_ELEMENT_SIZE);
+end;
+
+{ 从 D 的 Off 处切出 6 字节（AF / ordinal 字段），给 smnumcodec 用 }
+function NumSlice(const D: TBytes; Off: Integer): TBytes;
+begin
+  SetLength(Result, SM_NUM_SIZE);
+  Move(D[Off], Result[0], SM_NUM_SIZE);
+end;
+
+{ 把 Info 扩到至少 Needed 条记录，新增部分清 0 并标成空槽 }
+procedure EnsureElementRows(var Info: TBytes; Needed: Integer);
+var
+  oldLen, newLen, firstNew, r: Integer;
+begin
+  if (Length(Info) mod SM_ELEMENT_SIZE) <> 0 then
+    raise ESMWriteError.CreateFmt(
+      'ElementInfo buffer is %d bytes, not a whole number of %d-byte records',
+      [Length(Info), SM_ELEMENT_SIZE]);
+  newLen := Needed * SM_ELEMENT_SIZE;
+  if Length(Info) >= newLen then
+    Exit;
+  oldLen := Length(Info);
+  SetLength(Info, newLen);
+  FillChar(Info[oldLen], newLen - oldLen, 0);
+  firstNew := oldLen div SM_ELEMENT_SIZE;
+  for r := firstNew to Needed - 1 do
+  begin
+    PutI32(Info, r * SM_ELEMENT_SIZE + EI_TITLE_ID, SM_FREE_TITLE_ID);
+    PutI32(Info, r * SM_ELEMENT_SIZE + EI_COMPON_POS, SM_NO_COMPON);
+  end;
+end;
+
+{ 把 Conts 扩到至少 Needed 条记录，新增部分清 0 }
+procedure EnsureContentRows(var Conts: TBytes; Needed: Integer);
+var
+  oldLen, newLen: Integer;
+begin
+  if (Length(Conts) mod SM_CONTENT_SIZE) <> 0 then
+    raise ESMWriteError.CreateFmt(
+      'contents buffer is %d bytes, not a whole number of %d-byte records',
+      [Length(Conts), SM_CONTENT_SIZE]);
+  newLen := Needed * SM_CONTENT_SIZE;
+  if Length(Conts) >= newLen then
+    Exit;
+  oldLen := Length(Conts);
+  SetLength(Conts, newLen);
+  FillChar(Conts[oldLen], newLen - oldLen, 0);
+end;
+
+{ ------------------------------------------------------------------ 元素表 }
+
+function FindFreeSlot(const Info: TBytes): Integer;
+var
+  n, i: Integer;
+begin
+  Result := 0;
+  n := Length(Info) div SM_ELEMENT_SIZE;
+  for i := 1 to n do
+    if GetI32(Info, (i - 1) * SM_ELEMENT_SIZE + EI_TITLE_ID) = SM_FREE_TITLE_ID then
+      Exit(i);
+end;
+
+function CountFreeSlots(const Info: TBytes): Integer;
+var
+  n, i: Integer;
+begin
+  Result := 0;
+  n := Length(Info) div SM_ELEMENT_SIZE;
+  for i := 1 to n do
+    if GetI32(Info, (i - 1) * SM_ELEMENT_SIZE + EI_TITLE_ID) = SM_FREE_TITLE_ID then
+      Inc(Result);
+end;
+
+function MaxOrdinal(const Info: TBytes): Double;
+var
+  n, i, off: Integer;
+  v: Double;
+begin
+  Result := 0.0;
+  n := Length(Info) div SM_ELEMENT_SIZE;
+  for i := 1 to n do
+  begin
+    off := (i - 1) * SM_ELEMENT_SIZE;
+    if GetI32(Info, off + EI_TITLE_ID) = SM_FREE_TITLE_ID then
+      Continue;                       { 空槽不参与：它们的 ordinal 是历史残留 }
+    v := DecodeOrdinal(NumSlice(Info, off + EI_ORDINAL));
+    if v > Result then
+      Result := v;
+  end;
+end;
+
+function NewElementRecord(const Info, Template: TBytes;
+  const Spec: TSMNewElementSpec): TBytes;
+var
+  i: Integer;
+  afValue, ordValue: Double;
+  num: TBytes;
+begin
+  if Length(Template) <> SM_ELEMENT_SIZE then
+    raise ESMWriteError.CreateFmt('template record must be %d bytes, got %d',
+      [SM_ELEMENT_SIZE, Length(Template)]);
+
+  { 底稿 = 整条原始记录，未解字段一个都不动 }
+  SetLength(Result, SM_ELEMENT_SIZE);
+  Move(Template[0], Result[0], SM_ELEMENT_SIZE);
+
+  Result[EI_TYPE] := Spec.ElementType;
+  Result[EI_UNKNOWN1] := $01;                    { 子元素恒 1，根才是 2 }
+  PutI32(Result, EI_TITLE_ID, Spec.TitleId);
+  PutI32(Result, EI_COMPON_POS, Spec.ComponPos);
+
+  { A-Factor：0 表示"按类型取默认" }
+  afValue := Spec.AF;
+  if afValue = 0.0 then
+    if Spec.ElementType = SM_TYPE_ITEM then
+      afValue := AF_DEFAULT_ITEM       { 3.92 }
+    else
+      afValue := AF_DEFAULT_TOPIC;     { 1.2，Topic 与 Concept 相同 }
+  num := EncodeAF(afValue);
+  for i := 0 to SM_NUM_SIZE - 1 do
+    Result[EI_AF + i] := num[i];
+
+  { ordinal：负数表示自动分配 }
+  ordValue := Spec.Ordinal;
+  if ordValue < 0.0 then
+    ordValue := MaxOrdinal(Info) + 1.0;
+  num := EncodeOrdinal(ordValue);
+  for i := 0 to SM_NUM_SIZE - 1 do
+    Result[EI_ORDINAL + i] := num[i];
+end;
+
+function NewElementRecord(const Template: TBytes;
+  const Spec: TSMNewElementSpec): TBytes;
+var
+  empty: TBytes;
+begin
+  SetLength(empty, 0);
+  Result := NewElementRecord(empty, Template, Spec);
+end;
+
+procedure PutElementRecord(var Info: TBytes; Slot: Integer; const Rec: TBytes);
+begin
+  if Slot < 1 then
+    raise ESMWriteError.CreateFmt('slot must be >= 1, got %d', [Slot]);
+  if Length(Rec) <> SM_ELEMENT_SIZE then
+    raise ESMWriteError.CreateFmt('record must be %d bytes, got %d',
+      [SM_ELEMENT_SIZE, Length(Rec)]);
+  EnsureElementRows(Info, Slot);
+  Move(Rec[0], Info[(Slot - 1) * SM_ELEMENT_SIZE], SM_ELEMENT_SIZE);
+end;
+
+{ --------------------------------------------------------------- contents }
+
+{ 把 Row 从它当前的父节点子链上摘下来（如果确实挂着）。
+  只清理 Parent/Prev/Next 与父节点的 First/Last，并给旧祖先的
+  DescendantCount 各 -1；否则同一个元素同时挂在两处，树就不自洽了。 }
+procedure DetachRow(var Conts: TBytes; Row, Rows: Integer);
+var
+  p, cur, nxtRow, prvRow, d, guard: Integer;
+  found: Boolean;
+begin
+  p := GetU16(Conts, (Row - 1) * SM_CONTENT_SIZE + CT_PARENT);
+  if p = 0 then
+    Exit;
+
+  { 先确认 Row 真在 p 的子链里；有的集合里被删元素会留下 parent 字段但不在链上 }
+  cur := GetU16(Conts, (p - 1) * SM_CONTENT_SIZE + CT_FIRST);
+  found := False;
+  guard := 0;
+  while (cur <> 0) and (guard <= Rows) do
+  begin
+    if cur = Row then
+    begin
+      found := True;
+      Break;
+    end;
+    cur := GetU16(Conts, (cur - 1) * SM_CONTENT_SIZE + CT_NEXT);
+    Inc(guard);
+  end;
+  if not found then
+    Exit;
+
+  prvRow := GetU16(Conts, (Row - 1) * SM_CONTENT_SIZE + CT_PREV);
+  nxtRow := GetU16(Conts, (Row - 1) * SM_CONTENT_SIZE + CT_NEXT);
+
+  if prvRow <> 0 then
+    PutU16(Conts, (prvRow - 1) * SM_CONTENT_SIZE + CT_NEXT, Word(nxtRow))
+  else
+    PutU16(Conts, (p - 1) * SM_CONTENT_SIZE + CT_FIRST, Word(nxtRow));
+
+  if nxtRow <> 0 then
+    PutU16(Conts, (nxtRow - 1) * SM_CONTENT_SIZE + CT_PREV, Word(prvRow))
+  else
+    PutU16(Conts, (p - 1) * SM_CONTENT_SIZE + CT_LAST, Word(prvRow));
+
+  PutU16(Conts, (Row - 1) * SM_CONTENT_SIZE + CT_PREV, 0);
+  PutU16(Conts, (Row - 1) * SM_CONTENT_SIZE + CT_NEXT, 0);
+  PutU16(Conts, (Row - 1) * SM_CONTENT_SIZE + CT_PARENT, 0);
+
+  { 旧祖先链上的子孙计数各减 1 }
+  cur := p;
+  guard := 0;
+  while (cur >= 1) and (cur <= Rows) and (guard <= Rows) do
+  begin
+    d := GetU16(Conts, (cur - 1) * SM_CONTENT_SIZE + CT_DESC);
+    if d > 0 then
+      PutU16(Conts, (cur - 1) * SM_CONTENT_SIZE + CT_DESC, Word(d - 1));
+    cur := GetU16(Conts, (cur - 1) * SM_CONTENT_SIZE + CT_PARENT);
+    Inc(guard);
+  end;
+end;
+
+{ 从 StartRow 起沿 parent 链往上，每行 DescendantCount 加 Delta }
+procedure BumpAncestors(var Conts: TBytes; StartRow, Delta, Rows: Integer);
+var
+  cur, v, guard: Integer;
+begin
+  cur := StartRow;
+  guard := 0;
+  while (cur >= 1) and (cur <= Rows) and (guard <= Rows) do
+  begin
+    v := GetU16(Conts, (cur - 1) * SM_CONTENT_SIZE + CT_DESC) + Delta;
+    if v < 0 then
+      v := 0
+    else if v > 65535 then
+      v := 65535;
+    PutU16(Conts, (cur - 1) * SM_CONTENT_SIZE + CT_DESC, Word(v));
+    cur := GetU16(Conts, (cur - 1) * SM_CONTENT_SIZE + CT_PARENT);
+    Inc(guard);
+  end;
+end;
+
+procedure InsertAsLastChild(var Conts: TBytes; ParentSlot, NewSlot: Integer);
+var
+  rows, last, pbase, nbase: Integer;
+begin
+  if NewSlot < 1 then
+    raise ESMWriteError.CreateFmt('new slot must be >= 1, got %d', [NewSlot]);
+  if ParentSlot < 1 then
+    raise ESMWriteError.CreateFmt('parent slot must be >= 1, got %d', [ParentSlot]);
+  if ParentSlot = NewSlot then
+    raise ESMWriteError.Create('an element cannot be its own child');
+
+  EnsureContentRows(Conts, ParentSlot);
+  EnsureContentRows(Conts, NewSlot);
+  rows := Length(Conts) div SM_CONTENT_SIZE;
+
+  { 同一个槽位只能有一条父边 }
+  DetachRow(Conts, NewSlot, rows);
+
+  last := GetU16(Conts, (ParentSlot - 1) * SM_CONTENT_SIZE + CT_LAST);
+  pbase := (ParentSlot - 1) * SM_CONTENT_SIZE;
+  nbase := (NewSlot - 1) * SM_CONTENT_SIZE;
+
+  PutU16(Conts, nbase + CT_PREV, Word(last));
+  PutU16(Conts, nbase + CT_NEXT, 0);
+  PutU16(Conts, nbase + CT_PARENT, Word(ParentSlot));
+
+  if last <> 0 then
+    PutU16(Conts, (last - 1) * SM_CONTENT_SIZE + CT_NEXT, Word(NewSlot))
+  else
+    PutU16(Conts, pbase + CT_FIRST, Word(NewSlot));
+  PutU16(Conts, pbase + CT_LAST, Word(NewSlot));
+
+  { ParentSlot 自己 + 它所有祖先，子孙总数各 +1（不是直接子数） }
+  rows := Length(Conts) div SM_CONTENT_SIZE;
+  BumpAncestors(Conts, ParentSlot, 1, rows);
+end;
+
+function VerifyContents(const Conts: TBytes; out Detail: TStringList): Boolean;
+var
+  n, i, cur, prevRow, guard, errors, roots, checks: Integer;
+  par, fst, lst, prv, nxt, dsc: TIntArray;
+  seen: TBoolArray;
+  actual: Integer;
+  loopFound: Boolean;
+
+  procedure Err(const Msg: string);
+  begin
+    Inc(errors);
+    Detail.Add('ERROR ' + Msg);
+  end;
+
+  { 以 Row 为根，数它的全部子孙（显式栈，防递归爆栈）。环会让访问数超过 n。 }
+  function SubtreeSize(Row: Integer; out LoopFound: Boolean): Integer;
+  var
+    st: TIntArray;
+    tp, c, kid, g, visits: Integer;
+  begin
+    Result := 0;
+    LoopFound := False;
+    SetLength(st, n + 1);
+    tp := 0;
+    st[tp] := Row;
+    Inc(tp);
+    visits := 0;
+    while tp > 0 do
+    begin
+      Dec(tp);
+      c := st[tp];
+      kid := fst[c];
+      g := 0;
+      while kid <> 0 do
+      begin
+        if (kid < 1) or (kid > n) then
+          Break;
+        Inc(Result);
+        Inc(visits);
+        if (visits > n) or (tp >= n) then
+        begin
+          LoopFound := True;
+          Exit;
+        end;
+        st[tp] := kid;
+        Inc(tp);
+        kid := nxt[kid];
+        Inc(g);
+        if g > n then
+        begin
+          LoopFound := True;
+          Exit;
+        end;
+      end;
+    end;
+  end;
+
+begin
+  Detail.Clear;
+  errors := 0;
+  checks := 0;
+  if (Length(Conts) mod SM_CONTENT_SIZE) <> 0 then
+  begin
+    Detail.Add(Format('ERROR contents buffer is %d bytes, not a multiple of %d',
+      [Length(Conts), SM_CONTENT_SIZE]));
+    Result := False;
+    Exit;
+  end;
+
+  n := Length(Conts) div SM_CONTENT_SIZE;
+  if n = 0 then
+  begin
+    Detail.Add('contents: 0 rows (empty tree)');
+    Result := False;
+    Exit;
+  end;
+
+  SetLength(par, n + 1);
+  SetLength(fst, n + 1);
+  SetLength(lst, n + 1);
+  SetLength(prv, n + 1);
+  SetLength(nxt, n + 1);
+  SetLength(dsc, n + 1);
+  SetLength(seen, n + 1);
+  FillChar(seen[0], (n + 1) * SizeOf(Boolean), 0);
+
+  for i := 1 to n do
+  begin
+    par[i] := GetU16(Conts, (i - 1) * SM_CONTENT_SIZE + CT_PARENT);
+    fst[i] := GetU16(Conts, (i - 1) * SM_CONTENT_SIZE + CT_FIRST);
+    lst[i] := GetU16(Conts, (i - 1) * SM_CONTENT_SIZE + CT_LAST);
+    prv[i] := GetU16(Conts, (i - 1) * SM_CONTENT_SIZE + CT_PREV);
+    nxt[i] := GetU16(Conts, (i - 1) * SM_CONTENT_SIZE + CT_NEXT);
+    dsc[i] := GetU16(Conts, (i - 1) * SM_CONTENT_SIZE + CT_DESC);
+  end;
+
+  { 越界的引用先报错再清零，后面的遍历就不会拿着野下标去索引 }
+  for i := 1 to n do
+  begin
+    if par[i] > n then
+    begin
+      Err(Format('row %d: parent %d out of range (rows=%d)', [i, par[i], n]));
+      par[i] := 0;
+    end;
+    if fst[i] > n then
+    begin
+      Err(Format('row %d: firstChild %d out of range', [i, fst[i]]));
+      fst[i] := 0;
+    end;
+    if lst[i] > n then
+    begin
+      Err(Format('row %d: lastChild %d out of range', [i, lst[i]]));
+      lst[i] := 0;
+    end;
+    if prv[i] > n then
+    begin
+      Err(Format('row %d: prevSibling %d out of range', [i, prv[i]]));
+      prv[i] := 0;
+    end;
+    if nxt[i] > n then
+    begin
+      Err(Format('row %d: nextSibling %d out of range', [i, nxt[i]]));
+      nxt[i] := 0;
+    end;
+  end;
+
+  { 1) 每个节点的子链：首尾、prev/next 互指、每个子的 parent 回指 }
+  for i := 1 to n do
+  begin
+    if fst[i] = 0 then
+    begin
+      if lst[i] <> 0 then
+        Err(Format('row %d: firstChild=0 but lastChild=%d', [i, lst[i]]));
+      if dsc[i] <> 0 then
+        Err(Format('row %d: no children but DescendantCount=%d', [i, dsc[i]]));
+      Continue;
+    end;
+
+    cur := fst[i];
+    prevRow := 0;
+    guard := 0;
+    while cur <> 0 do
+    begin
+      Inc(checks);
+      if (cur < 1) or (cur > n) then
+      begin
+        Err(Format('row %d: child index %d out of range', [i, cur]));
+        Break;
+      end;
+      if par[cur] <> i then
+        Err(Format('row %d: child %d has parent %d', [i, cur, par[cur]]));
+      if prv[cur] <> prevRow then
+        Err(Format('row %d: child %d prevSibling=%d, expected %d',
+          [i, cur, prv[cur], prevRow]));
+      if prevRow <> 0 then
+        if nxt[prevRow] <> cur then
+          Err(Format('row %d: sibling %d nextSibling=%d, expected %d',
+            [i, prevRow, nxt[prevRow], cur]));
+      seen[cur] := True;
+      prevRow := cur;
+      cur := nxt[cur];
+      Inc(guard);
+      if guard > n then
+      begin
+        Err(Format('row %d: cycle in child chain', [i]));
+        Break;
+      end;
+    end;
+    if prevRow <> lst[i] then
+      Err(Format('row %d: lastChild=%d but chain ends at %d',
+        [i, lst[i], prevRow]));
+  end;
+
+  { 2) 每个有 parent 的行都必须出现在父节点的子链里（父子互指） }
+  roots := 0;
+  for i := 1 to n do
+  begin
+    if par[i] = 0 then
+    begin
+      Inc(roots);
+      if (prv[i] <> 0) or (nxt[i] <> 0) then
+        Err(Format('root %d: prevSibling=%d nextSibling=%d, expected 0/0',
+          [i, prv[i], nxt[i]]));
+    end
+    else if (par[i] >= 1) and (par[i] <= n) and (not seen[i]) then
+      Err(Format('row %d: parent=%d but it is not in that parent child chain',
+        [i, par[i]]));
+  end;
+  if roots = 0 then
+    Err('no root row (every row has a parent)');
+
+  { 3) DescendantCount = 子孙总数，不是直接子数 }
+  for i := 1 to n do
+  begin
+    if fst[i] = 0 then
+      Continue;
+    actual := SubtreeSize(i, loopFound);
+    if loopFound then
+      Err(Format('row %d: cycle while counting descendants', [i]))
+    else if actual <> dsc[i] then
+      Err(Format('row %d: DescendantCount=%d, actual=%d', [i, dsc[i], actual]))
+    else
+      Inc(checks);
+  end;
+
+  Detail.Insert(0, Format(
+    'contents: %d rows, %d root(s), %d check(s), %d error(s)',
+    [n, roots, checks, errors]));
+  if errors = 0 then
+    Detail.Add('RESULT: OK (parent/child links, sibling chains, DescendantCount)');
+  Result := errors = 0;
+end;
+
+end.
