@@ -369,6 +369,11 @@ type
     FAutoAdd: string;               { --contents-add=SLOT,TYPE[,TITLE]：自动化建子元素 }
     FAutoRename: string;            { --contents-rename=SLOT,TITLE }
     FDidAutoOp: Boolean;
+    { --- 删除 / 恢复 / 移动的自动化钩子（截图与回归测试用；对话框路径不受影响） }
+    FAutoDelete: string;            { --contents-delete=SLOT：不弹确认框，直接走删除 }
+    FAutoDeleteDlg: string;         { --contents-delete-dlg=SLOT：走真实确认对话框 }
+    FAutoUndo: string;              { --contents-undo：恢复最近一次删除 }
+    FAutoMove: string;              { --contents-move=SLOT,PARENT[,AFTER] }
     procedure RunAutoOp;
     { --- 构造与数据 --- }
     procedure EnsureTree;
@@ -403,6 +408,16 @@ type
     procedure AddChildDialog(AType: Byte);
     procedure RenameDialog;
     procedure DeleteDialog;
+    { --- 删除/恢复/移动（接 smelementops） --- }
+    function DeleteSlotGUI(ASlot: Integer; AAutoYes: Boolean): Boolean;
+    function SlotAlive(ASlot: Integer): Boolean;
+    function ChildCountOfSlot(ASlot: Integer): Integer;
+    procedure UndoDeleteDialog;
+    procedure UndoDeleteClick(Sender: TObject);
+    procedure MoveDialog;
+    function MoveSlotTo(ASlot, AParent, AAfter: Integer; AAuto: Boolean): Boolean;
+    procedure MenuDeleteClick(Sender: TObject);
+    procedure MenuMoveClick(Sender: TObject);
     { --- 写盘 --- }
     function AddChildElement(AParentSlot: Integer; AType: Byte;
       const ATitle: string; out ANewSlot: Integer; out AMsg: string): Boolean;
@@ -431,8 +446,8 @@ procedure ShowContentsWindow(const ARoot: string);
 implementation
 
 uses
-  uElWind, smnav, smwrite, smtextreg, smextract, smsettings, LazUTF8,
-  LConvEncoding, IniFiles;
+  uElWind, smnav, smwrite, smtextreg, smextract, smsettings, smelementops,
+  LazUTF8, LConvEncoding, IniFiles;
 
 {$R *.lfm}
 
@@ -794,6 +809,15 @@ begin
   AddSep;
   AddItem('Add child &topic').OnClick := @MenuAddTopicClick;
   AddItem('Add child &item').OnClick := @MenuAddItemClick;
+  AddSep;
+  { 元素级操作：删除（叶子走 DeleteElement，有子元素走 DeleteSubtree）与
+    "撤销最近一次删除"（撤销日志 info\smops.undo.dat）、跨父元素移动。
+    这几项都在运行时补到 PopupMenu1 的 Tree 子菜单里，.lfm 一个字节都不动；
+    原版 .lfm 里的 MIDelete / MIMoveElement 本身已经指向 DeleteClick /
+    MIMoveElementClick，所以两条入口走的是同一段代码。 }
+  AddItem('&Delete selected element...').OnClick := @MenuDeleteClick;
+  AddItem('&Undo last delete').OnClick := @UndoDeleteClick;
+  AddItem('&Move to parent slot...').OnClick := @MenuMoveClick;
 end;
 
 { ---------------------------------------------------------------- 数据层 }
@@ -1178,7 +1202,8 @@ begin
   { 2) 自动化钩子：等树建好之后再跑，否则会被上一步的同步覆盖 }
   if not FDidAutoOp then
   begin
-    if (FAutoAdd <> '') or (FAutoRename <> '') then
+    if (FAutoAdd <> '') or (FAutoRename <> '') or (FAutoDelete <> '')
+      or (FAutoDeleteDlg <> '') or (FAutoUndo <> '') or (FAutoMove <> '') then
     begin
       FDidAutoOp := True;
       RunAutoOp;
@@ -1251,6 +1276,55 @@ begin
       else
         LogTree('auto-rename FAILED: ' + msg);
     end;
+  end;
+
+  { --contents-move=SLOT,PARENT[,AFTER] }
+  if FAutoMove <> '' then
+  begin
+    rest := FAutoMove;
+    SplitFirst(rest, f1);
+    slot := StrToIntDef(Trim(f1), 0);
+    SplitFirst(rest, f2);
+    typ := StrToIntDef(Trim(f2), 0);
+    LogTree(Format('auto-move: slot=%d parent=%d after=%s',
+      [slot, typ, Trim(rest)]));
+    if not MoveSlotTo(slot, typ, StrToIntDef(Trim(rest), 0), True) then
+      LogTree('auto-move FAILED');
+  end;
+
+  { --contents-delete=SLOT：不弹框，直接走同一段删除代码 }
+  if FAutoDelete <> '' then
+  begin
+    rest := FAutoDelete;
+    SplitFirst(rest, f1);
+    slot := StrToIntDef(Trim(f1), 0);
+    LogTree(Format('auto-delete: slot=%d (auto-yes)', [slot]));
+    if DeleteSlotGUI(slot, True) then
+      LogTree('auto-delete: ok')
+    else
+      LogTree('auto-delete: FAILED');
+  end;
+
+  { --contents-delete-dlg=SLOT：选中后走真实确认对话框（截图/端到端） }
+  if FAutoDeleteDlg <> '' then
+  begin
+    rest := FAutoDeleteDlg;
+    SplitFirst(rest, f1);
+    slot := StrToIntDef(Trim(f1), 0);
+    LogTree(Format('auto-delete-dlg: slot=%d (dialog path)', [slot]));
+    if NodeForSlot(slot) <> nil then
+      SelectSlotInTree(slot, True);
+    LogTree('auto-delete-dlg: calling DeleteDialog');
+    DeleteDialog;
+    LogTree('auto-delete-dlg: DeleteDialog returned');
+  end;
+
+  { --contents-undo：恢复最近一次删除 }
+  if FAutoUndo <> '' then
+  begin
+    LogTree('auto-undo: restoring the most recent delete');
+    UndoDeleteDialog;
+    LogTree('auto-undo: returned');
   end;
 end;
 
@@ -1671,31 +1745,348 @@ begin
     MessageDlg('Rename', msg, mtError, [mbOK], 0);
 end;
 
-procedure TContents.DeleteDialog;
-var
-  slot: Integer;
-  what: string;
+{ ---------------------------------------------------------------- 删除/恢复 }
+
+{ 槽位现在是不是"活"的。smelementops 的删除是逻辑删除：ElementInfo 里
+  titleTextId 变 -1、contents 行 flags 变 1，两个条件任一命中就当死槽。 }
+function TContents.SlotAlive(ASlot: Integer): Boolean;
 begin
+  Result := False;
+  if (ASlot < 1) or (ASlot > Length(FElems)) then
+    Exit;
+  if FElems[ASlot - 1].TitleId = -1 then
+    Exit;
+  if (FConts <> nil) and (ASlot <= Length(FConts)) and (FConts[ASlot - 1].Flags <> 0) then
+    Exit;
+  Result := True;
+end;
+
+{ 直接子元素个数。以子链（FirstChild -> NextSibling）为准：原版偶尔会让
+  contents 里的 ChildCount 与真实子链不同步，链上数出来的才是"树里看得见"的那些。 }
+function TContents.ChildCountOfSlot(ASlot: Integer): Integer;
+var
+  cur, guard, rows: Integer;
+begin
+  Result := 0;
+  if (FConts = nil) or (ASlot < 1) or (ASlot > Length(FConts)) then
+    Exit;
+  rows := Length(FConts);
+  cur := FConts[ASlot - 1].FirstChild;
+  guard := 0;
+  while (cur >= 1) and (cur <= rows) and (guard <= rows) do
+  begin
+    if SlotAlive(cur) then
+      Inc(Result);
+    cur := FConts[cur - 1].NextSibling;
+    Inc(guard);
+  end;
+  if (Result = 0) and (FConts[ASlot - 1].ChildCount > 0) then
+    Result := FConts[ASlot - 1].ChildCount;
+end;
+
+{ 删除的统一入口。
+  AAutoYes = False -> 走确认对话框（菜单/工具栏的真实路径）
+  AAutoYes = True  -> 跳过对话框（--contents-delete 自动化，走的是同一段删除代码）
+  返回 True 表示真的删了、树也已经刷新过。 }
+function TContents.DeleteSlotGUI(ASlot: Integer; AAutoYes: Boolean): Boolean;
+var
+  kids: Integer;
+  res: TSMDeleteResult;
+  what, q, op: string;
+begin
+  Result := False;
+  if FCollection = nil then
+  begin
+    if not AAutoYes then
+      MessageDlg('Delete', 'No collection open.' + LineEnding +
+        'Right-click the tree and pick Tree > Open collection...',
+        mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if (ASlot < 1) or (ASlot > Length(FConts)) then
+  begin
+    if not AAutoYes then
+      MessageDlg('Delete', 'Select the element to delete first.', mtInformation,
+        [mbOK], 0);
+    Exit;
+  end;
+  if not SlotAlive(ASlot) then
+  begin
+    LogTree('DeleteSlotGUI: slot ' + IntToStr(ASlot) + ' is already deleted/empty');
+    if not AAutoYes then
+      MessageDlg('Delete', Format('Slot %d is already deleted or is an empty slot.',
+        [ASlot]), mtInformation, [mbOK], 0);
+    Exit;
+  end;
+
+  kids := ChildCountOfSlot(ASlot);
+  what := NodeTextFor(ASlot);
+
+  if kids > 0 then
+  begin
+    { DeleteElement 会拒绝删有子元素的元素，所以先问一句，走 DeleteSubtree }
+    q := 'Delete the branch under this element?' + LineEnding + LineEnding + what +
+      LineEnding + LineEnding +
+      Format('This element has %d child element(s). DeleteElement would refuse it; ' +
+      'DeleteSubtree removes the element together with all its descendants.', [kids]) +
+      LineEnding + LineEnding +
+      'Every removed element is written to info\' + SM_UNDO_FILE +
+      ' and can be restored with Tree > Undo last delete.';
+    if (not AAutoYes) and
+      (MessageDlg('Delete branch', q, mtConfirmation, [mbYes, mbNo], 0) <> mrYes) then
+      Exit;
+    if not DeleteSubtree(FCollection, ASlot, res) then
+    begin
+      LogTree('DeleteSlotGUI: DeleteSubtree slot ' + IntToStr(ASlot) +
+        ' failed: ' + res.Message);
+      if not AAutoYes then
+        MessageDlg('Delete failed', res.Message, mtError, [mbOK], 0);
+      Exit;
+    end;
+    op := Format('deleted slot %d + %d descendant(s)', [ASlot, res.DeletedCount - 1]);
+  end
+  else
+  begin
+    q := 'Delete this element?' + LineEnding + LineEnding + what + LineEnding +
+      LineEnding +
+      'DeleteElement unlinks it from contents.dat and marks its ElementInfo record ' +
+      'deleted (titleTextId = -1). It stays recoverable through info\' + SM_UNDO_FILE +
+      ' (Tree > Undo last delete).';
+    if (not AAutoYes) and
+      (MessageDlg('Delete element', q, mtConfirmation, [mbYes, mbNo], 0) <> mrYes) then
+      Exit;
+    if not DeleteElement(FCollection, ASlot, res) then
+    begin
+      LogTree('DeleteSlotGUI: DeleteElement slot ' + IntToStr(ASlot) +
+        ' failed: ' + res.Message);
+      if not AAutoYes then
+        MessageDlg('Delete failed', res.Message, mtError, [mbOK], 0);
+      Exit;
+    end;
+    op := Format('deleted slot %d', [ASlot]);
+  end;
+
+  LogTree(Format('DeleteSlotGUI: slot=%d kids=%d auto=%s -> [%s]',
+    [ASlot, kids, BoolToStr(AAutoYes, True), res.Message]));
+  LogTree(Format('DeleteSlotGUI: parent=%d prev=%d next=%d deleted=%d undoDepth=%d',
+    [res.ParentSlot, res.PrevSlot, res.NextSlot, res.DeletedCount,
+     UndoDepth(FCollection)]));
+
+  { 树从盘上重读（smelementops 是直接改文件的），并把选掉落下来的位置 }
+  Refresh;
+  if (res.ParentSlot >= 1) and (res.ParentSlot <= Length(FConts)) then
+  begin
+    SelectSlotInTree(res.ParentSlot, False);
+    if ElWind <> nil then
+    begin
+      try
+        ElWind.ShowElement(res.ParentSlot);
+      except
+        on E: Exception do
+          LogTree('DeleteSlotGUI: ShowElement raised: ' + E.Message);
+      end;
+    end;
+  end;
+  UpdateStatus(op);
+  Result := True;
+end;
+
+{ 删除选中元素：.lfm 里 MIDelete 和工具栏 Delete 都指向 DeleteClick -> 这里。 }
+procedure TContents.DeleteDialog;
+begin
+  DeleteSlotGUI(SelectedSlot, False);
+end;
+
+procedure TContents.MenuDeleteClick(Sender: TObject);
+begin
+  DeleteDialog;
+end;
+
+procedure TContents.MenuMoveClick(Sender: TObject);
+begin
+  MoveDialog;
+end;
+
+{ 撤销日志里那一条记录的"删除前的父元素 / 前一兄弟"（原始 37 字节里 CT_PARENT、CT_PREV
+  两个 Word）。RestoreElement 的这两个参数只做交叉校验、以日志为准，所以这里读出来喂给它。 }
+function UndoRowParentOf(const AE: TSMUndoEntry): Integer;
+begin
+  Result := Word(AE.Row[CT_PARENT]) or (Word(AE.Row[CT_PARENT + 1]) shl 8);
+end;
+
+function UndoRowPrevOf(const AE: TSMUndoEntry): Integer;
+begin
+  Result := Word(AE.Row[CT_PREV]) or (Word(AE.Row[CT_PREV + 1]) shl 8);
+end;
+
+{ 恢复最近一次删除。
+  smelementops 没有暴露"恢复最近一条"的单函数，但 LoadUndoLog 把日志整个给出来了，
+  日志是**追加**写的，所以最近一次删除的记录在数组尾部。一次 DeleteSubtree 会在尾部
+  追加一整块（子树根在前、后代在后），所以从尾部往前找：第一条"现在还是死的"记录
+  先试单体恢复；如果它还有同样死着的子记录，说明同属一次子树删除，改用 RestoreSubtree
+  把整块挂回去。父元素/兄弟已经被删掉的那些条目恢复会失败（RestoreCore 先校验再落盘，
+  不会写坏数据），失败就继续往前找。 }
+procedure TContents.UndoDeleteDialog;
+var
+  log: TSMUndoLog;
+  err, lastMsg, op: string;
+  i, j, depth, tried, par, prev: Integer;
+  hasDeadKid, ok: Boolean;
+  res: TSMRestoreResult;
+begin
+  if FCollection = nil then
+  begin
+    MessageDlg('Undo delete', 'No collection open.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  depth := UndoDepth(FCollection);
+  if depth <= 0 then
+  begin
+    MessageDlg('Undo delete',
+      'Nothing to undo: info\' + SM_UNDO_FILE + ' holds no delete record.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not LoadUndoLog(FCollection, log, err) then
+  begin
+    MessageDlg('Undo delete', 'info\' + SM_UNDO_FILE + ' is unusable: ' + err,
+      mtError, [mbOK], 0);
+    Exit;
+  end;
+  LogTree(Format('UndoDelete: undoDepth=%d logEntries=%d', [depth, Length(log)]));
+
+  tried := 0;
+  lastMsg := '';
+  for i := High(log) downto 0 do
+  begin
+    if SlotAlive(log[i].Slot) then
+    begin
+      LogTree(Format('UndoDelete: skip slot %d (already alive)', [log[i].Slot]));
+      Continue;
+    end;
+    Inc(tried);
+    hasDeadKid := False;
+    par := UndoRowParentOf(log[i]);
+    for j := 0 to High(log) do
+      if (log[j].Slot <> log[i].Slot) and (UndoRowParentOf(log[j]) = log[i].Slot)
+        and (not SlotAlive(log[j].Slot)) then
+        hasDeadKid := True;
+    prev := UndoRowPrevOf(log[i]);
+    if hasDeadKid then
+      ok := RestoreSubtree(FCollection, log[i].Slot, res)
+    else
+      ok := RestoreElement(FCollection, log[i].Slot, par, prev, res);
+    if ok then
+    begin
+      LogTree(Format('UndoDelete: slot=%d subtree=%s count=%d msg=[%s]',
+        [res.Slot, BoolToStr(hasDeadKid, True), res.RestoredCount, res.Message]));
+      op := Format('restored slot %d (%d element(s))', [res.Slot, res.RestoredCount]);
+      Refresh;
+      SelectSlotInTree(res.Slot, True);
+      if ElWind <> nil then
+      begin
+        try
+          ElWind.ShowElement(res.Slot);
+        except
+          on E: Exception do
+            LogTree('UndoDelete: ShowElement raised: ' + E.Message);
+        end;
+      end;
+      UpdateStatus(op + Format(' : %d undo record(s) left', [UndoDepth(FCollection)]));
+      if UndoDepth(FCollection) > 0 then
+        LogTree('UndoDelete: ' + IntToStr(UndoDepth(FCollection)) + ' record(s) still pending');
+      Exit;
+    end;
+    lastMsg := res.Message;
+    LogTree(Format('UndoDelete: slot %d not restorable: %s', [log[i].Slot, res.Message]));
+  end;
+
+  MessageDlg('Undo delete',
+    Format('Nothing could be restored: %d delete record(s) in the log, %d tried.' +
+    LineEnding + LineEnding + 'Last error: %s', [depth, tried, lastMsg]),
+    mtError, [mbOK], 0);
+end;
+
+procedure TContents.UndoDeleteClick(Sender: TObject);
+begin
+  UndoDeleteDialog;
+end;
+
+{ 把 ASlot 移到 AParent 下（AAfter = 0 -> 挂成第一个子元素；否则挂在 AAfter 之后）。 }
+function TContents.MoveSlotTo(ASlot, AParent, AAfter: Integer; AAuto: Boolean): Boolean;
+var
+  msg: string;
+begin
+  Result := False;
+  if FCollection = nil then
+  begin
+    if not AAuto then
+      MessageDlg('Move', 'No collection open.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if (ASlot < 1) or (ASlot > Length(FConts)) then
+  begin
+    if not AAuto then
+      MessageDlg('Move', 'Select the element to move first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if AParent < 1 then
+  begin
+    if not AAuto then
+      MessageDlg('Move', 'The new parent slot must be >= 1.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not MoveElement(FCollection, ASlot, AParent, AAfter, msg) then
+  begin
+    LogTree(Format('MoveSlotTo: slot=%d parent=%d after=%d FAILED: %s',
+      [ASlot, AParent, AAfter, msg]));
+    if not AAuto then
+      MessageDlg('Move failed', msg, mtError, [mbOK], 0);
+    Exit;
+  end;
+  LogTree(Format('MoveSlotTo: slot=%d parent=%d after=%d ok: %s',
+    [ASlot, AParent, AAfter, msg]));
+  Refresh;
+  SelectSlotInTree(ASlot, True);
+  UpdateStatus(Format('moved slot %d under slot %d', [ASlot, AParent]));
+  Result := True;
+end;
+
+{ 菜单 Tree > Move to parent slot...：问一个 "父槽位" 或 "父槽位,兄弟槽位"。 }
+procedure TContents.MoveDialog;
+var
+  slot, newPar, after: Integer;
+  s, rest, f1: string;
+begin
+  if FCollection = nil then
+  begin
+    MessageDlg('Move', 'No collection open.' + LineEnding +
+      'Right-click the tree and pick Tree > Open collection...',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
   slot := SelectedSlot;
   if slot < 1 then
   begin
-    MessageDlg('Delete', 'Select the element to delete first.', mtInformation,
-      [mbOK], 0);
+    MessageDlg('Move', 'Select the element to move first.', mtInformation, [mbOK], 0);
     Exit;
   end;
-  what := NodeTextFor(slot);
-  if MessageDlg('Delete element',
-    'Delete this element and its branch?' + LineEnding + LineEnding + what +
-    LineEnding + LineEnding +
-    'The removal itself (detach from contents.dat + clear the ElementInfo record) ' +
-    'lives in smelementops, which is not reconstructed yet.',
-    mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
+  if FConts[slot - 1].Parent > 0 then
+    s := IntToStr(FConts[slot - 1].Parent)
+  else
+    s := '';
+  if not InputQuery('Move element',
+    Format('Move slot %d' + LineEnding + '%s' + LineEnding + LineEnding +
+    'New parent slot (or "PARENT,AFTER" to hang it after a sibling):',
+    [slot, NodeTextFor(slot)]), s) then
     Exit;
-  MessageDlg('Not implemented yet',
-    'Delete is wired to this tree entry point, but the element-removal unit ' +
-    '(smelementops) still has to be written.' + LineEnding + LineEnding +
-    'Nothing was written to the collection.', mtInformation, [mbOK], 0);
-  LogTree('delete requested for slot ' + IntToStr(slot) + ' (not implemented)');
+  rest := Trim(s);
+  if rest = '' then
+    Exit;
+  SplitFirst(rest, f1);
+  newPar := StrToIntDef(Trim(f1), 0);
+  after := StrToIntDef(Trim(rest), 0);
+  MoveSlotTo(slot, newPar, after, False);
 end;
 
 procedure TContents.AcceptClick(Sender: TObject);
@@ -1720,8 +2111,9 @@ end;
 
 procedure TContents.DeleteClick(Sender: TObject);
 begin
-  { Delete：确认后走元素删除。删除逻辑（从 contents.dat 摘链 + 清 ElementInfo
-    记录）在 smelementops 里，那个单元还没写出来，所以先按约定弹"尚未实现"。 }
+  { Delete（工具栏按钮 + 右键 MIDelete + Del 快捷键）都走这一条：
+    确认后交给 smelementops —— 叶子走 DeleteElement，有子元素走 DeleteSubtree，
+    删除是逻辑删除，撤销记录写进 <collection>\info\smops.undo.dat。 }
   DeleteDialog;
 end;
 
@@ -1790,6 +2182,17 @@ begin
   FClickSlot := StrToIntDef(CmdValue('contents-click', ''), 0);
   FAutoAdd := CmdValue('contents-add', '');
   FAutoRename := CmdValue('contents-rename', '');
+  { 删除 / 恢复 / 移动的自动化钩子：--contents-delete=SLOT 跳过确认框直接删，
+    --contents-delete-dlg=SLOT 走真实对话框（截图用），--contents-undo 恢复最近一次，
+    --contents-move=SLOT,PARENT[,AFTER]。 }
+  FAutoDelete := CmdValue('contents-delete', '');
+  FAutoDeleteDlg := CmdValue('contents-delete-dlg', '');
+  { --contents-undo 是开关式参数（无值），CmdValue 只认 --name=value，所以用 HasCmdFlag }
+  if HasCmdFlag('contents-undo') then
+    FAutoUndo := CmdValue('contents-undo', '1')
+  else
+    FAutoUndo := '';
+  FAutoMove := CmdValue('contents-move', '');
 end;
 
 procedure TContents.LogTreeNodes;
@@ -2211,7 +2614,9 @@ end;
 
 procedure TContents.MIMoveElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIMoveElementClick');
+  { Move（右键 &Move，Ctrl+Shift+... 快捷键）：接 smelementops.MoveElement，
+    换父元素（拒绝移进自己的子树）。原来的 DispatchAction 只会弹「尚未实现」。 }
+  MoveDialog;
 end;
 
 procedure TContents.MIMoveToBranchClick(Sender: TObject);
