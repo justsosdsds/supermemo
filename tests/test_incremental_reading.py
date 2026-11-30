@@ -60,10 +60,12 @@ class CollectionTests(unittest.TestCase):
         self.root = pathlib.Path(self.tmp.name)
         for d in ('info', 'registry', 'elements'):
             (self.root / d).mkdir()
-        rtx, mem, ptr = bytearray(), bytearray(), bytearray()
-        W.add_text(rtx, mem, ptr, b'root', experimental=True)
-        W.add_text(rtx, mem, ptr, b'article', experimental=True)
-        W.add_text(rtx, mem, ptr, b'existing child', experimental=True)
+        # 文本注册表四个文件都要建：rtx / mem / lst / ptr。
+        # 少了 Text.lst，Cloze 的 add_text 会走完整路径去读它而失败。
+        rtx, mem, ptr, lst = bytearray(), bytearray(), bytearray(), bytearray()
+        W.add_text(rtx, mem, ptr, b'root', lst=lst, ref_slot=1)
+        W.add_text(rtx, mem, ptr, b'article', lst=lst, ref_slot=2)
+        W.add_text(rtx, mem, ptr, b'existing child', lst=lst, ref_slot=3)
         elements, contents = bytearray(), bytearray()
         for slot, title in enumerate((1, 2, 3, -1), 1):
             r = bytearray(118)
@@ -81,7 +83,7 @@ class CollectionTests(unittest.TestCase):
         for rel, data in {'info/ElementInfo.dat': elements,
                           'info/contents.dat': contents, 'info/compon.dat': b'',
                           'registry/Text.rtx': rtx, 'registry/Text.mem': mem,
-                          'registry/Text.ptr': ptr,
+                          'registry/Text.ptr': ptr, 'registry/Text.lst': lst,
                           'elements/2.HTM': '<P>距离与距离，转速</P>'.encode(),
                           'elements/3.HTM': '<P>已有子卡：距离与转速</P>'.encode()}.items():
             (self.root / rel).write_bytes(data)
@@ -121,13 +123,37 @@ class CollectionTests(unittest.TestCase):
         self.assertIsNone(err)
         self.assertEqual(snapshot(self.root), before)
 
-    def test_unverified_registry_write_requires_explicit_opt_in(self):
+    def test_registry_write_maintains_lst_and_ptr(self):
+        """Text.lst 引用链与 Text.ptr 排序都已实现，写入不再需要 experimental 标志。
+
+        原测试验证「未传 experimental 就拒绝」，那是两者未解时的临时保护。
+        现在改为验证真正的不变量：写入成功，且 lst 链长 == useCount，
+        ptr 按 ptr_sort_key 有序。
+        """
+        import sm_textreg as R
         before = snapshot(self.root)
-        _, err = raw_cloze(str(self.root), 2, '转速')
-        self.assertIn('not fully reconstructed', err)
-        _, err = raw_extract(str(self.root), 2, '转速')
-        self.assertIn('not fully reconstructed', err)
-        self.assertEqual(snapshot(self.root), before)
+        result, err = raw_cloze(str(self.root), 2, '转速')
+        self.assertIsNone(err, 'registry 写入不应再被拒绝')
+        self.assertIsNotNone(result)
+        after = snapshot(self.root)
+        self.assertNotEqual(before, after, '写入应实际改变文件')
+
+        def pick(snap, name):
+            hits = [v for k, v in snap.items() if k.replace('\\', '/').endswith('registry/Text.' + name)]
+            self.assertTrue(hits, '缺少 registry/Text.%s' % name)
+            return hits[0]
+
+        mem = pick(after, 'mem')
+        lst = pick(after, 'lst')
+        ptr = pick(after, 'ptr')
+        rtx = pick(after, 'rtx')
+
+        self.assertEqual(R.verify(mem, lst), [], 'lst 链长必须等于 useCount')
+
+        ids = list(struct.unpack('<%di' % (len(ptr) // 4), ptr))
+        texts = {m: R.member_text(mem, rtx, m) for m in ids}
+        ordered = sorted(ids, key=lambda m: R.ptr_sort_key(texts[m]))
+        self.assertEqual(ids, ordered, 'ptr 必须按 ptr_sort_key 有序')
 
     def test_pending_recovery_blocks_reading(self):
         from sm_transaction import RecoveryRequired
