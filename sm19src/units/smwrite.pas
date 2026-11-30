@@ -38,7 +38,13 @@ unit smwrite;
     +21  Word     DescendantCount  子孙总数（不是直接子数）；已实测：
                                    EXTEST_base 根只有 1 个直接子，count=1；
                                    插一层后根 count=2
-    +23  14 字节  未解字段
+    +23  Word     未解（实测 0）
+    +25  Word     ChildCount       直接子元素个数（不是子孙总数）
+                                   实测：EXTEST_base root=1；EXTEST root=2，
+                                   其 slot2/slot7 各=4，其余元素 0。
+                                   不维护它，原版 Contents 树不给主题画展开框，
+                                   新元素在界面上完全看不到。
+    +27  10 字节  未解字段
 
   ── 与 Python 侧的关系 ────────────────────────────────────────────
   tools\smwrite.py 的 new_element_record / find_free_slot / attach_child /
@@ -90,6 +96,7 @@ const
   CT_PREV   = 13;
   CT_NEXT   = 17;
   CT_DESC   = 21;
+  CT_CHILD_COUNT = 25;   { 直接子元素个数（Word）}
 
 type
   ESMWriteError = class(Exception);
@@ -369,6 +376,11 @@ begin
   PutU16(Conts, (Row - 1) * SM_CONTENT_SIZE + CT_NEXT, 0);
   PutU16(Conts, (Row - 1) * SM_CONTENT_SIZE + CT_PARENT, 0);
 
+  { 旧父元素的直接子数 -1 }
+  d := GetU16(Conts, (p - 1) * SM_CONTENT_SIZE + CT_CHILD_COUNT);
+  if d > 0 then
+    PutU16(Conts, (p - 1) * SM_CONTENT_SIZE + CT_CHILD_COUNT, Word(d - 1));
+
   { 旧祖先链上的子孙计数各减 1 }
   cur := p;
   guard := 0;
@@ -433,6 +445,12 @@ begin
   else
     PutU16(Conts, pbase + CT_FIRST, Word(NewSlot));
   PutU16(Conts, pbase + CT_LAST, Word(NewSlot));
+
+  { ParentSlot 自己的直接子数 +1。
+    contents 行的 +21 是「子孙总数」，+25 是「直接子元素个数」——
+    两个都要维护。少了 +25，原版 Contents 树不给主题画展开框，
+    新元素在界面上完全看不到（实测：EXTEST_base root=1、EXTEST slot2=4） }
+  PutU16(Conts, pbase + CT_CHILD_COUNT, GetU16(Conts, pbase + CT_CHILD_COUNT) + 1);
 
   { ParentSlot 自己 + 它所有祖先，子孙总数各 +1（不是直接子数） }
   rows := Length(Conts) div SM_CONTENT_SIZE;
