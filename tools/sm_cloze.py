@@ -102,7 +102,8 @@ def cloze(coll, topic_id, keyword, dry_run=False, occurrence=None, byte_offset=N
     comp += block
 
     # ---- 4. element ----
-    erec = W.new_element_record(topic, W.TYPE_ITEM, title_text_id, comp_pos)
+    next_ordinal = W.max_ordinal(els) + 1
+    erec = W.new_element_record(topic, W.TYPE_ITEM, title_text_id, comp_pos, ordinal=next_ordinal)
     if free:
         idx = (free['slot'] - 1) * W.DIM
         info[idx:idx + W.DIM] = erec

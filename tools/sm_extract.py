@@ -107,7 +107,8 @@ def extract(coll, parent_id, selection, dry_run=False, occurrence=None, byte_off
     comp += block
 
     # ---- 4. element record ----
-    erec = W.new_element_record(template, W.TYPE_TOPIC, title_id, comp_pos)
+    next_ordinal = W.max_ordinal(els) + 1
+    erec = W.new_element_record(template, W.TYPE_TOPIC, title_id, comp_pos, ordinal=next_ordinal)
     if free:
         idx = (free['slot'] - 1) * W.DIM
         info[idx:idx + W.DIM] = erec

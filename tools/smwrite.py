@@ -31,6 +31,7 @@ DIM, CONTENT, MEMREC = 118, 37, 30
 E_TYPE, E_UNK1, E_TITLE_ID, E_COMPON, E_UNKNOWN_ID = 0, 1, 2, 6, 10
 E_UNK6, E_UNK7, E_AF, E_TEMPLATE_ID, E_CONCEPT_ID = 26, 27, 28, 61, 65
 E_ORDINAL = 103
+E_ORDINAL_LEN = 6   # +103..+108；SMA 把 +108 叫 unknownbyte21，那其实是尾数最高字节
 
 TYPE_TOPIC, TYPE_ITEM, TYPE_CONCEPT = 0x00, 0x01, 0x04
 FREE_ID = 65535
@@ -258,7 +259,24 @@ AF_DEFAULT_TOPIC = 1.2
 AF_DEFAULT_ITEM = 3.92
 
 
-def new_element_record(template, element_type, title_id, compon_pos, af=None):
+def max_ordinal(els):
+    """当前集合里活元素的最大 Ordinal 值，用于给新元素分配下一个序号。"""
+    try:
+        import sm_ordinal
+    except Exception:
+        return 0
+    vals = []
+    for e in els:
+        if e['title_id'] == -1:
+            continue
+        try:
+            vals.append(sm_ordinal.ordinal_of_record(e['raw']))
+        except Exception:
+            pass
+    return max(vals) if vals else 0.0
+
+
+def new_element_record(template, element_type, title_id, compon_pos, af=None, ordinal=None):
     """Copy an element record, then stamp the fields we have verified.
 
     A-Factor（+28 的 6 字节）现在可以正确编码了：Real48 但指数在前。
@@ -282,6 +300,15 @@ def new_element_record(template, element_type, title_id, compon_pos, af=None):
         rec[E_AF:E_AF + 6] = sm_afactor.encode_af(af)
     except Exception:
         pass   # 编码器不可用时退回模板值，不阻断写入
+
+    # Ordinal：6 字节实数（+103..+108）。传了就写，没传就保持模板值。
+    # 注意 SMA 把这个字段切成 ordinal[5] + unknownbyte21，实际是一整个 6 字节实数。
+    if ordinal is not None:
+        try:
+            import sm_ordinal
+            rec[E_ORDINAL:E_ORDINAL + E_ORDINAL_LEN] = sm_ordinal.encode_ordinal(float(ordinal))
+        except Exception:
+            pass
 
     return bytes(rec)
 
