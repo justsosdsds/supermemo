@@ -4,7 +4,10 @@ unit uSMMain;
 interface
 
 uses
-  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, Dialogs, Menus, StdCtrls, ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin, ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LResources, compat, smactions, smdemo;
+  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, Dialogs, Menus, StdCtrls, ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin, ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LResources, compat, smactions, smdemo,
+  { 主窗口菜单接线：ElWind(元素窗口) / TLearnForm(复习界面) / 集合默认根目录 /
+    TSMSelection(取选区文本) / Clipboard(Edit 菜单剪贴板) }
+  Clipbrd, smsettings, smextract, uElWind, uLearnForm, uContents;
 
 type
   TSMMain = class(TForm)
@@ -585,6 +588,43 @@ type
     PlanTimer: TTimer;
     TrayIcon1: TTrayIcon;
     AlarmFlicker: TTimer;
+    { --- 主窗口菜单接线（新字段加在原字段块末尾）---
+      FMenuRoot 是唯一状态源：当前集合根目录，'' = 没打开集合。
+      FMenu* 是 .lfm 里没有、运行时补出来的菜单项。 }
+  private
+    FMenuRoot: string;
+    FLearnForm: TLearnForm;
+    FMICloseCollection: TMenuItem;
+    FMICutText: TMenuItem;
+    FMICopyText: TMenuItem;
+    FMIPasteText: TMenuItem;
+    FMIElementWindow: TMenuItem;
+    { --menuclick= 用的调度器：定时器每次点一个真实的 TMenuItem }
+    FMenuClickItems: TStringList;
+    FMenuClickTimer: TTimer;
+  public
+    { 打开集合以后由 sm19.lpr（--open）或 File > Open collection 调用 }
+    procedure CollectionOpened(const ARoot: string);
+    procedure LoadCollectionRoot(const ARoot: string);
+    procedure CloseCollectionRoot;
+    procedure DoLearn;
+    procedure BuildMenuExtras;
+    procedure SyncMenuState;
+    procedure DumpMenuTable(const AFileName: string);
+    function RunMenuSelfTest(const ARoot, AFileName: string): Boolean;
+    { 脚本驱动：按逗号分隔的菜单项变量名逐个 Click（模态对话框会阻塞在此） }
+    procedure StartMenuClicks(const AItems: string; ADelay: Integer);
+    property OpenCollectionRoot: string read FMenuRoot;
+  published
+    procedure MenuClickTimerTick(Sender: TObject);
+    { 下面这些是用来替换 DispatchAction 占位的事件处理器，仍然放在 published
+      段里（.lfm 靠 published 名字找 OnClick），新加的三个剪贴板项 + Close +
+      Element window 由 BuildMenuExtras 在代码里绑定。 }
+    procedure MICloseCollectionClick(Sender: TObject);
+    procedure MICutTextClick(Sender: TObject);
+    procedure MICopyTextClick(Sender: TObject);
+    procedure MIPasteTextClick(Sender: TObject);
+    procedure MIElementWindowClick(Sender: TObject);
     procedure ActAddTaskExecute(Sender: TObject);
     procedure ActBackgroundExecute(Sender: TObject);
     procedure ActBasicExecute(Sender: TObject);
@@ -991,6 +1031,13 @@ type
     procedure WebSearch1Click(Sender: TObject);
     procedure WebSearchBtnClick(Sender: TObject);
     procedure WorkloadBtnClick(Sender: TObject);
+    { --- 主窗口菜单接线的内部工具（public 段见类声明开头）--- }
+    procedure MarkWired;
+    function AskCollectionRoot(const ACaption: string): string;
+    function RebuiltClassName(const AKey: string): string;
+    procedure OpenMenuForm(const AKey, ATitle: string; ANeedsCollection: Boolean);
+    function NewRuntimeItem(const AName, ACaption: string;
+      AHandler: TNotifyEvent): TMenuItem;
   end;
 
 var
@@ -1319,10 +1366,18 @@ end;
 
 procedure TSMMain.FormCreate(Sender: TObject);
 begin
+  { 主窗口一建立就把运行时补的菜单项插好，并把「没打开集合」的状态画上 }
+  BuildMenuExtras;
+  MarkWired;
+  SyncMenuState;
+  LogLine('menu: main window created');
 end;
 
 procedure TSMMain.FormDestroy(Sender: TObject);
 begin
+  { FLearnForm 的 Owner 是 SMMain，销毁完主窗口的控件后 LCL 会自己把它放掉；
+    这里只断引用，不再 Free 一次。 }
+  FLearnForm := nil;
 end;
 
 procedure TSMMain.GoToReadPointClick(Sender: TObject);
@@ -1422,7 +1477,7 @@ end;
 
 procedure TSMMain.MIAboutClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAboutClick');
+  OpenMenuForm('about', 'About', False);
 end;
 
 procedure TSMMain.MIAboutPictureClick(Sender: TObject);
@@ -1502,7 +1557,7 @@ end;
 
 procedure TSMMain.MIAncestorsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAncestorsClick');
+  OpenMenuForm('ancestor', 'Ancestors', True);
 end;
 
 procedure TSMMain.MIApplyDefaultlayoutClick(Sender: TObject);
@@ -1557,12 +1612,12 @@ end;
 
 procedure TSMMain.MIBrowseAllClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseAllClick');
+  OpenMenuForm('browser', 'Browser - all', True);
 end;
 
 procedure TSMMain.MIBrowseDismissedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseDismissedClick');
+  OpenMenuForm('browser', 'Browser - dismissed', True);
 end;
 
 procedure TSMMain.MIBrowseDrillClick(Sender: TObject);
@@ -1577,7 +1632,7 @@ end;
 
 procedure TSMMain.MIBrowseItemsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseItemsClick');
+  OpenMenuForm('browser', 'Browser - items', True);
 end;
 
 procedure TSMMain.MIBrowseLeechesClick(Sender: TObject);
@@ -1587,7 +1642,7 @@ end;
 
 procedure TSMMain.MIBrowseMemorizedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseMemorizedClick');
+  OpenMenuForm('browser', 'Browser - memorized', True);
 end;
 
 procedure TSMMain.MIBrowseNodeClick(Sender: TObject);
@@ -1622,7 +1677,7 @@ end;
 
 procedure TSMMain.MIBrowseTopicsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseTopicsClick');
+  OpenMenuForm('browser', 'Browser - topics', True);
 end;
 
 procedure TSMMain.MIBrowserMenuClick(Sender: TObject);
@@ -1652,7 +1707,7 @@ end;
 
 procedure TSMMain.MICommanderClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICommanderClick');
+  OpenMenuForm('commander', 'Commander', True);
 end;
 
 procedure TSMMain.MICommentClick(Sender: TObject);
@@ -1767,7 +1822,7 @@ end;
 
 procedure TSMMain.MIElementStatisticsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIElementStatisticsClick');
+  OpenMenuForm('element', 'Element data', True);
 end;
 
 procedure TSMMain.MIElementsToPostponeClick(Sender: TObject);
@@ -1787,7 +1842,8 @@ end;
 
 procedure TSMMain.MIExitClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIExitClick');
+  LogLine('menu: File > Exit');
+  Application.Terminate;
 end;
 
 procedure TSMMain.MIExportAsXMLClick(Sender: TObject);
@@ -1847,27 +1903,27 @@ end;
 
 procedure TSMMain.MIFindAndReplaceClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFindAndReplaceClick');
+  OpenMenuForm('replace', 'Search and replace', True);
 end;
 
 procedure TSMMain.MIFindElementsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFindElementsClick');
+  OpenMenuForm('find', 'Find elements', True);
 end;
 
 procedure TSMMain.MIFindInTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFindInTextClick');
+  OpenMenuForm('find', 'Find in article', True);
 end;
 
 procedure TSMMain.MIFindSelectionClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFindSelectionClick');
+  OpenMenuForm('find', 'Find selection', True);
 end;
 
 procedure TSMMain.MIFindSubstringClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFindSubstringClick');
+  OpenMenuForm('find', 'Find texts', True);
 end;
 
 procedure TSMMain.MIFindWordClick(Sender: TObject);
@@ -2057,17 +2113,17 @@ end;
 
 procedure TSMMain.MILearnDrillClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILearnDrillClick');
+  DoLearn;
 end;
 
 procedure TSMMain.MILearnNewClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILearnNewClick');
+  DoLearn;
 end;
 
 procedure TSMMain.MILearnOutstandingClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILearnOutstandingClick');
+  DoLearn;
 end;
 
 procedure TSMMain.MILearnedClick(Sender: TObject);
@@ -2107,7 +2163,7 @@ end;
 
 procedure TSMMain.MIMercyClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIMercyClick');
+  OpenMenuForm('mercy', 'Mercy', True);
 end;
 
 procedure TSMMain.MIMergeClick(Sender: TObject);
@@ -2151,13 +2207,30 @@ begin
 end;
 
 procedure TSMMain.MIOpenClick(Sender: TObject);
+var
+  root: string;
 begin
-  DispatchAction(Sender, 'MIOpenClick');
+  root := AskCollectionRoot('Open collection');
+  if root <> '' then
+    LoadCollectionRoot(root);
 end;
 
 procedure TSMMain.MIOpenContentsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIOpenContentsClick');
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Contents', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SetDefaultCollection(FMenuRoot);
+  LogLine('menu: Window > Contents');
+  { 原版的 Contents 是**非模态**窗口（打开后还能继续点元素窗口、还能开着多个）。
+    OpenRebuiltForm 那一层是「造一个模态副本 → ShowModal → 释放」，对 Contents
+    会多闪一个窗口，所以这里直接走 uContents 的 ShowContentsWindow：
+    它拿的是 sm19.lpr 里那个全局 Contents（一棵真树、非模态、落盘后自动刷新）。 }
+  ShowContentsWindow(FMenuRoot);
+  LogLine('menu: Window > Contents -> ShowContentsWindow(' + FMenuRoot + ')');
 end;
 
 procedure TSMMain.MIOpenWebLinksClick(Sender: TObject);
@@ -2167,7 +2240,7 @@ end;
 
 procedure TSMMain.MIOptionsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIOptionsClick');
+  OpenMenuForm('options', 'Options', False);
 end;
 
 procedure TSMMain.MIOwnerClick(Sender: TObject);
@@ -2177,7 +2250,7 @@ end;
 
 procedure TSMMain.MIPlanClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPlanClick');
+  OpenMenuForm('plan', 'Plan', True);
 end;
 
 procedure TSMMain.MIPostpone1Click(Sender: TObject);
@@ -2492,7 +2565,7 @@ end;
 
 procedure TSMMain.MISleepChartClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISleepChartClick');
+  OpenMenuForm('sleep', 'Sleep Chart', True);
 end;
 
 procedure TSMMain.MISortOptionsClick(Sender: TObject);
@@ -2517,7 +2590,7 @@ end;
 
 procedure TSMMain.MIStatisticsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIStatisticsClick');
+  OpenMenuForm('statistic', 'Statistics', True);
 end;
 
 procedure TSMMain.MIStatusBarClick(Sender: TObject);
@@ -2532,7 +2605,7 @@ end;
 
 procedure TSMMain.MITasklistClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITasklistClick');
+  OpenMenuForm('task', 'Tasklist', True);
 end;
 
 procedure TSMMain.MITasklistsClick(Sender: TObject);
@@ -2657,7 +2730,7 @@ end;
 
 procedure TSMMain.MIWorkloadClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIWorkloadClick');
+  OpenMenuForm('workload', 'Workload', True);
 end;
 
 procedure TSMMain.MIXMLSynchronizationClick(Sender: TObject);
@@ -3020,6 +3093,713 @@ procedure TSMMain.WorkloadBtnClick(Sender: TObject);
 begin
   DispatchAction(Sender, 'WorkloadBtnClick');
 end;
+
+{ ================================================================ 主窗口菜单接线 }
+
+{ 主窗口的五个菜单里真正能跑的核心入口接到实现上，其余菜单项继续走
+  DispatchAction 占位。状态只有一个来源：FMenuRoot —— 当前集合的根目录，
+  '' 表示没有打开集合。
+
+  打开集合做两件事：
+    1. ElWind.LoadCollection(ARoot)：元素窗口显示根元素；
+    2. SetDefaultCollection(ARoot)：smactions.OpenRebuiltForm 放出来的 89 个
+       重建对话框都按 CollectionRootFor() 取数据，这样菜单开出来的 Contents /
+       Browser / Statistics 看到的就是当前集合，而不是写死的默认目录。
+  关闭集合时两者一起复位，依赖集合的菜单项按 TMenuItem.Enabled 灰掉。
+
+  .lfm 里没有 Close collection、文本 Cut/Copy/Paste、Element window 这几个
+  入口（原始 SM19 的主菜单同样没有 Close collection），所以运行时补出来：
+  只加 TMenuItem，不动 .lfm。Tag=1 是 .lfm 里接好的项，Tag=2 是运行时补的
+  项，Tag=0 仍然走 DispatchAction —— DumpMenuTable 把这三档写进文件，
+  报告里的接线表就是它生成的。 }
+
+const
+  MENU_TAG_DISPATCH = 0;
+  MENU_TAG_WIRED    = 1;
+  MENU_TAG_ADDED    = 2;
+  MENU_TAG_CONTAINER = 3;
+  { 这两个菜单项在我接线之前就已经有真实实现（不是 DispatchAction 占位），
+    所以「把占位项全点一遍」的回归要跳过它们。 }
+  MENU_TAG_REAL = 4;
+
+{ 焦点所在的可编辑控件（SMMain 上的 TEdit / TMaskEdit / TMemo）。
+  Edit 菜单的 Cut/Copy/Paste 优先照顾它，没有它才去取元素窗口的选区。 }
+function ActiveTextControl: TCustomEdit;
+var
+  c: TWinControl;
+begin
+  Result := nil;
+  c := Screen.ActiveControl;
+  if c is TCustomEdit then
+    Result := TCustomEdit(c);
+end;
+
+function TSMMain.NewRuntimeItem(const AName, ACaption: string;
+  AHandler: TNotifyEvent): TMenuItem;
+begin
+  Result := TMenuItem.Create(Self);
+  Result.Name := AName;
+  Result.Caption := ACaption;
+  Result.OnClick := AHandler;
+  Result.Tag := MENU_TAG_ADDED;
+end;
+
+procedure TSMMain.BuildMenuExtras;
+var
+  sep: TMenuItem;
+  i: Integer;
+
+  { 八个可见的顶级菜单项在 .lfm 里都被绑了一个 DispatchAction 占位的 OnClick
+    （MIFileClick / MIEditClick / ... / MIHelpClick）。真正的 SuperMemo 里
+    点顶级菜单只展开下拉；这里点下去先弹「Not implemented yet」，下拉根本展不
+    开。容器项只管展开，所以把它们的 OnClick 清空（.lfm 一个字都不改），并在
+    Tag 上标成 3，报告里的表能看出来。 }
+  procedure ClearContainer(AMenu: TMenuItem);
+  begin
+    if (AMenu = nil) or (AMenu.Count = 0) then
+      Exit;
+    if not Assigned(AMenu.OnClick) then
+      Exit;
+    AMenu.OnClick := nil;
+    AMenu.Tag := MENU_TAG_CONTAINER;
+    LogLine('menu: container ' + AMenu.Name + ' OnClick cleared ('
+      + Trim(StringReplace(AMenu.Caption, '&', '', [rfReplaceAll])) + ')');
+  end;
+
+begin
+  if FMICloseCollection <> nil then
+    Exit;
+  { File > Close collection：紧跟在 Open collection 后面 }
+  FMICloseCollection := NewRuntimeItem('FMICloseCollection', 'C&lose collection',
+    @MICloseCollectionClick);
+  i := MIFile.IndexOf(MIOpen);
+  if i < 0 then
+    MIFile.Add(FMICloseCollection)
+  else
+    MIFile.Insert(i + 1, FMICloseCollection);
+  { Edit > Cut / Copy / Paste：放在 Edit 菜单最前面，和普通编辑器一致 }
+  FMICutText := NewRuntimeItem('FMICutText', 'Cu&t', @MICutTextClick);
+  FMICopyText := NewRuntimeItem('FMICopyText', '&Copy', @MICopyTextClick);
+  FMIPasteText := NewRuntimeItem('FMIPasteText', '&Paste', @MIPasteTextClick);
+  sep := NewRuntimeItem('FMIClipboardSep', '-', nil);
+  MIEdit.Insert(0, FMICutText);
+  MIEdit.Insert(1, FMICopyText);
+  MIEdit.Insert(2, FMIPasteText);
+  MIEdit.Insert(3, sep);
+  { Window > Element window：把元素窗口叫回来 }
+  FMIElementWindow := NewRuntimeItem('FMIElementWindow', '&Element window',
+    @MIElementWindowClick);
+  i := MIWindow.IndexOf(MIOpenContents);
+  if i < 0 then
+    MIWindow.Add(FMIElementWindow)
+  else
+    MIWindow.Insert(i + 1, FMIElementWindow);
+  { 顶级菜单项变回纯容器：OnClick 清空，下拉才展得开 }
+  ClearContainer(MIFile);
+  ClearContainer(MIEdit);
+  ClearContainer(MISearch);
+  ClearContainer(MILearn);
+  ClearContainer(MIView);
+  ClearContainer(MITools);
+  ClearContainer(MIWindow);
+  ClearContainer(MIHelp);
+  LogLine('menu: runtime items added (Close collection / Cut / Copy / Paste / Element window)');
+end;
+
+procedure TSMMain.MarkWired;
+
+  procedure W(const AName: string);
+  var
+    c: TComponent;
+  begin
+    c := FindComponent(AName);
+    if c is TMenuItem then
+      TMenuItem(c).Tag := MENU_TAG_WIRED
+    else
+      LogLine('menu: WARN missing menu item ' + AName);
+  end;
+
+begin
+  W('MIOpen'); W('MIExit');
+  W('MIFindElements'); W('MIFindSubstring'); W('MIFindInText');
+  W('MIFindSelection'); W('MIFindAndReplace');
+  W('MILearnAll'); W('MILearnOutstanding'); W('MILearnNew'); W('MILearnDrill');
+  W('MIBrowseAll'); W('MIBrowseMemorized'); W('MIBrowseTopics');
+  W('MIBrowseItems'); W('MIBrowseDismissed');
+  W('MIOpenContents'); W('MIAncestors');
+  W('MIOptions'); W('MIPlan'); W('MIWorkload');
+  W('MIStatistics'); W('MIStatistics1'); W('MIElementStatistics'); W('MIElementData1');
+  W('MISleepChart'); W('MICommander'); W('MITasklist'); W('MIMercy');
+  W('MIAbout');
+  { 已经有真实实现的两项：MIReport -> smdemo.RunExportDemo（会开导出对话框），
+    MIImportText 同样不是占位。标成 tag=4，自检的全量点击跳开它们。 }
+  if MIReport <> nil then
+    MIReport.Tag := MENU_TAG_REAL;
+  if MIImportText <> nil then
+    MIImportText.Tag := MENU_TAG_REAL;
+end;
+
+procedure TSMMain.SyncMenuState;
+var
+  open: Boolean;
+
+  procedure SetItem(AMenu: TMenuItem; AValue: Boolean);
+  begin
+    if AMenu <> nil then
+      AMenu.Enabled := AValue;
+  end;
+
+begin
+  open := FMenuRoot <> '';
+  { 需要集合数据才能工作的入口：没开集合时灰掉 }
+  SetItem(FMICloseCollection, open);
+  SetItem(MILearnAll, open);
+  SetItem(MILearnOutstanding, open);
+  SetItem(MILearnNew, open);
+  SetItem(MILearnDrill, open);
+  SetItem(MIOpenContents, open);
+  SetItem(MIBrowseAll, open);
+  SetItem(MIBrowseMemorized, open);
+  SetItem(MIBrowseTopics, open);
+  SetItem(MIBrowseItems, open);
+  SetItem(MIBrowseDismissed, open);
+  SetItem(MIFindElements, open);
+  SetItem(MIFindSubstring, open);
+  SetItem(MIFindInText, open);
+  SetItem(MIFindSelection, open);
+  SetItem(MIFindAndReplace, open);
+  SetItem(MIStatistics, open);
+  SetItem(MIStatistics1, open);
+  SetItem(MIElementStatistics, open);
+  SetItem(MIElementData1, open);
+  SetItem(MIAncestors, open);
+  SetItem(MIPlan, open);
+  SetItem(MIWorkload, open);
+  SetItem(MISleepChart, open);
+  SetItem(MITasklist, open);
+  SetItem(MIMercy, open);
+  SetItem(MICommander, open);
+  { 元素窗口只有在 ElWind 已经建好之后才叫得回来 }
+  SetItem(FMIElementWindow, ElWind <> nil);
+  { 不需要集合的入口始终可用 }
+  SetItem(MIOpen, True);
+  SetItem(MIOptions, True);
+  SetItem(MIAbout, True);
+  SetItem(MIExit, True);
+  SetItem(FMICutText, True);
+  SetItem(FMICopyText, True);
+  SetItem(FMIPasteText, True);
+end;
+
+function TSMMain.AskCollectionRoot(const ACaption: string): string;
+var
+  s, startDir: string;
+begin
+  Result := '';
+  startDir := FMenuRoot;
+  if startDir = '' then
+    startDir := CollectionRootFor(Self);
+  { 一个集合就是一个目录（info\ + elements\ + registry\），所以这个 TOpenDialog
+    只要路径存在：文件名框里敲目录名、或浏览到目录，FileName 拿到的就是目录。 }
+  OpenDialog1.Title := ACaption;
+  OpenDialog1.Options := [ofPathMustExist, ofEnableSizing];
+  OpenDialog1.FileName := '';
+  if DirectoryExists(startDir) then
+    OpenDialog1.InitialDir := startDir
+  else
+    OpenDialog1.InitialDir := ExtractFileDir(ParamStr(0));
+  if not OpenDialog1.Execute then
+    Exit;
+  s := ExcludeTrailingPathDelimiter(Trim(OpenDialog1.FileName));
+  if s = '' then
+    Exit;
+  if not DirectoryExists(s) then
+    s := ExcludeTrailingPathDelimiter(ExtractFileDir(s));
+  if DirectoryExists(s) then
+    Result := s
+  else
+    MessageDlg('Open collection',
+      'Collection folder not found:' + LineEnding + s, mtError, [mbOK], 0);
+end;
+
+procedure TSMMain.LoadCollectionRoot(const ARoot: string);
+begin
+  if not DirectoryExists(ARoot) then
+  begin
+    MessageDlg('Open collection', 'Not a collection folder:' + LineEnding + ARoot,
+      mtError, [mbOK], 0);
+    Exit;
+  end;
+  if ElWind = nil then
+    Exit;
+  ElWind.LoadCollection(ARoot);
+  ElWind.Show;
+  ElWind.BringToFront;
+  CollectionOpened(ARoot);
+  LogLine(Format('menu: File > Open collection -> %s (slot=%d)',
+    [FMenuRoot, ElWind.CurrentSlot]));
+end;
+
+procedure TSMMain.CollectionOpened(const ARoot: string);
+begin
+  FMenuRoot := ExcludeTrailingPathDelimiter(Trim(ARoot));
+  if FMenuRoot = '' then
+    Exit;
+  SetDefaultCollection(FMenuRoot);
+  SyncMenuState;
+  LogLine('menu: collection is now ' + FMenuRoot);
+end;
+
+procedure TSMMain.CloseCollectionRoot;
+begin
+  if FMenuRoot = '' then
+    Exit;
+  { ElWind 里的 TSMCollection 是私有字段，外部没有 CloseCollection；
+    窗口这一层能做的是把元素窗口收起来、标明「没有集合」，同时清掉默认集合，
+    免得 89 个重建对话框还拿着旧目录去取数。 }
+  if ElWind <> nil then
+  begin
+    ElWind.Hide;
+    ElWind.Caption := 'Element Window - no collection';
+  end;
+  FMenuRoot := '';
+  SetDefaultCollection('');
+  SyncMenuState;
+  LogLine('menu: File > Close collection');
+end;
+
+{ smactions.OpenRebuiltForm 收的是**类名**（'TOptions'），不是 FormMap 里那些
+  短键（'options'）——FormMap 只在 DispatchAction 里按 Caption 反查类名时用。
+  菜单这边保留短键写法，落到 OpenRebuiltForm 之前先换成类名；直接传类名也照收。 }
+function TSMMain.RebuiltClassName(const AKey: string): string;
+begin
+  if AKey = 'options' then Result := 'TOptions'
+  else if AKey = 'contents' then Result := 'TContents'
+  else if AKey = 'browser' then Result := 'TBrowser'
+  else if AKey = 'find' then Result := 'TMyFindDlg'
+  else if AKey = 'replace' then Result := 'TMyReplaceDlg'
+  else if AKey = 'statistic' then Result := 'TStats'
+  else if AKey = 'about' then Result := 'TAboutBox'
+  else if AKey = 'plan' then Result := 'TPlanDlg'
+  else if AKey = 'workload' then Result := 'TWorkloadForm'
+  else if AKey = 'sleep' then Result := 'TSleepForm'
+  else if AKey = 'commander' then Result := 'TCommanderDlg'
+  else if AKey = 'task' then Result := 'TTaskManager'
+  else if AKey = 'mercy' then Result := 'TMercyOptions'
+  else if AKey = 'element' then Result := 'TElDataWind'
+  else if AKey = 'ancestor' then Result := 'TAncestors'
+  else Result := AKey;
+end;
+
+procedure TSMMain.OpenMenuForm(const AKey, ATitle: string; ANeedsCollection: Boolean);
+begin
+  if ANeedsCollection and (FMenuRoot = '') then
+  begin
+    MessageDlg(ATitle, 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if FMenuRoot <> '' then
+    SetDefaultCollection(FMenuRoot);
+  LogLine('menu: open ' + AKey + ' -> ' + RebuiltClassName(AKey) + ' (' + ATitle + ')');
+  if not OpenRebuiltForm(RebuiltClassName(AKey)) then
+    LogLine('menu: OpenRebuiltForm(' + RebuiltClassName(AKey) + ') returned False '
+      + '(class not in the registration list, or the dialog raised)');
+end;
+
+procedure TSMMain.DoLearn;
+begin
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Learn', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  try
+    if FLearnForm = nil then
+      { Owner = SMMain：跟着主窗口一起释放。不放在 Application 名下，是为了
+      避免退出时 Application 先把它销毁、FormDestroy 再二次 Free（LCL 收尾
+      时会卡在 finalization 里）。 }
+    FLearnForm := TLearnForm.Create(Self);
+    FLearnForm.OpenCollection(FMenuRoot);
+    FLearnForm.Show;
+    FLearnForm.BringToFront;
+    LogLine(Format('menu: Learn form on %s candidates=%d index=%d',
+      [FMenuRoot, FLearnForm.CandidateCount, FLearnForm.CurrentIndex]));
+  except
+    on E: Exception do
+      MessageDlg('Learn', E.ClassName + ': ' + E.Message, mtError, [mbOK], 0);
+  end;
+end;
+
+procedure TSMMain.MICloseCollectionClick(Sender: TObject);
+begin
+  CloseCollectionRoot;
+end;
+
+{ --menuclick=ITEM[,ITEM...]：定时器每次点一个真实的 TMenuItem。
+  TMenuItem.Click 自己检查 Enabled，所以灰掉的项不会被点出去 —— 和鼠标点
+  完全同一条路径；模态处理器（Contents / Statistics / Find / About）会阻塞
+  在 OnClick 里，正好让外面的脚本抓图。 }
+procedure TSMMain.StartMenuClicks(const AItems: string; ADelay: Integer);
+begin
+  if FMenuClickItems = nil then
+    FMenuClickItems := TStringList.Create;
+  FMenuClickItems.Delimiter := ',';
+  FMenuClickItems.StrictDelimiter := True;
+  FMenuClickItems.DelimitedText := AItems;
+  if FMenuClickTimer = nil then
+  begin
+    FMenuClickTimer := TTimer.Create(Self);
+    FMenuClickTimer.OnTimer := @MenuClickTimerTick;
+  end;
+  if ADelay < 100 then
+    ADelay := 100;
+  FMenuClickTimer.Interval := ADelay;
+  FMenuClickTimer.Enabled := True;
+  LogLine('menu: menuclick queue = ' + AItems);
+end;
+
+procedure TSMMain.MenuClickTimerTick(Sender: TObject);
+var
+  nm: string;
+  c: TComponent;
+begin
+  if (FMenuClickItems = nil) or (FMenuClickItems.Count = 0) then
+  begin
+    FMenuClickTimer.Enabled := False;
+    Exit;
+  end;
+  nm := Trim(FMenuClickItems[0]);
+  FMenuClickItems.Delete(0);
+  if FMenuClickItems.Count = 0 then
+    FMenuClickTimer.Enabled := False;
+  c := FindComponent(nm);
+  if not (c is TMenuItem) then
+  begin
+    LogLine('menuclick: ' + nm + ' not found');
+    Exit;
+  end;
+  if not TMenuItem(c).Enabled then
+  begin
+    LogLine('menuclick: ' + nm + ' is disabled');
+    Exit;
+  end;
+  LogLine('menuclick: ' + nm);
+  TMenuItem(c).Click;
+end;
+
+procedure TSMMain.MIElementWindowClick(Sender: TObject);
+begin
+  if ElWind = nil then
+    Exit;
+  ElWind.Show;
+  ElWind.BringToFront;
+end;
+
+procedure TSMMain.MICopyTextClick(Sender: TObject);
+var
+  e: TCustomEdit;
+  sel: TSMSelection;
+begin
+  e := ActiveTextControl;
+  if e <> nil then
+  begin
+    e.CopyToClipboard;
+    LogLine('menu: Edit > Copy from ' + e.Name);
+    Exit;
+  end;
+  if (ElWind <> nil) and (FMenuRoot <> '') and ElWind.CurrentSelection(sel)
+    and (sel.Text <> '') then
+  begin
+    Clipboard.AsText := sel.Text;
+    LogLine(Format('menu: Edit > Copy %d chars from the element body',
+      [Length(sel.Text)]));
+  end
+  else
+    MessageDlg('Copy', 'No text is selected in the element window.',
+      mtInformation, [mbOK], 0);
+end;
+
+procedure TSMMain.MICutTextClick(Sender: TObject);
+var
+  e: TCustomEdit;
+  sel: TSMSelection;
+begin
+  e := ActiveTextControl;
+  if e <> nil then
+  begin
+    e.CutToClipboard;
+    LogLine('menu: Edit > Cut from ' + e.Name);
+    Exit;
+  end;
+  if (ElWind <> nil) and (FMenuRoot <> '') and ElWind.CurrentSelection(sel)
+    and (sel.Text <> '') then
+  begin
+    Clipboard.AsText := sel.Text;
+    MessageDlg('Cut', 'The selection was copied to the clipboard. Deleting text '
+      + 'inside the element body is not reconstructed yet.',
+      mtInformation, [mbOK], 0);
+  end
+  else
+    MessageDlg('Cut', 'Nothing to cut: no text is selected.',
+      mtInformation, [mbOK], 0);
+end;
+
+procedure TSMMain.MIPasteTextClick(Sender: TObject);
+var
+  e: TCustomEdit;
+begin
+  e := ActiveTextControl;
+  if e <> nil then
+  begin
+    e.PasteFromClipboard;
+    LogLine('menu: Edit > Paste into ' + e.Name);
+    Exit;
+  end;
+  MessageDlg('Paste', 'Inserting into the element body is not reconstructed yet.'
+    + LineEnding + 'Paste works in edit boxes (for example the Find dialog).',
+    mtInformation, [mbOK], 0);
+end;
+
+procedure TSMMain.DumpMenuTable(const AFileName: string);
+var
+  sl: TStringList;
+
+  procedure Walk(AMenu: TMenuItem; const APath: string);
+  var
+    i: Integer;
+    cap, p: string;
+  begin
+    for i := 0 to AMenu.Count - 1 do
+    begin
+      cap := Trim(StringReplace(AMenu.Items[i].Caption, '&', '', [rfReplaceAll]));
+      if cap = '-' then
+        p := APath + ' > --'
+      else
+        p := APath + ' > ' + cap;
+      sl.Add(Format('%s|%s|%d|%s', [p, AMenu.Items[i].Name, AMenu.Items[i].Tag,
+        BoolToStr(AMenu.Items[i].Enabled, 'on', 'off')]));
+      Walk(AMenu.Items[i], p);
+    end;
+  end;
+
+begin
+  if TheMainMenu = nil then
+    Exit;
+  sl := TStringList.Create;
+  try
+    sl.Add('# path|name|tag(1=wired 2=runtime-added 0=DispatchAction)|enabled');
+    Walk(TheMainMenu.Items, 'TheMainMenu');
+    sl.SaveToFile(AFileName);
+  finally
+    sl.Free;
+  end;
+  LogLine('menu: table -> ' + AFileName);
+end;
+
+function TSMMain.RunMenuSelfTest(const ARoot, AFileName: string): Boolean;
+var
+  sl: TStringList;
+  fails, swept, sweepFails: Integer;
+
+  procedure Check(const AName: string; AOk: Boolean; const ADetail: string);
+  begin
+    if AOk then
+      sl.Add('PASS  ' + AName + '  ' + ADetail)
+    else
+    begin
+      sl.Add('FAIL  ' + AName + '  ' + ADetail);
+      Inc(fails);
+    end;
+  end;
+
+  function CountTag(AMenu: TMenuItem; ATag: Integer): Integer;
+  var
+    i: Integer;
+  begin
+    Result := 0;
+    for i := 0 to AMenu.Count - 1 do
+    begin
+      if AMenu.Items[i].Tag = ATag then
+        Inc(Result);
+      Inc(Result, CountTag(AMenu.Items[i], ATag));
+    end;
+  end;
+
+  { 真的去点一个菜单项。没接线的项会走到 DispatchAction，而 DispatchAction 在
+    SuppressActions > 0 时立刻返回 —— 所以这里既能验证 OnClick 链没崩，又不会
+    弹出「Not implemented yet」把自检卡死。 }
+  procedure ClickQuiet(const AName: string);
+  var
+    c: TComponent;
+  begin
+    c := FindComponent(AName);
+    if not (c is TMenuItem) then
+    begin
+      Check('click-' + AName, False, 'menu item not found');
+      Exit;
+    end;
+    Inc(SuppressActions);
+    try
+      try
+        TMenuItem(c).Click;
+        Check('click-' + AName, True, 'OnClick ran, no exception');
+      except
+        on E: Exception do
+          Check('click-' + AName, False, E.ClassName + ': ' + E.Message);
+      end;
+    finally
+      Dec(SuppressActions);
+    end;
+  end;
+
+  { 把还没接线的菜单项全部点一遍（DispatchAction 被静音，不会弹框）。 }
+  procedure SweepUnwired(AMenu: TMenuItem; var ACount, AFails: Integer);
+  var
+    i: Integer;
+  begin
+    for i := 0 to AMenu.Count - 1 do
+    begin
+      if (AMenu.Items[i].Tag = MENU_TAG_DISPATCH)
+        and Assigned(AMenu.Items[i].OnClick) then
+      begin
+        Inc(ACount);
+        try
+          AMenu.Items[i].Click;
+        except
+          on E: Exception do
+          begin
+            Inc(AFails);
+            sl.Add('FAIL  sweep-' + AMenu.Items[i].Name + '  '
+              + E.ClassName + ': ' + E.Message);
+          end;
+        end;
+      end;
+      SweepUnwired(AMenu.Items[i], ACount, AFails);
+    end;
+  end;
+
+begin
+  Result := False;
+  if AFileName = '' then
+    Exit;
+  fails := 0;
+  sl := TStringList.Create;
+  try
+    sl.Add('# uSMMain 主窗口菜单接线自检  ' + FormatDateTime('yyyy-mm-dd hh:nn:ss', Now));
+    sl.Add('# collection root argument: ' + ARoot);
+
+    { 1. 运行时补的入口存在，而且插在正确的相对位置 }
+    Check('extras-built',
+      (FMICloseCollection <> nil) and (FMICutText <> nil) and (FMICopyText <> nil)
+      and (FMIPasteText <> nil) and (FMIElementWindow <> nil),
+      'Close collection / Cut / Copy / Paste / Element window 全部存在');
+    Check('close-follows-open',
+      MIFile.IndexOf(FMICloseCollection) = MIFile.IndexOf(MIOpen) + 1,
+      Format('Open=%d Close=%d', [MIFile.IndexOf(MIOpen), MIFile.IndexOf(FMICloseCollection)]));
+    Check('clipboard-on-top-of-edit',
+      (MIEdit.IndexOf(FMICutText) = 0) and (MIEdit.IndexOf(FMICopyText) = 1)
+      and (MIEdit.IndexOf(FMIPasteText) = 2),
+      'Cut/Copy/Paste 在 Edit 菜单最前面');
+    Check('wired-tag-count', CountTag(TheMainMenu.Items, MENU_TAG_WIRED) >= 25,
+      Format('tag=1 的项 %d 个（.lfm 里接好的）',
+        [CountTag(TheMainMenu.Items, MENU_TAG_WIRED)]));
+    Check('added-tag-count', CountTag(TheMainMenu.Items, MENU_TAG_ADDED) = 6,
+      Format('tag=2 的项 %d 个（运行时补的：5 个入口 + 1 个分隔符）',
+        [CountTag(TheMainMenu.Items, MENU_TAG_ADDED)]));
+    Check('containers-cleared', CountTag(TheMainMenu.Items, MENU_TAG_CONTAINER) = 8,
+      Format('tag=3 的项 %d 个（容器项 OnClick 已清空，下拉才能展开）',
+        [CountTag(TheMainMenu.Items, MENU_TAG_CONTAINER)]));
+
+    { 2. 没有集合时：依赖集合的项灰掉，通用项可用 }
+    FMenuRoot := '';
+    SyncMenuState;
+    Check('no-coll-close', not FMICloseCollection.Enabled, 'File > Close collection = off');
+    Check('no-coll-learn', not MILearnAll.Enabled, 'Learn > Learn = off');
+    Check('no-coll-contents', not MIOpenContents.Enabled, 'Window > Contents = off');
+    Check('no-coll-browser', not MIBrowseAll.Enabled, 'View > All = off');
+    Check('no-coll-find', not MIFindElements.Enabled, 'Search > Find elements = off');
+    Check('no-coll-options', MIOptions.Enabled, 'Toolkit > Options = on');
+    Check('no-coll-about', MIAbout.Enabled, 'Help > About = on');
+    Check('no-coll-open', MIOpen.Enabled, 'File > Open collection = on');
+
+    { 3. 打开集合：走 File > Open collection 在对话框确定之后的那段代码 }
+    if ARoot <> '' then
+    begin
+      LoadCollectionRoot(ARoot);
+      Check('open-root', FMenuRoot = ExcludeTrailingPathDelimiter(ARoot),
+        'FMenuRoot=' + FMenuRoot);
+      Check('open-elwind', (ElWind <> nil) and (ElWind.CurrentSlot > 0),
+        'ElWind.CurrentSlot=' + IntToStr(ElWind.CurrentSlot));
+      Check('open-default-collection', CollectionRootFor(Self) = FMenuRoot,
+        '重建对话框看到的是 ' + CollectionRootFor(Self));
+      Check('open-close-enabled', FMICloseCollection.Enabled, 'Close collection = on');
+      Check('open-learn-enabled', MILearnAll.Enabled, 'Learn = on');
+      Check('open-contents-enabled', MIOpenContents.Enabled, 'Contents = on');
+      Check('open-find-enabled', MIFindElements.Enabled, 'Find elements = on');
+
+      { 4. Learn 菜单真的能开出复习界面 }
+      try
+        DoLearn;
+        Check('learn-form', (FLearnForm <> nil) and FLearnForm.Visible,
+          Format('TLearnForm candidates=%d', [FLearnForm.CandidateCount]));
+      except
+        on E: Exception do
+          Check('learn-form', False, E.ClassName + ': ' + E.Message);
+      end;
+
+      { 5. 关闭集合：状态复位 }
+      CloseCollectionRoot;
+      Check('close-reset', (FMenuRoot = '') and not FMICloseCollection.Enabled
+        and not MILearnAll.Enabled, '关掉后 Close / Learn 又灰了');
+      { 复位后重新打开，好让后面的截图/日志处于有集合的状态 }
+      LoadCollectionRoot(ARoot);
+    end;
+
+    { 6. 没接线的菜单项点下去不能崩（抽样 12 个，含带子菜单的父项） }
+    ClickQuiet('MIFavorites');
+    ClickQuiet('MIBackup');
+    ClickQuiet('MICopy');
+    ClickQuiet('MIRecover');
+    ClickQuiet('MIImport');
+    ClickQuiet('MIExport');
+    ClickQuiet('MIAddItem');
+    ClickQuiet('MIEditText');
+    ClickQuiet('MIDeleteElement');
+    ClickQuiet('MIWebSearch');
+    ClickQuiet('MIGoNeural');
+    ClickQuiet('MIThemes');
+    ClickQuiet('MIHelpGuide');
+    ClickQuiet('MIRandomize');
+    ClickQuiet('MISimulation');
+
+    { 7. 剩下没接线的项（tag=0）全量点一遍：一个都不能崩 }
+    swept := 0;
+    sweepFails := 0;
+    Inc(SuppressActions);
+    try
+      SweepUnwired(TheMainMenu.Items, swept, sweepFails);
+    finally
+      Dec(SuppressActions);
+    end;
+    Check('unwired-sweep', sweepFails = 0,
+      Format('%d 个 tag=0 菜单项全部 Click 过，异常 %d 个', [swept, sweepFails]));
+    Inc(fails, sweepFails);
+
+    sl.Add('');
+    if fails = 0 then
+      sl.Add('RESULT: ALL PASS')
+    else
+      sl.Add(Format('RESULT: %d FAILED', [fails]));
+    sl.SaveToFile(AFileName);
+    Result := fails = 0;
+    LogLine(Format('menu: self test -> %s (%d failures)', [AFileName, fails]));
+  finally
+    sl.Free;
+  end;
+end;
+
 
 initialization
   if GetClass('TSMMain') = nil then
