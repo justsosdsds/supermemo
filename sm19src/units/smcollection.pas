@@ -39,17 +39,32 @@ type
   end;
   TSMTextRecords = array of TSMTextRecord;
 
-  { info/ElementInfo.dat: fixed 118-byte records }
+  { info/ElementInfo.dat: 每条 118 字节。字段偏移来自 SuperMemoAssistant 的
+    InfElementsElem17（LayoutKind.Explicit, Size=118），已用 11 个真实元素交叉验证。
+
+    修正记录（旧定义是错的，小数值时恰好读对，超过 65535 就会截断）：
+      +0   Flags       -> ElementType   0=Topic 1=Item 4=Concept
+      +1   Kind        -> Unknown1
+      +2   Id(uint16)  -> TitleId(int32)
+      +10  CompSize    -> UnknownId(int32)
+      +40  Ordinal     -> Unknown9（真正的 ordinal 在 +103，5 字节）
+      +32  Interval    -> 语义不明，保留原始字节不解释
+  }
   TSMElement = record
-    Slot: Integer;
-    Flags: Byte;          // +0   (0x04 = root, 0x01 = child)
-    Kind: Byte;           // +1
-    Id: Integer;          // +2   uint16 element id
-    CompOffset: Cardinal; // +6   offset into compon.dat
-    CompSize: Integer;    // +10
-    Created: TDateTime;   // +20  TDateTime (days since 1899-12-30)
-    Ordinal: Integer;     // +40  0-based element ordinal
-    Interval: Double;     // +32  interval hint (0 or 2.0 in fresh collections)
+    Slot: Integer;                   { 0-based 数组下标；元素槽位 = Slot + 1 }
+    ElementType: Byte;               { +0   0=Topic 1=Item 4=Concept }
+    Unknown1: Byte;                  { +1 }
+    TitleId: Integer;                { +2   int32；-1 表示已删除/空槽 }
+    ComponPos: Integer;              { +6   int32；-1 表示无组件 }
+    UnknownId: Integer;              { +10  int32；Topic 常见 0x00010059，Item 常见 0x00010070 }
+    Unknown3: Integer;               { +14 }
+    Unknown4: Integer;               { +18 }
+    Unknown5: Integer;               { +22 }
+    AFRaw: array[0..5] of Byte;      { +28  A-Factor，编码未解，只做原样复制 }
+    TemplateId: Integer;             { +61 }
+    ConceptId: Integer;              { +65 }
+    Ordinal5Raw: array[0..4] of Byte;{ +103 5 字节，编码未解，只做原样复制 }
+    Raw: array[0..117] of Byte;      { 整条记录，写回时以它为底稿 }
   end;
   TSMElements = array of TSMElement;
 
@@ -346,18 +361,25 @@ begin
   end;
   n := Length(data) div 118;
   SetLength(Result, n);
+  n := Length(data) div 118;
+  SetLength(Result, n);
   for i := 0 to n - 1 do
   begin
     off := i * 118;
     Result[i].Slot := i;
-    Result[i].Flags := data[off];
-    Result[i].Kind := data[off + 1];
-    Result[i].Id := PWord(@data[off + 2])^;
-    Result[i].CompOffset := PCardinal(@data[off + 6])^;
-    Result[i].CompSize := PWord(@data[off + 10])^;
-    Result[i].Created := PDouble(@data[off + 20])^;
-    Result[i].Interval := PDouble(@data[off + 32])^;
-    Result[i].Ordinal := PInteger(@data[off + 40])^;
+    Move(data[off], Result[i].Raw[0], 118);
+    Result[i].ElementType := data[off];
+    Result[i].Unknown1 := data[off + 1];
+    Result[i].TitleId := PInteger(@data[off + 2])^;
+    Result[i].ComponPos := PInteger(@data[off + 6])^;
+    Result[i].UnknownId := PInteger(@data[off + 10])^;
+    Result[i].Unknown3 := PInteger(@data[off + 14])^;
+    Result[i].Unknown4 := PInteger(@data[off + 18])^;
+    Result[i].Unknown5 := PInteger(@data[off + 22])^;
+    Move(data[off + 28], Result[i].AFRaw[0], 6);
+    Result[i].TemplateId := PInteger(@data[off + 61])^;
+    Result[i].ConceptId := PInteger(@data[off + 65])^;
+    Move(data[off + 103], Result[i].Ordinal5Raw[0], 5);
   end;
 end;
 
@@ -424,7 +446,7 @@ begin
   Result := 0;
   els := Elements;
   if (AOrdinal >= 1) and (AOrdinal <= Length(els)) then
-    Result := els[AOrdinal - 1].Id;
+    Result := els[AOrdinal - 1].TitleId;
 end;
 
 function TSMCollection.RootOrdinal: Integer;

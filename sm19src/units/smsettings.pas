@@ -252,7 +252,7 @@ begin
       els := C.Elements;
       for i := 0 to High(els) do
         node := ATree.Items.AddChild(root,
-          Format('#%d  %s', [els[i].Id, Copy(C.ElementText(els[i].Id), 1, 60)]));
+          Format('#%d  %s', [els[i].TitleId, Copy(C.ElementText(els[i].TitleId), 1, 60)]));
       root.Expand(False);
     finally
       C.Free;
@@ -320,10 +320,10 @@ begin
 
     for i := 0 to High(els) do
     begin
-      AGrid.Cells[0, row] := IntToStr(els[i].Id);
+      AGrid.Cells[0, row] := IntToStr(els[i].TitleId);
       AGrid.Cells[1, row] := IntToStr(els[i].Slot);
-      AGrid.Cells[2, row] := IntToStr(els[i].Flags);
-      AGrid.Cells[3, row] := Copy(C.ElementText(els[i].Id), 1, 80);
+      AGrid.Cells[2, row] := IntToStr(els[i].ElementType);
+      AGrid.Cells[3, row] := Copy(C.ElementText(els[i].TitleId), 1, 80);
       Inc(row);
     end;
   finally
@@ -346,7 +346,7 @@ begin
         Exit;
       els := C.Elements;
       for i := 0 to High(els) do
-        AList.Items.Add(Format('#%d  %s', [els[i].Id, Copy(C.ElementText(els[i].Id), 1, 70)]));
+        AList.Items.Add(Format('#%d  %s', [els[i].TitleId, Copy(C.ElementText(els[i].TitleId), 1, 70)]));
     finally
       C.Free;
     end;

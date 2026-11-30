@@ -375,7 +375,7 @@ begin
     els := C.Elements;
     pick := -1;
     for i := 0 to High(els) do
-      if C.ElementText(els[i].Id) <> '' then
+      if C.ElementText(els[i].TitleId) <> '' then
       begin
         pick := i;
         Break;
@@ -386,10 +386,10 @@ begin
       Exit;
     end;
 
-    txt := C.ElementText(els[pick].Id);
+    txt := C.ElementText(els[pick].TitleId);
     if not InputQuery('Learn — question',
       Format('Element #%d (ordinal %d)%s%s%s%sGrade 0..5 (empty = cancel):',
-        [els[pick].Id, els[pick].Ordinal, LineEnding, LineEnding, txt, LineEnding + LineEnding]),
+        [els[pick].TitleId, (els[pick].Slot + 1), LineEnding, LineEnding, txt, LineEnding + LineEnding]),
       answer) then
       Exit;
     if Trim(answer) = '' then
@@ -401,7 +401,7 @@ begin
       Exit;
     end;
 
-    RunStudyStep(SM_DEMO_COLLECTION, els[pick].Id, grade, True);
+    RunStudyStep(SM_DEMO_COLLECTION, els[pick].TitleId, grade, True);
   finally
     C.Free;
   end;
