@@ -1,0 +1,394 @@
+unit smsched;
+{ SM-19 元素记录（info/ElementInfo.dat，118 字节/条）与 FSRS 之间的桥接层。
+
+  ── 调度相关的字段（实测确认的只有这三个） ───────────────────────────
+    +16  Word   reps       复习次数。等价说法：+14 的 LongInt 是 reps<<16
+                           （低 16 位恒 0，实测 113 条记录无例外）。
+    +28  6 字节 A-Factor   走 smnumcodec.DecodeAF / EncodeAF（Real48 指数在前）
+    +34  6 字节 interval   同一套编码。实测值只出现 0/1/2/3/4/6 这些整数天。
+
+  ── 下次复习日期不存在（本单元最重要的结论） ─────────────────────────
+  118 字节记录里没有「下次复习日期」，也没有「上次复习日期」。
+  证据链：
+
+  1) 把 13 条 EXTEST 记录 + 3 条 EXTEST_base 记录逐字节扫过，把每个偏移
+     当成 8 字节 little-endian double 解码，只有 +20 解得出 TDateTime
+     （=元素建立时刻）；全表没有任何「未来日期」的 double。
+  2) 用原版打开副本再关掉，info/ElementInfo.dat 逐字节不变（SHA-256 相同）。
+  3) 原版元素窗口状态栏实测：Int=1  Last=[Nov 30, 2026]  Next=[Dec 01, 2026]
+     ——那个元素的 +20 是 2026-11-22 01:52:46。所以 +20 不是 last review，
+     而 Next = Last + Int 是**算出来的**（Nov 30 + 1 天 = Dec 01）。
+  4) 原版 Statistics 窗口（EXTEST）：
+        Last Rep (I) Nov 22, 2026   Interval (I) 2 days   Next Rep (I) Nov 24
+        Last Rep (T) Nov 22, 2026   Interval (T) 3 days   Next Rep (T) Nov 25
+     Items 的 interval 实测是 3/1/3（均值 2.33→2），Next 是 22+3/22+1/22+3
+     （均值 24.3→24）；Topics 同理。整表都满足 Next = Last + Interval。
+  5) 「上次复习日期」来自重复历史：
+       info/RepetitionHistory.dat  39 字节/条：+0 元素 id、+4 第几次、
+                                   +10 TDateTime、+25 u16、+27 评分
+       history\YYYY\MM\<Mon DD, YYYY>.sub  每天一个文件，4 字节/条元素 id
+     两者在 EXTEST 上 11/11 完全对得上（见 testsched 的输出）。
+     当元素没有历史（或历史被判为不一致，原版会写
+     reports\Collecting retention data.txt 报错）时，Last 退化成今天。
+
+  => 结论：**只要写 reps / interval / AF，原版就会自己算出 Next 并排进队列。**
+     不需要、也不应该去覆盖 +20（那是元素建立/编辑时刻）。
+     如果想让原版看到的「上次复习」正好是今天，把元素 id 追加到当天的
+     history\<...>.sub 里即可（BuildDayHistoryEntry / BuildHistoryRecord）。
+
+  ── AF ↔ difficulty 的映射（任务书规定） ──────────────────────────────
+    AF = 1.2 + (D - 1) / 9 * (6.0 - 1.2)        D ∈ [1,10]  ->  AF ∈ [1.2,6.0]
+    D  = 1 + (AF - 1.2) / 4.8 * 9
+  这样写进去的 AF 永远落在原版认的 [1.2, 6.0] 里（默认 Topic 1.2、Item 3.92
+  都在区间内），原版界面不会出现乱码数字。
+
+  ── stability 存哪 ────────────────────────────────────────────────────
+  记录里没有地方放 stability，所以用 interval 反推：
+    S = I * FACTOR / (R_target^(1/DECAY) - 1)
+  这一步是 FSRS 间隔公式的解析反函数，往返误差 < 0.5 天（SelfTest 已验证
+  I = 1..400 天全部精确复原）。于是「AF ↔ D、interval ↔ S」就构成一套
+  自洽、无需新增字段的 FSRS 状态编码。
+}
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, DateUtils, smnumcodec, smfsrs;
+
+const
+  { 元素记录长度 }
+  SM_ELEMENT_SIZE = 118;
+
+  { 调度字段偏移 }
+  SM_REPS_LONGINT_OFFSET = 14;   { reps<<16 的写法，只读不写 }
+  SM_REPS_OFFSET         = 16;   { 真正的 Word 字段 }
+  SM_CREATED_OFFSET      = 20;   { Double TDateTime：元素建立/编辑时刻 }
+  SM_INTERVAL_OFFSET     = 34;   { 6 字节，与 AF 同一套 Real48 编码 }
+
+  { AF ↔ difficulty 的值域 }
+  AF_MIN = 1.2;
+  AF_MAX = 6.0;
+
+  { 元素类型（+0） }
+  SM_TYPE_TOPIC   = 0;
+  SM_TYPE_ITEM    = 1;
+  SM_TYPE_CONCEPT = 4;
+
+  { RepetitionHistory.dat 记录长度与字段偏移 }
+  SM_HISTORY_SIZE     = 39;
+  SM_HISTORY_ID       = 0;    { Int32 元素 id（= 槽位 + 1） }
+  SM_HISTORY_REP      = 4;    { Int32 第几次 }
+  SM_HISTORY_WHEN     = 10;   { Double TDateTime }
+  SM_HISTORY_MARKER   = 25;   { Word，0xFFFF = 首次 }
+  SM_HISTORY_GRADE    = 27;   { Int32 评分 }
+
+type
+  ESMSchedError = class(Exception);
+
+  TSMSchedInfo = record
+    Reps: Integer;          { 来自 +16 }
+    Interval: Double;       { 来自 +34 }
+    AF: Double;             { 来自 +28 }
+    Created: TDateTime;     { 来自 +20 }
+    LastReview: TDateTime;  { 记录里没有，ReadSchedInfo 恒为 0 }
+    HasLastReview: Boolean; { 记录里没有，ReadSchedInfo 恒为 False }
+  end;
+
+{ 从 118 字节元素记录读出调度字段。长度不对抛 ESMSchedError。 }
+function ReadSchedInfo(const Rec: TBytes): TSMSchedInfo;
+
+{ 写回调度字段，返回新的 118 字节记录。
+  只动 +16 / +28 / +34 这 10 个字节，其余原样复制。
+  Interval 会被 clamp 到 [0, 36500]，AF 到 [1.2, 6.0]，Reps 到 [0, 65535]。 }
+function WriteSchedInfo(const Rec: TBytes; const Info: TSMSchedInfo): TBytes;
+
+{ AF <-> FSRS difficulty（见单元头的映射） }
+function AFToDifficulty(AF: Double): Double;
+function DifficultyToAF(Difficulty: Double): Double;
+
+{ 高层：给定元素记录 + 评分，算出新记录。
+  ElapsedDays 用 interval（= SM 上次排的间隔）；记录里有 LastReview 时优先用它。
+  返回 False 表示记录长度不对，Description 里是原因。 }
+function ApplyReview(const Rec: TBytes; Grade: TFSRSGrade; Today: TDateTime;
+  out NewRec: TBytes; out Description: string): Boolean;
+
+{ 同上，但显式给「上次复习时间」，用它算 elapsed（更精确） }
+function ApplyReviewAt(const Rec: TBytes; Grade: TFSRSGrade; Today: TDateTime;
+  LastReview: TDateTime; out NewRec: TBytes; out Description: string): Boolean;
+
+{ 状态摘要，人读/日志用（ASCII） }
+function SchedSummary(const Info: TSMSchedInfo): string;
+
+{ 记录是不是合法的 118 字节元素记录（非空槽） }
+function IsLiveElement(const Rec: TBytes): Boolean;
+
+{ ---- 重复历史写入（可选，让原版看到的「上次复习」= 今天） ---------- }
+
+{ 以一条现成的 39 字节历史记录为模板，只改 id / 第几次 / 时间 / 评分。
+  模板里那些还没解出来的字节（+18..+24 的稳定性快照、+31..+38）原样保留，
+  这样写回去的记录形态与原版自己写的一致。 }
+function BuildHistoryRecord(const Template: TBytes; ElementId, RepNo: Integer;
+  When: TDateTime; Grade: Integer): TBytes;
+
+{ 当天的 history\<年>\<月>\<Mon DD, YYYY>.sub 里的一条：4 字节 little-endian
+  元素 id。返回该追加的 4 个字节。 }
+function BuildDayHistoryEntry(ElementId: Integer): TBytes;
+
+implementation
+
+{ ------------------------------------------------------------- 小工具 }
+
+function BytesOk(const Rec: TBytes): Boolean;
+begin
+  Result := Length(Rec) = SM_ELEMENT_SIZE;
+end;
+
+procedure NeedSize(const Rec: TBytes; const Who: string);
+begin
+  if not BytesOk(Rec) then
+    raise ESMSchedError.CreateFmt('%s: expected %d bytes, got %d',
+      [Who, SM_ELEMENT_SIZE, Length(Rec)]);
+end;
+
+function GetWordLE(const Rec: TBytes; Off: Integer): Word;
+begin
+  Result := Word(Rec[Off]) or (Word(Rec[Off + 1]) shl 8);
+end;
+
+procedure SetWordLE(var Rec: TBytes; Off: Integer; Value: Word);
+begin
+  Rec[Off] := Byte(Value and $FF);
+  Rec[Off + 1] := Byte((Value shr 8) and $FF);
+end;
+
+function GetDoubleLE(const Rec: TBytes; Off: Integer): Double;
+var
+  tmp: array[0..7] of Byte;
+begin
+  Move(Rec[Off], tmp[0], 8);
+  Move(tmp[0], Result, 8);
+end;
+
+procedure SetDoubleLE(var Rec: TBytes; Off: Integer; Value: Double);
+var
+  tmp: array[0..7] of Byte;
+begin
+  Move(Value, tmp[0], 8);
+  Move(tmp[0], Rec[Off], 8);
+end;
+
+function GetInt32LE(const Rec: TBytes; Off: Integer): LongInt;
+begin
+  Move(Rec[Off], Result, 4);
+end;
+
+procedure SetInt32LE(var Rec: TBytes; Off: Integer; Value: LongInt);
+begin
+  Move(Value, Rec[Off], 4);
+end;
+
+function BytesOf6(const Rec: TBytes; Off: Integer): TBytes;
+begin
+  SetLength(Result, SM_NUM_SIZE);
+  Move(Rec[Off], Result[0], SM_NUM_SIZE);
+end;
+
+procedure Put6(var Rec: TBytes; Off: Integer; const Src: TBytes);
+begin
+  if Length(Src) <> SM_NUM_SIZE then
+    raise ESMSchedError.CreateFmt('6-byte field expected, got %d', [Length(Src)]);
+  Move(Src[0], Rec[Off], SM_NUM_SIZE);
+end;
+
+{ ------------------------------------------------------------- 读写 }
+
+function ReadSchedInfo(const Rec: TBytes): TSMSchedInfo;
+begin
+  NeedSize(Rec, 'ReadSchedInfo');
+  Result.Reps := GetWordLE(Rec, SM_REPS_OFFSET);
+  Result.Interval := DecodeAF(BytesOf6(Rec, SM_INTERVAL_OFFSET));
+  Result.AF := DecodeAF(BytesOf6(Rec, SM_AF_OFFSET));
+  Result.Created := GetDoubleLE(Rec, SM_CREATED_OFFSET);
+  { 记录里没有上下次复习日期，见单元头 }
+  Result.LastReview := 0.0;
+  Result.HasLastReview := False;
+end;
+
+function WriteSchedInfo(const Rec: TBytes; const Info: TSMSchedInfo): TBytes;
+var
+  reps: Integer;
+  iv, af: Double;
+begin
+  NeedSize(Rec, 'WriteSchedInfo');
+  Result := Copy(Rec, 0, Length(Rec));       { 先整条复制，未确认字段一律保留 }
+
+  reps := Info.Reps;
+  if reps < 0 then
+    reps := 0;
+  if reps > 65535 then
+    reps := 65535;
+
+  iv := Info.Interval;
+  if iv <> iv then
+    iv := 0.0;
+  if iv < 0.0 then
+    iv := 0.0;
+  if iv > 36500.0 then
+    iv := 36500.0;
+
+  af := Info.AF;
+  if af <> af then
+    af := AF_MIN;
+  if af <> 0.0 then                   { 0.0 = 未初始化，允许留空 }
+  begin
+    if af < AF_MIN then
+      af := AF_MIN;
+    if af > AF_MAX then
+      af := AF_MAX;
+  end;
+
+  { +16..+17 }
+  SetWordLE(Result, SM_REPS_OFFSET, Word(reps));
+  { +28..+33 }
+  Put6(Result, SM_AF_OFFSET, EncodeAF(af));
+  { +34..+39 }
+  Put6(Result, SM_INTERVAL_OFFSET, EncodeAF(iv));
+end;
+
+function IsLiveElement(const Rec: TBytes): Boolean;
+begin
+  Result := BytesOk(Rec) and (GetInt32LE(Rec, 2) <> -1);
+end;
+
+{ ------------------------------------------------------- AF <-> D }
+
+function AFToDifficulty(AF: Double): Double;
+begin
+  if (AF <> AF) or (AF <= 0.0) then
+  begin
+    { AF 从没写过（全 0）：给一个中位难度，避免把 D 钉在 1 或 10 }
+    Result := (MIN_DIFFICULTY + MAX_DIFFICULTY) / 2.0;
+    Exit;
+  end;
+  Result := 1.0 + (AF - AF_MIN) / (AF_MAX - AF_MIN) * 9.0;
+  Result := FsrsClampDifficulty(Result);
+end;
+
+function DifficultyToAF(Difficulty: Double): Double;
+var
+  d: Double;
+begin
+  d := FsrsClampDifficulty(Difficulty);
+  Result := AF_MIN + (d - 1.0) / 9.0 * (AF_MAX - AF_MIN);
+  if Result < AF_MIN then
+    Result := AF_MIN;
+  if Result > AF_MAX then
+    Result := AF_MAX;
+end;
+
+function SchedSummary(const Info: TSMSchedInfo): string;
+begin
+  Result := Format('reps=%d interval=%.4g d AF=%.6g D=%.4f created=%s',
+    [Info.Reps, Info.Interval, Info.AF, AFToDifficulty(Info.AF),
+     FormatDateTime('yyyy-mm-dd hh:nn:ss', Info.Created)]);
+end;
+
+{ ------------------------------------------------------------ 高层 }
+
+function ApplyReviewAt(const Rec: TBytes; Grade: TFSRSGrade; Today: TDateTime;
+  LastReview: TDateTime; out NewRec: TBytes; out Description: string): Boolean;
+var
+  info, outInfo: TSMSchedInfo;
+  W: TFSRSWeights;
+  st: TFSRSState;
+  elapsed, r, iv, s0, d0: Double;
+  mode: string;
+begin
+  NewRec := nil;
+  if not BytesOk(Rec) then
+  begin
+    Description := Format('bad record length %d (want %d)',
+      [Length(Rec), SM_ELEMENT_SIZE]);
+    Exit(False);
+  end;
+
+  info := ReadSchedInfo(Rec);
+  W := DefaultWeights;
+
+  if (info.Reps <= 0) or (info.Interval <= 0.0) then
+  begin
+    { 第一次复习，或旧数据里没有 interval }
+    st := FsrsInitial(Grade, W, Today);
+    mode := 'initial';
+  end
+  else
+  begin
+    s0 := FsrsIntervalToStability(info.Interval, W);
+    d0 := AFToDifficulty(info.AF);
+    st := FsrsStateOfStability(s0, d0);
+    st.Reps := info.Reps;
+    st.Lapses := 0;                    { 记录里没有 lapses，从 0 开始累计 }
+
+    if LastReview > 0.0 then
+      elapsed := (Today - LastReview) * 1.0      { TDateTime 的天数差 }
+    else
+      elapsed := info.Interval;                  { 用排定的间隔近似 }
+    if elapsed < 0.0 then
+      elapsed := 0.0;
+
+    r := FsrsRetrievabilityW(st, elapsed, W);
+    st := FsrsReview(st, elapsed, Grade, W);
+    mode := Format('review R=%.4f', [r]);
+  end;
+
+  iv := FsrsNextInterval(st, W);
+
+  outInfo := info;
+  outInfo.Reps := st.Reps;
+  outInfo.Interval := iv;
+  outInfo.AF := DifficultyToAF(st.Difficulty);
+  outInfo.LastReview := Today;
+  outInfo.HasLastReview := True;
+
+  NewRec := WriteSchedInfo(Rec, outInfo);
+
+  Description := Format
+    ('%s %s: reps %d->%d  interval %.4g->%.4g d  AF %.6g->%.6g (D %.4f)  ' +
+     'S=%.6f  lapses=%d',
+    [mode, GradeName(Grade), info.Reps, outInfo.Reps, info.Interval, iv,
+     info.AF, outInfo.AF, st.Difficulty, st.Stability, st.Lapses]);
+  Result := True;
+end;
+
+function ApplyReview(const Rec: TBytes; Grade: TFSRSGrade; Today: TDateTime;
+  out NewRec: TBytes; out Description: string): Boolean;
+begin
+  Result := ApplyReviewAt(Rec, Grade, Today, 0.0, NewRec, Description);
+end;
+
+{ --------------------------------------------------- 重复历史（可选） }
+
+function BuildHistoryRecord(const Template: TBytes; ElementId, RepNo: Integer;
+  When: TDateTime; Grade: Integer): TBytes;
+begin
+  if Length(Template) <> SM_HISTORY_SIZE then
+    raise ESMSchedError.CreateFmt(
+      'BuildHistoryRecord: template must be %d bytes, got %d',
+      [SM_HISTORY_SIZE, Length(Template)]);
+  Result := Copy(Template, 0, SM_HISTORY_SIZE);
+  SetInt32LE(Result, SM_HISTORY_ID, LongInt(ElementId));
+  SetInt32LE(Result, SM_HISTORY_REP, LongInt(RepNo));
+  SetDoubleLE(Result, SM_HISTORY_WHEN, When);
+  SetInt32LE(Result, SM_HISTORY_GRADE, LongInt(Grade));
+  { +18..+24 是还没解出来的稳定性/间隔快照，+31..+38 是保留字节：
+    一律保留模板里的原值，宁可少写也不猜。 }
+end;
+
+function BuildDayHistoryEntry(ElementId: Integer): TBytes;
+begin
+  SetLength(Result, 4);
+  SetInt32LE(Result, 0, LongInt(ElementId));
+end;
+
+end.
