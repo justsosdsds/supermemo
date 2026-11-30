@@ -89,6 +89,41 @@ def member_text(mem, rtx, member):
     return bytes(rtx[start:start + ln - 6])
 
 
+
+# Text.ptr 排序键（已用 EXTEST 全部 16 个成员验证，16/16 复现原版顺序）
+#
+# 规则：把挖空标记 […] / [.] 替换成 0xFF 单字节，再按字节序比较。
+# 含义：挖空后的文本排在原文之后。不这么做的话，
+#       '... second'（s=0x73）会排在 '... [...]'（[=0x5B）之后，与实测相反。
+_PTR_MARK_DOTS = b'[...]'
+_PTR_MARK_DOT = b'[.]'
+_PTR_REPLACEMENT = b'\xff'
+
+
+def ptr_sort_key(text_bytes):
+    """Byte-level sort key matching the original Text.ptr ordering."""
+    return text_bytes.replace(_PTR_MARK_DOTS, _PTR_REPLACEMENT).replace(
+        _PTR_MARK_DOT, _PTR_REPLACEMENT)
+
+
+def ptr_insert_position(ptr, mem, rtx, new_text, exclude_id=None):
+    """Return the byte offset in ptr where 
+ew_text belongs.
+
+    exclude_id 用于“已有成员换了内容后重新定位”的场景：跳过它自己的旧条目，
+    否则相等键会让它插到自己后面，产生一位偏移。
+    """
+    key = ptr_sort_key(new_text)
+    for i in range(0, len(ptr) - 3, 4):
+        other_id = struct.unpack_from('<i', ptr, i)[0]
+        if exclude_id is not None and other_id == exclude_id:
+            continue
+        other = member_text(mem, rtx, other_id)
+        if key < ptr_sort_key(other):
+            return i
+    return len(ptr)
+
+
 def add_text_linked(rtx, mem, lst, ptr, text_bytes, ref_slot):
     """Append a text record referenced by one element.
 
@@ -113,16 +148,8 @@ def add_text_linked(rtx, mem, lst, ptr, text_bytes, ref_slot):
     rec = encode_mem(offset, length, 1, new_node)
     node = struct.pack('<ii', ref_slot, 0)
 
-    # Text.ptr orders members by the byte value of their text (verified on the
-    # 15 members of EXTEST: CRLF sorts before space, space before letters, and
-    # the two 's' texts order by their second byte).  Insert, do not append.
-    insert_at = len(ptr)
-    for i in range(0, len(ptr) - 3, 4):
-        other_id = struct.unpack_from('<i', ptr, i)[0]
-        other = member_text(mem, rtx, other_id)
-        if text_bytes < other:
-            insert_at = i
-            break
+    # Text.ptr 排序规则见 ptr_sort_key()：挖空标记按 0xFF 处理。
+    insert_at = ptr_insert_position(ptr, mem, rtx, text_bytes)
     ptr_entry = struct.pack('<i', new_id)
     ptr[insert_at:insert_at] = ptr_entry
 
