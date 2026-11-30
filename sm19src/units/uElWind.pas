@@ -4,9 +4,24 @@ unit uElWind;
 interface
 
 uses
-  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, Dialogs, Menus, StdCtrls, ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin, ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LResources, compat, smactions, IpHtml, smcollection, smnav;
+  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, Dialogs, Menus, StdCtrls, ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin, ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LResources, compat, smactions, IpHtml, iphtmltypes, smcollection, smnav, smextract, smcloze;
+
+const
+  { Cloze 挖的是「一个词」：单词意义上超过这么多字符就不像词了，先提示而不是硬挖 }
+  SM_CLOZE_MAX_CHARS = 50;
 
 type
+  { IPRO 词流里的一个 word 元素（文档顺序）。Text 是 TIpHtmlElement.AnsiWord：
+    普通词、以及「空白词元素」（Text 恰好是空格，IPRO 会把行尾空白挂在词后面，
+    所以取词时两边都要 Trim）。PageRect 是页面坐标（文档像素），可以拿来设置选区。 }
+  TSMWordInfo = record
+    Text: string;
+    Sel: Boolean;
+    PageRect: TRect;
+  end;
+  TSMWordInfos = array of TSMWordInfo;
+  TSMInts = array of Integer;
+
   TElWind = class(TForm)
     ScrollBox1: TScrollBox;
     PaintBox1: TPaintBox;
@@ -1060,6 +1075,10 @@ type
     FCurrentSlot: Integer;
     FRoot: string;
     FCollName: string;
+    { 当前显示元素的正文原文（ElementBodyBySlot 的返回值）。Extract/Cloze 的
+      偏移最终落在这份文本的「可见码点」上，所以必须留底。
+      私有字段不参与 .lfm 流式化，放在字段块末尾即可。 }
+    FCurrentBody: string;
     function BodyToHtml(const ABody: string): string;
     function IsUtf8(const S: string): Boolean;
     function ToUtf8(const S: string): string;
@@ -1068,6 +1087,19 @@ type
     function SlotTypeName(const ASlot: Integer): string;
     procedure UpdateCaption;
     procedure LogNav(const S: string);
+    { --- Extract / Cloze：正文选区 --- }
+    function PanelDoc: TIpHtml;
+    function PanelInternalPanel: TIpHtmlInternalPanel;
+    function CollectWords(out AWords: TSMWordInfos): Boolean;
+    function MapWordsToPlain(const APlain: string; const AWords: TSMWordInfos;
+      AUpto: Integer; out AStarts, AEnds: TSMInts): Boolean;
+    function SelectedSpan(const AWords: TSMWordInfos;
+      out AFirst, ALast: Integer): Boolean;
+    { 选区 -> 纯文本码点偏移（smextract/smcloze 的口径） }
+    function SelectionToOffsets(out AStart, AEnd: Integer; out AText: string;
+      out AWordCount: Integer; out AMessage: string): Boolean;
+    procedure RefreshAfterEdit;
+    procedure LogSel(const S: string);
   public
     { Display element text in the IPRO html panel (ASlot is 1-based). }
     procedure ShowElement(ASlot: Integer);
@@ -1075,6 +1107,14 @@ type
     procedure LoadCollection(const ARoot: string);
     { Navigation by name: home / parent / prev / next / last / first. }
     procedure NavigateTo(const AKind: string);
+    { 自动化钩子：按「第 AFrom..ATo 个非空白词」在正文里设置选区。
+      走的是内部绘制面板的真实鼠标路径（MouseDown/Move/Up），不是绕过 UI。 }
+    function SelectWordRange(AFrom, ATo: Integer): Boolean;
+    { 当前正文的纯文本（StripTags 后）与整篇词流长度，供测试核对。 }
+    function CurrentBodyText: string;
+    function BodyWordCount: Integer;
+    { 把当前 UI 选区换算成 smextract 用的 TSMSelection；失败返回 False。 }
+    function CurrentSelection(out ASel: TSMSelection): Boolean;
     property CurrentSlot: Integer read FCurrentSlot;
   end;
 
@@ -1084,6 +1124,144 @@ var
 implementation
 
 {$R *.lfm}
+
+{ ---------------------------------------------------------------- IPRO 选区 }
+{ iphtml.pas 把选区状态全放在 protected / 内部成员里：
+    TIpHtmlCustomPanel.FMasterFrame          -> TIpHtmlFrame
+    TIpHtmlFrame.HyperPanel                  -> TIpHtmlInternalPanel
+    TIpHtmlInternalPanel.SelStart / SelEnd : TPoint   （页面坐标，鼠标 = 客户区 + ViewLeft/Top）
+    TIpHtmlInternalPanel.MouseDown/MouseMove/MouseUp  （真实拖选路径）
+    TIpHtml.FStartSel / FEndSel : TPoint              （页面坐标）
+    TIpHtml.SetSelection(Point, Point)
+    TIpHtml.RectList : TFPList                        （只有视口内的元素！）
+    TIpHtmlNode.AppendSelection                       （取选中文本）
+    TIpHtmlNodeBlock.Layouter.FElementQueue : TFPList （每块的词队列，整篇都是它）
+  Pascal 的 protected 对本单元的后代类可见，所以这里用「只加方法、不加字段」的
+  cracker 子类读它们：不改 IPRO 源码，也不依赖它的 private 布局
+  （只加方法 => 对象字段布局与 vtable 不变，硬转换安全）。 }
+
+type
+  TIpLayouterAccess = class(TIpHtmlBaseLayouter)
+  public
+    function WordQueue: TFPList;
+  end;
+
+  TIpBlockAccess = class(TIpHtmlNodeBlock)
+  public
+    function WordQueue: TFPList;
+  end;
+
+  TIpNodeAccess = class(TIpHtmlNode)
+  public
+    function SelectedText: string;
+  end;
+
+  TIpDocAccess = class(TIpHtml)
+  public
+    function SelStartPt: TPoint;
+    function SelEndPt: TPoint;
+    function HaveSel: Boolean;
+    procedure ForceSelection(APt1, APt2: TPoint);
+  end;
+
+  TIpInternalPanelAccess = class(TIpHtmlInternalPanel)
+  public
+    procedure SimulateDrag(AX1, AY1, AX2, AY2: Integer);
+    function ViewOrigin: TPoint;
+  end;
+
+  TIpFrameAccess = class(TIpHtmlFrame)
+  public
+    function Panel01: TIpHtmlInternalPanel;
+  end;
+
+  TIpPanelAccess = class(TIpHtmlPanel)
+  public
+    function Frame01: TIpHtmlFrame;
+    function InternalPanel01: TIpHtmlInternalPanel;
+    function Doc01: TIpHtml;
+  end;
+
+function TIpLayouterAccess.WordQueue: TFPList;
+begin
+  Result := FElementQueue;
+end;
+
+function TIpBlockAccess.WordQueue: TFPList;
+begin
+  Result := nil;
+  if Layouter <> nil then
+    Result := TIpLayouterAccess(Layouter).WordQueue;
+end;
+
+function TIpNodeAccess.SelectedText: string;
+var
+  completed: Boolean;
+begin
+  Result := '';
+  completed := False;
+  AppendSelection(Result, completed);
+end;
+
+function TIpDocAccess.SelStartPt: TPoint;
+begin
+  Result := FStartSel;
+end;
+
+function TIpDocAccess.SelEndPt: TPoint;
+begin
+  Result := FEndSel;
+end;
+
+function TIpDocAccess.HaveSel: Boolean;
+begin
+  Result := HaveSelection;
+end;
+
+procedure TIpDocAccess.ForceSelection(APt1, APt2: TPoint);
+begin
+  SetSelection(APt1, APt2);
+end;
+
+procedure TIpInternalPanelAccess.SimulateDrag(AX1, AY1, AX2, AY2: Integer);
+begin
+  MouseDown(mbLeft, [], AX1, AY1);
+  MouseMove([ssLeft], AX1 + (AX2 - AX1) div 2, AY1 + (AY2 - AY1) div 2);
+  MouseMove([ssLeft], AX2, AY2);
+  MouseUp(mbLeft, [], AX2, AY2);
+end;
+
+function TIpInternalPanelAccess.ViewOrigin: TPoint;
+begin
+  Result := Point(ViewLeft, ViewTop);
+end;
+
+function TIpFrameAccess.Panel01: TIpHtmlInternalPanel;
+begin
+  Result := HyperPanel;
+end;
+
+function TIpPanelAccess.Frame01: TIpHtmlFrame;
+begin
+  Result := FMasterFrame;
+end;
+
+function TIpPanelAccess.InternalPanel01: TIpHtmlInternalPanel;
+begin
+  Result := nil;
+  if FMasterFrame <> nil then
+    Result := TIpFrameAccess(FMasterFrame).Panel01;
+end;
+
+function TIpPanelAccess.Doc01: TIpHtml;
+var
+  ip: TIpHtmlInternalPanel;
+begin
+  Result := nil;
+  ip := InternalPanel01;
+  if (ip <> nil) and (ip.Hyper <> nil) then
+    Result := ip.Hyper;
+end;
 
 procedure TElWind.AddNewClick(Sender: TObject);
 begin
@@ -1140,7 +1318,54 @@ begin
 end;
 
 procedure TElWind.ClozeButtonClick(Sender: TObject);
+var
+  sel: TSMClozeSelection;
+  res: TSMClozeResult;
+  s, e, cnt, chars: Integer;
+  txt, msg: string;
 begin
+  LogSel('Cloze click slot=' + IntToStr(FCurrentSlot));
+  if FCollection = nil then
+  begin
+    MessageDlg('请先打开一个集合', mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  if not SelectionToOffsets(s, e, txt, cnt, msg) then
+  begin
+    LogSel('Cloze: ' + msg);
+    MessageDlg(msg, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  { Cloze 挖的是「一个词」：选多个词或选得离谱就提示，不要去挖半句话 }
+  if cnt > 1 then
+  begin
+    msg := Format('Cloze 只挖一个词：你选中了 %d 个词（"%s"）', [cnt, txt]);
+    LogSel('Cloze: ' + msg);
+    MessageDlg(msg, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  chars := VisibleLength(txt);
+  if chars > SM_CLOZE_MAX_CHARS then
+  begin
+    msg := Format('Cloze 只挖一个词：选中了 %d 个字符（上限 %d）', [chars, SM_CLOZE_MAX_CHARS]);
+    LogSel('Cloze: ' + msg);
+    MessageDlg(msg, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  sel.StartOffset := s;
+  sel.EndOffset := e;
+  sel.Word := txt;
+  LogSel(Format('Cloze: slot=%d sel=[%d,%d) word="%s"', [FCurrentSlot, s, e, txt]));
+  res := Default(TSMClozeResult);
+  if not ClozeElement(FCollection, FCurrentSlot, sel, res) then
+  begin
+    LogSel('Cloze FAILED: ' + res.Message);
+    MessageDlg('Cloze 失败：' + res.Message, mtError, [mbOK], 0);
+    Exit;
+  end;
+  LogSel(Format('Cloze OK: new slot=%d title="%s" parentBody=%d',
+    [res.NewSlot, res.TitleText, res.ParentBodyId]));
+  RefreshAfterEdit;
   DispatchAction(Sender, 'ClozeButtonClick');
 end;
 
@@ -1215,7 +1440,39 @@ begin
 end;
 
 procedure TElWind.ExtractButtonClick(Sender: TObject);
+var
+  sel: TSMSelection;
+  res: TSMExtractResult;
+  s, e, cnt: Integer;
+  txt, msg: string;
 begin
+  LogSel('Extract click slot=' + IntToStr(FCurrentSlot));
+  if FCollection = nil then
+  begin
+    MessageDlg('请先打开一个集合', mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  if not SelectionToOffsets(s, e, txt, cnt, msg) then
+  begin
+    LogSel('Extract: ' + msg);
+    MessageDlg(msg, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  sel.StartOffset := s;
+  sel.EndOffset := e;
+  sel.Text := txt;
+  LogSel(Format('Extract: slot=%d sel=[%d,%d) words=%d text="%s"',
+    [FCurrentSlot, s, e, cnt, txt]));
+  res := Default(TSMExtractResult);
+  if not ExtractElement(FCollection, FCurrentSlot, sel, res) then
+  begin
+    LogSel('Extract FAILED: ' + res.Message);
+    MessageDlg('Extract 失败：' + res.Message, mtError, [mbOK], 0);
+    Exit;
+  end;
+  LogSel(Format('Extract OK: new slot=%d title="%s" parentBody=%d',
+    [res.NewSlot, res.TitleText, res.ParentTitleId]));
+  RefreshAfterEdit;
   DispatchAction(Sender, 'ExtractButtonClick');
 end;
 
@@ -3139,6 +3396,104 @@ end;
 { Element body viewer + navigation (smcollection / smnav / TIpHtmlPanel)    }
 { ------------------------------------------------------------------------- }
 
+{ 与 smextract.TagEnd 同口径：从 '<' 扫到第一个 '>'。实现在文件末尾的选区段。 }
+function TagEndAt(const S: string; At: Integer): Integer; forward;
+
+{ 取标签里 class 属性的值（A Tag 是不含 <> 的标签体，大小写不敏感）。 }
+function ClassAttrOf(const ATag: string): string;
+var
+  lt: string;
+  i, n: Integer;
+  s: string;
+begin
+  Result := '';
+  lt := LowerCase(ATag);
+  i := Pos('class', lt);
+  if i = 0 then
+    Exit;
+  { 必须是一个独立的属性名：前面是空白 }
+  if (i > 1) and not ((ATag[i - 1] = ' ') or (ATag[i - 1] = #9) or
+    (ATag[i - 1] = #10) or (ATag[i - 1] = #13)) then
+    Exit;
+  i := i + 5;
+  n := Length(ATag);
+  while (i <= n) and ((ATag[i] = ' ') or (ATag[i] = #9)) do
+    Inc(i);
+  if (i > n) or (ATag[i] <> '=') then
+    Exit;
+  Inc(i);
+  while (i <= n) and ((ATag[i] = ' ') or (ATag[i] = #9)) do
+    Inc(i);
+  if i > n then
+    Exit;
+  if (ATag[i] = '"') or (ATag[i] = '''') then
+  begin
+    s := ATag[i];
+    Inc(i);
+    while (i <= n) and (ATag[i] <> s[1]) do
+    begin
+      Result := Result + ATag[i];
+      Inc(i);
+    end;
+  end
+  else
+    while (i <= n) and (ATag[i] <> ' ') and (ATag[i] <> #9) and
+      (ATag[i] <> #13) and (ATag[i] <> #10) do
+    begin
+      Result := Result + ATag[i];
+      Inc(i);
+    end;
+  Result := LowerCase(Trim(Result));
+end;
+
+{ 显示层标记上色。业务层写进正文的是 <SPAN class=extract> / class=cloze /
+  class=clozed（class 值不带引号）；IPRO 不认 <style> 里的 class 选择器
+  （实测：.zz{...} 完全不生效），只有内联 style 生效，所以渲染前把 class
+  换成内联样式。只影响显示，落盘数据一个字节都不动。 }
+function DisplayMarkup(const AHtml: string): string;
+const
+  ST_EXTRACT = 'color:#0000c0;background-color:#dce8ff';
+  ST_CLOZE   = 'color:#000000;background-color:#ffff66';
+  ST_CLOZED  = 'color:#8b0000;background-color:#ffe9a8';
+var
+  i, j, n: Integer;
+  tagBody, cls, styleStr: string;
+begin
+  Result := '';
+  n := Length(AHtml);
+  i := 1;
+  while i <= n do
+  begin
+    if AHtml[i] = '<' then
+    begin
+      j := TagEndAt(AHtml, i);
+      if j > 0 then
+      begin
+        tagBody := Copy(AHtml, i + 1, j - i - 1);
+        styleStr := '';
+        if (Length(tagBody) >= 4) and (Copy(LowerCase(tagBody), 1, 4) = 'span') then
+        begin
+          cls := ClassAttrOf(tagBody);
+          if cls = 'extract' then
+            styleStr := ST_EXTRACT
+          else if cls = 'cloze' then
+            styleStr := ST_CLOZE
+          else if cls = 'clozed' then
+            styleStr := ST_CLOZED;
+        end;
+        if styleStr <> '' then
+          Result := Result + '<span style="' + styleStr + '">'
+        else
+          Result := Result + Copy(AHtml, i, j - i + 1);
+        i := j + 1;
+        Continue;
+      end;
+    end;
+    Result := Result + AHtml[i];
+    Inc(i);
+  end;
+end;
+
 function TElWind.IsUtf8(const S: string): Boolean;
 var
   i, n, k, need: Integer;
@@ -3193,6 +3548,36 @@ begin
     Result := UTF8Encode(S);   { system ANSI codepage (CP936 here) -> UTF-8 }
 end;
 
+{ 正文里带内联标签（<SPAN class=extract> 之类）时走的是「原样当 HTML」的分支，
+  里面的 CR/LF 会被渲染成空白、段落全并成一行，所以标签外的换行要变成 <br>。
+  标签内的换行保持不动（那是 HTML 自己的写法）。 }
+function NewlinesToBrOutsideTags(const S: string): string;
+var
+  i, j, n: Integer;
+begin
+  Result := '';
+  n := Length(S);
+  i := 1;
+  while i <= n do
+  begin
+    if S[i] = '<' then
+    begin
+      j := TagEndAt(S, i);
+      if j > 0 then
+      begin
+        Result := Result + Copy(S, i, j - i + 1);
+        i := j + 1;
+        Continue;
+      end;
+    end;
+    if S[i] = #10 then
+      Result := Result + '<br>'
+    else if S[i] <> #13 then
+      Result := Result + S[i];
+    Inc(i);
+  end;
+end;
+
 { The text pool stores plain text for most text components, but some carry
   inline html. Newlines must become <br> or the renderer collapses the
   paragraphs into one line. }
@@ -3209,14 +3594,15 @@ begin
     if Pos('<html', LowerCase(body)) > 0 then
       Result := body
     else
-      Result := '<html><body>' + body + '</body></html>';
+      Result := '<html><body>' + NewlinesToBrOutsideTags(body) + '</body></html>';
+    Result := DisplayMarkup(Result);
     Exit;
   end;
   body := StringReplace(body, '&', '&amp;', [rfReplaceAll]);
   body := StringReplace(body, '<', '&lt;', [rfReplaceAll]);
   body := StringReplace(body, '>', '&gt;', [rfReplaceAll]);
   body := StringReplace(body, #10, '<br>', [rfReplaceAll]);
-  Result := '<html><body><p>' + body + '</p></body></html>';
+  Result := DisplayMarkup('<html><body><p>' + body + '</p></body></html>');
 end;
 
 function TElWind.SlotCount: Integer;
@@ -3320,6 +3706,7 @@ begin
   end;
   if Trim(body) = '' then
     body := '(element at slot ' + IntToStr(ASlot) + ' has no text body)';
+  FCurrentBody := body;          { 选区偏移的基准：这份正文的「可见码点」 }
   FHtml.SetHtmlFromStr(BodyToHtml(body));
   UpdateCaption;
   LogNav(Format('show slot=%d type=%s bytes=%d caption=[%s]',
@@ -3436,8 +3823,545 @@ begin
   ShowElement(target);
 end;
 
+{ ------------------------------------------------------------------------- }
+{ Extract / Cloze：正文选区 -> 纯文本码点偏移                               }
+{ ------------------------------------------------------------------------- }
+
+{ 与 smextract.TagEnd 同口径：从 '<' 扫到第一个 '>'（中间遇到的 '<' 不当边界）。 }
+function TagEndAt(const S: string; At: Integer): Integer;
+var
+  j, n: Integer;
+begin
+  n := Length(S);
+  j := At;
+  while (j <= n) and (S[j] <> '>') do
+    Inc(j);
+  if j <= n then
+    Result := j
+  else
+    Result := 0;
+end;
+
+{ 原始正文里 byte 偏移 AByteOff 之前的「可见码点」数。
+  「可见」= 不在 <...> 里，与 smextract.VisibleLength / SliceChars 完全同一口径：
+  Extract/Cloze 的 StartOffset/EndOffset 就是按这个数计数的。 }
+function VisibleCharsBefore(const Body: string; AByteOff: Integer): Integer;
+var
+  i, j, n: Integer;
+begin
+  Result := 0;
+  n := Length(Body);
+  i := 1;
+  while i <= n do
+  begin
+    if (i - 1) >= AByteOff then
+      Exit;                             { 已经数到目标字节位置 }
+    if Body[i] = '<' then
+    begin
+      j := TagEndAt(Body, i);
+      if j > 0 then
+      begin
+        if (j - 1) >= AByteOff then
+          Exit;                         { 目标落在标签内部：算到标签前为止 }
+        i := j + 1;
+        Continue;
+      end;
+    end;
+    Inc(i, Utf8CharLen(Body, i));
+    Inc(Result);
+  end;
+end;
+
+function IsBlankByte(b: AnsiChar): Boolean;
+begin
+  Result := (b = ' ') or (b = #9) or (b = #10) or (b = #13);
+end;
+
+{ At 指向 '&'（1-based）。成功时 ALen = 实体占的字节数，AText = 解码后的 UTF-8。
+  只认常见的几个；认不出就返回 False（'&' 当普通字符）。 }
+function DecodeHtmlEntity(const S: string; At: Integer; out ALen: Integer;
+  out AText: string): Boolean;
+var
+  n, j, code, base, digits: Integer;
+  name, num: string;
+  us: UnicodeString;
+begin
+  Result := False;
+  ALen := 0;
+  AText := '';
+  n := Length(S);
+  j := At + 1;
+  while (j <= n) and (S[j] <> ';') and ((j - At) <= 10) do
+    Inc(j);
+  if (j > n) or (S[j] <> ';') then
+    Exit;
+  name := LowerCase(Copy(S, At + 1, j - At - 1));
+  ALen := j - At + 1;
+  if name = 'amp' then
+    AText := '&'
+  else if name = 'lt' then
+    AText := '<'
+  else if name = 'gt' then
+    AText := '>'
+  else if name = 'quot' then
+    AText := '"'
+  else if name = 'apos' then
+    AText := ''''
+  else if name = 'nbsp' then
+    AText := ' '
+  else if (Length(name) > 1) and (name[1] = '#') then
+  begin
+    base := 10;
+    num := Copy(name, 2, MaxInt);
+    if (num <> '') and (num[1] = 'x') then
+    begin
+      base := 16;
+      num := Copy(num, 2, MaxInt);
+    end;
+    if num = '' then
+      Exit;
+    digits := 0;
+    code := 0;
+    while num <> '' do
+    begin
+      case num[1] of
+        '0'..'9': code := code * base + (Ord(num[1]) - Ord('0'));
+        'a'..'f': code := code * base + (Ord(num[1]) - Ord('a') + 10);
+        'A'..'F': code := code * base + (Ord(num[1]) - Ord('A') + 10);
+      else
+        Exit;
+      end;
+      Inc(digits);
+      num := Copy(num, 2, MaxInt);
+    end;
+    if (digits = 0) or (code <= 0) or (code > $FFFF) then
+      Exit;
+    us := UnicodeString(WideChar(code));
+    AText := UTF8Encode(us);
+  end
+  else
+    Exit;
+  Result := True;
+end;
+
+{ 在 Norm 里从 AFrom 起找 W。先要「词边界」（前后是空白或首尾），
+  否则 Para1 会错配到 Para10；找不到再放宽一次（软连字符之类的边界情况）。 }
+function FindWordStrict(const Norm, W: string; AFrom, ATo: Integer): Integer;
+var
+  i, j, n, wl: Integer;
+  hit: Boolean;
+begin
+  Result := 0;
+  n := ATo;
+  wl := Length(W);
+  if (wl = 0) or (wl > n) then
+    Exit;
+  i := AFrom;
+  while i <= n - wl + 1 do
+  begin
+    if (Norm[i] = W[1]) and ((i = 1) or IsBlankByte(Norm[i - 1])) then
+    begin
+      hit := True;
+      for j := 2 to wl do
+        if Norm[i + j - 1] <> W[j] then
+        begin
+          hit := False;
+          Break;
+        end;
+      if hit and ((i + wl > n) or IsBlankByte(Norm[i + wl])) then
+        Exit(i);
+    end;
+    Inc(i);
+  end;
+end;
+
+function FindWordLoose(const Norm, W: string; AFrom, ATo: Integer): Integer;
+var
+  i, j, n, wl: Integer;
+  hit: Boolean;
+begin
+  Result := 0;
+  n := ATo;
+  wl := Length(W);
+  if (wl = 0) or (wl > n) then
+    Exit;
+  i := AFrom;
+  while i <= n - wl + 1 do
+  begin
+    if Norm[i] = W[1] then
+    begin
+      hit := True;
+      for j := 2 to wl do
+        if Norm[i + j - 1] <> W[j] then
+        begin
+          hit := False;
+          Break;
+        end;
+      if hit then
+        Exit(i);
+    end;
+    Inc(i);
+  end;
+end;
+
+{ 把 IPRO 词流对齐到正文（StripTags 之前的**原始**正文）的可见码点偏移。
+
+  两边是同一份正文的两种投影：
+    * IPRO：按空格切词（空白本身也是 etWord；行尾空白会挂在词尾，所以要 Trim）、
+      实体解码（&amp; -> &）、丢掉行首空白；
+    * smextract：偏移按「原始正文去掉标签后」的码点计，实体**不**解码
+      （&amp; 算 5 个可见字符）。
+  所以先把正文编成 Norm（实体解码后的视图）+ 两个平行数组
+  (NormSrc = 该字节在原文里的起点，NormEnd = 该字符在原文里的终点)，
+  在 Norm 里顺序贪心匹配，命中后换算回原文的可见码点偏移。 }
+function TElWind.MapWordsToPlain(const APlain: string; const AWords: TSMWordInfos;
+  AUpto: Integer; out AStarts, AEnds: TSMInts): Boolean;
+var
+  norm: string;
+  normSrc, normEnd: TSMInts;
+  i, o, n, k, idx, p, cap: Integer;
+  elen: Integer;
+  etext, w: string;
+  okEntity: Boolean;
+begin
+  Result := False;
+  AStarts := nil;
+  AEnds := nil;
+  n := Length(APlain);
+  SetLength(AStarts, Length(AWords));
+  SetLength(AEnds, Length(AWords));
+  for i := 0 to High(AStarts) do
+  begin
+    AStarts[i] := -1;
+    AEnds[i] := -1;
+  end;
+  if n = 0 then
+    Exit;
+
+  SetLength(norm, n + 1);
+  SetLength(normSrc, n + 1);
+  SetLength(normEnd, n + 1);
+  o := 0;
+  i := 1;
+  while i <= n do
+  begin
+    if APlain[i] = '&' then
+    begin
+      okEntity := DecodeHtmlEntity(APlain, i, elen, etext);
+      if okEntity then
+      begin
+        for k := 1 to Length(etext) do
+        begin
+          Inc(o);
+          norm[o] := etext[k];
+          normSrc[o] := i;
+          normEnd[o] := i + elen;
+        end;
+        Inc(i, elen);
+        Continue;
+      end;
+    end;
+    cap := Utf8CharLen(APlain, i);
+    for k := 1 to cap do
+    begin
+      Inc(o);
+      norm[o] := APlain[i + k - 1];
+      normSrc[o] := i;
+      normEnd[o] := i + cap;
+    end;
+    Inc(i, cap);
+  end;
+  SetLength(norm, o);
+
+  p := 1;
+  for idx := 0 to AUpto do
+  begin
+    if idx > High(AWords) then
+      Break;
+    w := Trim(AWords[idx].Text);
+    if w = '' then
+      Continue;
+    if p > Length(norm) then
+      Break;
+    k := FindWordStrict(norm, w, p, Length(norm));
+    if k = 0 then
+      k := FindWordLoose(norm, w, p, Length(norm));
+    if k = 0 then
+      Continue;                       { 对不上就跳过，后面的词继续往前找 }
+    { normSrc / normEnd 存的是 1-based 字符串下标；VisibleCharsBefore 要的是
+      0-based 字节偏移，所以两边都减 1。 }
+    AStarts[idx] := VisibleCharsBefore(APlain, normSrc[k] - 1);
+    AEnds[idx] := VisibleCharsBefore(APlain, normEnd[k + Length(w) - 1] - 1);
+    p := k + Length(w);
+  end;
+  Result := True;
+end;
+
+function TElWind.PanelDoc: TIpHtml;
+begin
+  Result := nil;
+  if FHtml = nil then
+    Exit;
+  Result := TIpPanelAccess(FHtml).Doc01;
+end;
+
+function TElWind.PanelInternalPanel: TIpHtmlInternalPanel;
+begin
+  Result := nil;
+  if FHtml = nil then
+    Exit;
+  Result := TIpPanelAccess(FHtml).InternalPanel01;
+end;
+
+{ 整篇词流（文档顺序）。注意不能用 TIpHtml.RectList：那只装「视口内被绘制」的元素
+  （实测：40 段正文 280 个词，RectList 只有 70 个）。块树的
+  TIpHtmlNodeBlock.Layouter.FElementQueue 才是整篇，而且顺序就是文档顺序。 }
+function TElWind.CollectWords(out AWords: TSMWordInfos): Boolean;
+var
+  doc: TIpHtml;
+  acc: TSMWordInfos;
+  count: Integer;
+
+  procedure Emit(const W: string; ASel: Boolean; const R: TRect);
+  begin
+    if count >= Length(acc) then
+      SetLength(acc, count + 64);
+    acc[count].Text := W;
+    acc[count].Sel := ASel;
+    acc[count].PageRect := R;
+    Inc(count);
+  end;
+
+  procedure Walk(Node: TIpHtmlNode);
+  var
+    i, k: Integer;
+    q: TFPList;
+    e: PIpHtmlElement;
+    multi: TIpHtmlNodeMulti;
+  begin
+    if Node = nil then
+      Exit;
+    if Node is TIpHtmlNodeBlock then
+    begin
+      q := TIpBlockAccess(TIpHtmlNodeBlock(Node)).WordQueue;
+      if q <> nil then
+        for k := 0 to q.Count - 1 do
+        begin
+          e := PIpHtmlElement(q[k]);
+          if e^.ElementType = etWord then
+            Emit(e^.AnsiWord, e^.IsSelected, e^.WordRect2);
+        end;
+    end;
+    if Node is TIpHtmlNodeMulti then
+    begin
+      multi := TIpHtmlNodeMulti(Node);
+      for i := 0 to multi.ChildCount - 1 do
+        Walk(multi.ChildNode[i]);
+    end;
+  end;
+
+begin
+  AWords := nil;
+  Result := False;
+  doc := PanelDoc;
+  if (doc = nil) or (doc.HtmlNode = nil) then
+    Exit;
+  acc := nil;
+  count := 0;
+  Walk(doc.HtmlNode);
+  SetLength(acc, count);
+  AWords := acc;
+  Result := count > 0;
+end;
+
+function TElWind.SelectedSpan(const AWords: TSMWordInfos;
+  out AFirst, ALast: Integer): Boolean;
+var
+  i: Integer;
+begin
+  AFirst := -1;
+  ALast := -1;
+  for i := 0 to High(AWords) do
+    if AWords[i].Sel and (Trim(AWords[i].Text) <> '') then
+    begin
+      if AFirst < 0 then
+        AFirst := i;
+      ALast := i;
+    end;
+  Result := (AFirst >= 0) and (ALast >= AFirst);
+end;
+
+function TElWind.SelectionToOffsets(out AStart, AEnd: Integer; out AText: string;
+  out AWordCount: Integer; out AMessage: string): Boolean;
+var
+  words: TSMWordInfos;
+  first, last, i, cnt: Integer;
+  plain: string;
+  starts, ends: TSMInts;
+begin
+  Result := False;
+  AStart := 0;
+  AEnd := 0;
+  AText := '';
+  AWordCount := 0;
+  AMessage := '';
+  if FCollection = nil then
+  begin
+    AMessage := '还没有打开集合';
+    Exit;
+  end;
+  if not CollectWords(words) then
+  begin
+    AMessage := '正文还没渲染出来（拿不到 IPRO 词流）';
+    Exit;
+  end;
+  if not SelectedSpan(words, first, last) then
+  begin
+    AMessage := '请先在正文里选中一段文字';
+    Exit;
+  end;
+  cnt := 0;
+  for i := first to last do
+    if Trim(words[i].Text) <> '' then
+      Inc(cnt);
+  AWordCount := cnt;
+  plain := StripTags(FCurrentBody);
+  if Trim(plain) = '' then
+  begin
+    AMessage := '当前元素没有正文';
+    Exit;
+  end;
+  if not MapWordsToPlain(plain, words, last, starts, ends) then
+  begin
+    AMessage := '选区无法换算成正文偏移';
+    Exit;
+  end;
+  if (starts[first] < 0) or (ends[last] < 0) then
+  begin
+    AMessage := '选区里的词在正文中定位不到（请重新选择）';
+    Exit;
+  end;
+  AStart := starts[first];
+  AEnd := ends[last];
+  if AEnd <= AStart then
+  begin
+    AMessage := '选区是空的';
+    Exit;
+  end;
+  AText := SliceChars(FCurrentBody, AStart, AEnd);
+  Result := True;
+end;
+
+function TElWind.CurrentSelection(out ASel: TSMSelection): Boolean;
+var
+  s, e, cnt: Integer;
+  t, m: string;
+begin
+  ASel.StartOffset := 0;
+  ASel.EndOffset := 0;
+  ASel.Text := '';
+  Result := SelectionToOffsets(s, e, t, cnt, m);
+  if Result then
+  begin
+    ASel.StartOffset := s;
+    ASel.EndOffset := e;
+    ASel.Text := t;
+  end;
+end;
+
+procedure TElWind.LogSel(const S: string);
+begin
+  LogNav('[sel] ' + S);
+end;
+
+function TElWind.CurrentBodyText: string;
+begin
+  Result := StripTags(FCurrentBody);
+end;
+
+function TElWind.BodyWordCount: Integer;
+var
+  words: TSMWordInfos;
+  i: Integer;
+begin
+  Result := 0;
+  if not CollectWords(words) then
+    Exit;
+  for i := 0 to High(words) do
+    if Trim(words[i].Text) <> '' then
+      Inc(Result);
+end;
+
+{ 自动化钩子：选中第 AFrom..ATo 个非空白词。走内部绘制面板的真实鼠标路径
+  （MouseDown -> MouseMove -> MouseUp），所以这同时也验证了鼠标选区的接线。 }
+function TElWind.SelectWordRange(AFrom, ATo: Integer): Boolean;
+var
+  words: TSMWordInfos;
+  ip: TIpHtmlInternalPanel;
+  doc: TIpHtml;
+  i, n: Integer;
+  r1, r2: TRect;
+  p1, p2: TPoint;
+begin
+  Result := False;
+  if not CollectWords(words) then
+  begin
+    LogSel('SelectWordRange: 无词流');
+    Exit;
+  end;
+  doc := PanelDoc;
+  ip := PanelInternalPanel;
+  if (doc = nil) or (ip = nil) then
+  begin
+    LogSel('SelectWordRange: 没有 IPRO 文档/绘制面板');
+    Exit;
+  end;
+  r1 := Rect(0, 0, 0, 0);
+  r2 := Rect(0, 0, 0, 0);
+  n := 0;
+  for i := 0 to High(words) do
+    if Trim(words[i].Text) <> '' then
+    begin
+      if n = AFrom then
+        r1 := words[i].PageRect;
+      if n = ATo then
+      begin
+        r2 := words[i].PageRect;
+        Break;
+      end;
+      Inc(n);
+    end;
+  if (r1.Right <= r1.Left) or (r2.Right <= r2.Left) then
+  begin
+    LogSel(Format('SelectWordRange %d..%d: 词下标越界（共 %d 个非空白词）',
+      [AFrom, ATo, BodyWordCount]));
+    Exit;
+  end;
+  { 页面坐标 -> 客户区坐标（TIpHtml.PagePtToScreen 是 public） }
+  p1 := doc.PagePtToScreen(Point(r1.Left + 1, (r1.Top + r1.Bottom) div 2));
+  p2 := doc.PagePtToScreen(Point(r2.Right - 1, (r2.Top + r2.Bottom) div 2));
+  TIpInternalPanelAccess(ip).SimulateDrag(p1.X, p1.Y, p2.X, p2.Y);
+  LogSel(Format('SelectWordRange %d..%d page( %d,%d -> %d,%d ) client( %d,%d -> %d,%d )',
+    [AFrom, ATo, r1.Left + 1, (r1.Top + r1.Bottom) div 2, r2.Right - 1,
+     (r2.Top + r2.Bottom) div 2, p1.X, p1.Y, p2.X, p2.Y]));
+  Result := True;
+end;
+
+{ 业务函数已经把 9 个文件按两阶段落盘了；TSMCollection 的 Elements / Contents /
+  TextPool / ComponData 每次都从磁盘读，所以这里只要丢掉旧的数组、重新取一遍。 }
+procedure TElWind.RefreshAfterEdit;
+begin
+  if FCollection = nil then
+    Exit;
+  FElems := FCollection.Elements;
+  FContents := FCollection.Contents;
+  FOrder := FlattenTree(FContents);
+  LogSel(Format('refresh elements=%d contents=%d order=%d slot=%d',
+    [Length(FElems), Length(FContents), Length(FOrder), FCurrentSlot]));
+  ShowElement(FCurrentSlot);
+end;
+
 initialization
   if GetClass('TElWind') = nil then
     RegisterClass(TElWind);
-
 end.

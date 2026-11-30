@@ -1,0 +1,335 @@
+=== IPRO TIpHtmlPanel 选区探针 ===
+IPRO 源：C:\lazarus\components\turbopower_ipro\iphtml.pas
+panel.MasterFrame<>nil = False
+panel.IntPanel<>nil    = False
+
+==================================================================
+CASE: ascii 3 paragraphs
+  html = <html><body><p>AAA first paragraph</p><p>BBB second paragraph</p><p>CCC third paragraph</p></body></html>
+  panel.HaveSelection(public) = False
+  rects: RectList.Count=15  (仅视口内被绘制的元素)
+  [  0] word sel=0 [8,6..38,26] word="AAA"
+  [  1] word sel=0 [38,6..42,26] word="<SP>"
+  [  2] word sel=0 [42,6..67,26] word="first"
+  [  3] word sel=0 [67,6..71,26] word="<SP>"
+  [  4] word sel=0 [71,6..140,26] word="paragraph"
+  [  5] word sel=0 [8,37..35,57] word="BBB"
+  [  6] word sel=0 [35,37..39,57] word="<SP>"
+  [  7] word sel=0 [39,37..86,57] word="second"
+  [  8] word sel=0 [86,37..90,57] word="<SP>"
+  [  9] word sel=0 [90,37..159,57] word="paragraph"
+  [ 10] word sel=0 [8,68..35,88] word="CCC"
+  [ 11] word sel=0 [35,68..39,88] word="<SP>"
+  [ 12] word sel=0 [39,68..70,88] word="third"
+  [ 13] word sel=0 [70,68..74,88] word="<SP>"
+  [ 14] word sel=0 [74,68..143,88] word="paragraph"
+  拼接(RectList 流) = "AAA<SP>first<SP>paragraphBBB<SP>second<SP>paragraphCCC<SP>third<SP>paragraph"
+  words: 块树词流 15 个 word 元素（整篇，与视口无关）
+   w[  0] sel=0 "AAA"
+   w[  1] sel=0 "<SP>"
+   w[  2] sel=0 "first"
+   w[  3] sel=0 "<SP>"
+   w[  4] sel=0 "paragraph"
+   w[  5] sel=0 "BBB"
+   w[  6] sel=0 "<SP>"
+   w[  7] sel=0 "second"
+   w[  8] sel=0 "<SP>"
+   w[  9] sel=0 "paragraph"
+   w[ 10] sel=0 "CCC"
+   w[ 11] sel=0 "<SP>"
+   w[ 12] sel=0 "third"
+   w[ 13] sel=0 "<SP>"
+   w[ 14] sel=0 "paragraph"
+  整篇拼接 = "AAA<SP>first<SP>paragraphBBB<SP>second<SP>paragraphCCC<SP>third<SP>paragraph"
+  其中被选中 0 个，拼接 = ""
+  [direct] SetSelection(page 43,16 -> 139,16)
+    d.HaveSelection=True  FStartSel=(43,16) FEndSel=(139,16)
+    选中文本(AppendSelection) = "first<SP>paragraph"  字节=15
+    after-direct: 块树词流 15 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "AAA<SP>first<SP>paragraphBBB<SP>second<SP>paragraphCCC<SP>third<SP>paragraph"
+  其中被选中 3 个，拼接 = "first<SP>paragraph"
+  [mouse] page 9,16 -> client 9,16 ; page 139,16 -> client 139,16
+  [mouse] ViewLeft=0 ViewTop=0
+  [mouse] ip.SelStart=(9,16) ip.SelEnd=(139,16) ip.HaveSelection=True
+  [mouse] d.FStartSel=(9,16) d.FEndSel=(139,16)
+  [mouse] 选中文本 = "AAA<SP>first<SP>paragraph"
+  [mouse] after: 块树词流 15 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "AAA<SP>first<SP>paragraphBBB<SP>second<SP>paragraphCCC<SP>third<SP>paragraph"
+  其中被选中 5 个，拼接 = "AAA<SP>first<SP>paragraph"
+  [deselect] panel.HaveSelection=True FStartSel=(-1,16) FEndSel=(-1,16)
+  [deselect] after: 块树词流 15 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "AAA<SP>first<SP>paragraphBBB<SP>second<SP>paragraphCCC<SP>third<SP>paragraph"
+  其中被选中 5 个，拼接 = "AAA<SP>first<SP>paragraph"
+
+==================================================================
+CASE: chinese
+  html = <html><body><p>第一段落 中文内容</p><p>第二段落 测试 用</p></body></html>
+  panel.HaveSelection(public) = False
+  rects: RectList.Count=8  (仅视口内被绘制的元素)
+  [  0] word sel=0 [8,6..72,26] word="第一段落"
+  [  1] word sel=0 [72,6..76,26] word="<SP>"
+  [  2] word sel=0 [76,6..140,26] word="中文内容"
+  [  3] word sel=0 [8,37..72,57] word="第二段落"
+  [  4] word sel=0 [72,37..76,57] word="<SP>"
+  [  5] word sel=0 [76,37..108,57] word="测试"
+  [  6] word sel=0 [108,37..112,57] word="<SP>"
+  [  7] word sel=0 [112,37..128,57] word="用"
+  拼接(RectList 流) = "第一段落<SP>中文内容第二段落<SP>测试<SP>用"
+  words: 块树词流 8 个 word 元素（整篇，与视口无关）
+   w[  0] sel=0 "第一段落"
+   w[  1] sel=0 "<SP>"
+   w[  2] sel=0 "中文内容"
+   w[  3] sel=0 "第二段落"
+   w[  4] sel=0 "<SP>"
+   w[  5] sel=0 "测试"
+   w[  6] sel=0 "<SP>"
+   w[  7] sel=0 "用"
+  整篇拼接 = "第一段落<SP>中文内容第二段落<SP>测试<SP>用"
+  其中被选中 0 个，拼接 = ""
+  [direct] SetSelection(page 77,16 -> 71,47)
+    d.HaveSelection=True  FStartSel=(77,16) FEndSel=(71,47)
+    选中文本(AppendSelection) = "中文内容<CR><LF><CR><LF>第二段落"  字节=28
+    after-direct: 块树词流 8 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "第一段落<SP>中文内容第二段落<SP>测试<SP>用"
+  其中被选中 2 个，拼接 = "中文内容第二段落"
+  [mouse] page 9,16 -> client 9,16 ; page 71,47 -> client 71,47
+  [mouse] ViewLeft=0 ViewTop=0
+  [mouse] ip.SelStart=(9,16) ip.SelEnd=(71,47) ip.HaveSelection=True
+  [mouse] d.FStartSel=(9,16) d.FEndSel=(71,47)
+  [mouse] 选中文本 = "第一段落<SP>中文内容<CR><LF><CR><LF>第二段落"
+  [mouse] after: 块树词流 8 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "第一段落<SP>中文内容第二段落<SP>测试<SP>用"
+  其中被选中 4 个，拼接 = "第一段落<SP>中文内容第二段落"
+  [deselect] panel.HaveSelection=True FStartSel=(-1,16) FEndSel=(-1,47)
+  [deselect] after: 块树词流 8 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "第一段落<SP>中文内容第二段落<SP>测试<SP>用"
+  其中被选中 4 个，拼接 = "第一段落<SP>中文内容第二段落"
+
+==================================================================
+CASE: entities + span
+  html = <html><body><p>A &amp; B &lt;tag&gt; C</p><p>D <span style="color:#0000ff">E</span> F</p></body></html>
+  panel.HaveSelection(public) = False
+  rects: RectList.Count=14  (仅视口内被绘制的元素)
+  [  0] word sel=0 [8,6..18,26] word="A"
+  [  1] word sel=0 [18,6..22,26] word="<SP>"
+  [  2] word sel=0 [22,6..34,26] word="&"
+  [  3] word sel=0 [34,6..38,26] word="<SP>"
+  [  4] word sel=0 [38,6..47,26] word="B"
+  [  5] word sel=0 [47,6..51,26] word="<SP>"
+  [  6] word sel=0 [51,6..93,26] word="<tag>"
+  [  7] word sel=0 [93,6..97,26] word="<SP>"
+  [  8] word sel=0 [97,6..106,26] word="C"
+  [  9] word sel=0 [8,37..19,57] word="D"
+  [ 10] word sel=0 [19,37..23,57] word="<SP>"
+  [ 11] word sel=0 [23,37..31,57] word="E"
+  [ 12] word sel=0 [31,37..35,57] word="<SP>"
+  [ 13] word sel=0 [35,37..42,57] word="F"
+  拼接(RectList 流) = "A<SP>&<SP>B<SP><tag><SP>CD<SP>E<SP>F"
+  words: 块树词流 14 个 word 元素（整篇，与视口无关）
+   w[  0] sel=0 "A"
+   w[  1] sel=0 "<SP>"
+   w[  2] sel=0 "&"
+   w[  3] sel=0 "<SP>"
+   w[  4] sel=0 "B"
+   w[  5] sel=0 "<SP>"
+   w[  6] sel=0 "<tag>"
+   w[  7] sel=0 "<SP>"
+   w[  8] sel=0 "C"
+   w[  9] sel=0 "D"
+   w[ 10] sel=0 "<SP>"
+   w[ 11] sel=0 "E"
+   w[ 12] sel=0 "<SP>"
+   w[ 13] sel=0 "F"
+  整篇拼接 = "A<SP>&<SP>B<SP><tag><SP>CD<SP>E<SP>F"
+  其中被选中 0 个，拼接 = ""
+  [direct] SetSelection(page 23,16 -> 46,16)
+    d.HaveSelection=True  FStartSel=(23,16) FEndSel=(46,16)
+    选中文本(AppendSelection) = "&<SP>B"  字节=3
+    after-direct: 块树词流 14 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "A<SP>&<SP>B<SP><tag><SP>CD<SP>E<SP>F"
+  其中被选中 3 个，拼接 = "&<SP>B"
+  [mouse] page 9,16 -> client 9,16 ; page 46,16 -> client 46,16
+  [mouse] ViewLeft=0 ViewTop=0
+  [mouse] ip.SelStart=(9,16) ip.SelEnd=(46,16) ip.HaveSelection=True
+  [mouse] d.FStartSel=(9,16) d.FEndSel=(46,16)
+  [mouse] 选中文本 = "A<SP>&<SP>B"
+  [mouse] after: 块树词流 14 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "A<SP>&<SP>B<SP><tag><SP>CD<SP>E<SP>F"
+  其中被选中 5 个，拼接 = "A<SP>&<SP>B"
+  [deselect] panel.HaveSelection=True FStartSel=(-1,16) FEndSel=(-1,16)
+  [deselect] after: 块树词流 14 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "A<SP>&<SP>B<SP><tag><SP>CD<SP>E<SP>F"
+  其中被选中 5 个，拼接 = "A<SP>&<SP>B"
+
+==================================================================
+CASE: crlf -> br
+  html = <html><body><p>line one here<br>line two here<br>line three</p></body></html>
+  panel.HaveSelection(public) = False
+  rects: RectList.Count=13  (仅视口内被绘制的元素)
+  [  0] word sel=0 [8,6..32,26] word="line"
+  [  1] word sel=0 [32,6..36,26] word="<SP>"
+  [  2] word sel=0 [36,6..61,26] word="one"
+  [  3] word sel=0 [61,6..65,26] word="<SP>"
+  [  4] word sel=0 [65,6..94,26] word="here"
+  [  5] word sel=0 [8,26..32,46] word="line"
+  [  6] word sel=0 [32,26..36,46] word="<SP>"
+  [  7] word sel=0 [36,26..61,46] word="two"
+  [  8] word sel=0 [61,26..65,46] word="<SP>"
+  [  9] word sel=0 [65,26..94,46] word="here"
+  [ 10] word sel=0 [8,46..32,66] word="line"
+  [ 11] word sel=0 [32,46..36,66] word="<SP>"
+  [ 12] word sel=0 [36,46..70,66] word="three"
+  拼接(RectList 流) = "line<SP>one<SP>hereline<SP>two<SP>hereline<SP>three"
+  words: 块树词流 13 个 word 元素（整篇，与视口无关）
+   w[  0] sel=0 "line"
+   w[  1] sel=0 "<SP>"
+   w[  2] sel=0 "one"
+   w[  3] sel=0 "<SP>"
+   w[  4] sel=0 "here"
+   w[  5] sel=0 "line"
+   w[  6] sel=0 "<SP>"
+   w[  7] sel=0 "two"
+   w[  8] sel=0 "<SP>"
+   w[  9] sel=0 "here"
+   w[ 10] sel=0 "line"
+   w[ 11] sel=0 "<SP>"
+   w[ 12] sel=0 "three"
+  整篇拼接 = "line<SP>one<SP>hereline<SP>two<SP>hereline<SP>three"
+  其中被选中 0 个，拼接 = ""
+  [direct] SetSelection(page 37,16 -> 93,16)
+    d.HaveSelection=True  FStartSel=(37,16) FEndSel=(93,16)
+    选中文本(AppendSelection) = "one<SP>here"  字节=8
+    after-direct: 块树词流 13 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "line<SP>one<SP>hereline<SP>two<SP>hereline<SP>three"
+  其中被选中 3 个，拼接 = "one<SP>here"
+  [mouse] page 9,16 -> client 9,16 ; page 93,16 -> client 93,16
+  [mouse] ViewLeft=0 ViewTop=0
+  [mouse] ip.SelStart=(9,16) ip.SelEnd=(93,16) ip.HaveSelection=True
+  [mouse] d.FStartSel=(9,16) d.FEndSel=(93,16)
+  [mouse] 选中文本 = "line<SP>one<SP>here"
+  [mouse] after: 块树词流 13 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "line<SP>one<SP>hereline<SP>two<SP>hereline<SP>three"
+  其中被选中 5 个，拼接 = "line<SP>one<SP>here"
+  [deselect] panel.HaveSelection=True FStartSel=(-1,16) FEndSel=(-1,16)
+  [deselect] after: 块树词流 13 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "line<SP>one<SP>hereline<SP>two<SP>hereline<SP>three"
+  其中被选中 5 个，拼接 = "line<SP>one<SP>here"
+
+==================================================================
+CASE: long 40 paragraphs (viewport window test)
+  html = <html><body><p>Para1 alpha1 beta1 gamma1</p><p>Para2 alpha2 beta2 gamma2</p><p>Para3 alpha3 beta3 gamma3</p><p>Para4 alpha4 beta4 gamma4</p><p>Para5 alpha5 beta5 gamma5</p><p>Para6 alpha6 beta6 gamma6</p><p>Para7 alpha7 beta7 gamma7</p><p>Para8 alpha8 beta8 gamma8</p><p>Para9 alpha9 beta9 gamma9</p><p>Para10 alpha10 beta10 gamma10</p><p>Para11 alpha11 beta11 gamma11</p><p>Para12 alpha12 beta12 gamma12</p><p>Para13 alpha13 beta13 gamma13</p><p>Para14 alpha14 beta14 gamma14</p><p>Para15 alpha15 beta15 gamma15</p><p>Para16 alpha16 beta16 gamma16</p><p>Para17 alpha17 beta17 gamma17</p><p>Para18 alpha18 beta18 gamma18</p><p>Para19 alpha19 beta19 gamma19</p><p>Para20 alpha20 beta20 gamma20</p><p>Para21 alpha21 beta21 gamma21</p><p>Para22 alpha22 beta22 gamma22</p><p>Para23 alpha23 beta23 gamma23</p><p>Para24 alpha24 beta24 gamma24</p><p>Para25 alpha25 beta25 gamma25</p><p>Para26 alpha26 beta26 gamma26</p><p>Para27 alpha27 beta27 gamma27</p><p>Para28 alpha28 beta28 gamma28</p><p>Para29 alpha29 beta29 gamma29</p><p>Para30 alpha30 beta30 gamma30</p><p>Para31 alpha31 beta31 gamma31</p><p>Para32 alpha32 beta32 gamma32</p><p>Para33 alpha33 beta33 gamma33</p><p>Para34 alpha34 beta34 gamma34</p><p>Para35 alpha35 beta35 gamma35</p><p>Para36 alpha36 beta36 gamma36</p><p>Para37 alpha37 beta37 gamma37</p><p>Para38 alpha38 beta38 gamma38</p><p>Para39 alpha39 beta39 gamma39</p><p>Para40 alpha40 beta40 gamma40</p></body></html>
+  panel.HaveSelection(public) = False
+  rects: RectList.Count=70  (仅视口内被绘制的元素)
+  [  0] word sel=0 [8,6..45,26] word="Para1"
+  [  1] word sel=0 [45,6..49,26] word="<SP>"
+  [  2] word sel=0 [49,6..94,26] word="alpha1"
+  [  3] word sel=0 [94,6..98,26] word="<SP>"
+  [  4] word sel=0 [98,6..136,26] word="beta1"
+  [  5] word sel=0 [136,6..140,26] word="<SP>"
+  [  6] word sel=0 [140,6..199,26] word="gamma1"
+  [  7] word sel=0 [8,37..45,57] word="Para2"
+  [  8] word sel=0 [45,37..49,57] word="<SP>"
+  [  9] word sel=0 [49,37..94,57] word="alpha2"
+  [ 10] word sel=0 [94,37..98,57] word="<SP>"
+  [ 11] word sel=0 [98,37..136,57] word="beta2"
+  [ 12] word sel=0 [136,37..140,57] word="<SP>"
+  [ 13] word sel=0 [140,37..199,57] word="gamma2"
+  [ 14] word sel=0 [8,68..45,88] word="Para3"
+  [ 15] word sel=0 [45,68..49,88] word="<SP>"
+  [ 16] word sel=0 [49,68..94,88] word="alpha3"
+  [ 17] word sel=0 [94,68..98,88] word="<SP>"
+  [ 18] word sel=0 [98,68..136,88] word="beta3"
+  [ 19] word sel=0 [136,68..140,88] word="<SP>"
+  [ 20] word sel=0 [140,68..199,88] word="gamma3"
+  [ 21] word sel=0 [8,99..45,119] word="Para4"
+  [ 22] word sel=0 [45,99..49,119] word="<SP>"
+  [ 23] word sel=0 [49,99..94,119] word="alpha4"
+  [ 24] word sel=0 [94,99..98,119] word="<SP>"
+  [ 25] word sel=0 [98,99..136,119] word="beta4"
+  [ 26] word sel=0 [136,99..140,119] word="<SP>"
+  [ 27] word sel=0 [140,99..199,119] word="gamma4"
+  [ 28] word sel=0 [8,130..45,150] word="Para5"
+  [ 29] word sel=0 [45,130..49,150] word="<SP>"
+  [ 30] word sel=0 [49,130..94,150] word="alpha5"
+  [ 31] word sel=0 [94,130..98,150] word="<SP>"
+  [ 32] word sel=0 [98,130..136,150] word="beta5"
+  [ 33] word sel=0 [136,130..140,150] word="<SP>"
+  [ 34] word sel=0 [140,130..199,150] word="gamma5"
+  [ 35] word sel=0 [8,161..45,181] word="Para6"
+  [ 36] word sel=0 [45,161..49,181] word="<SP>"
+  [ 37] word sel=0 [49,161..94,181] word="alpha6"
+  [ 38] word sel=0 [94,161..98,181] word="<SP>"
+  [ 39] word sel=0 [98,161..136,181] word="beta6"
+  [ 40] word sel=0 [136,161..140,181] word="<SP>"
+  [ 41] word sel=0 [140,161..199,181] word="gamma6"
+  [ 42] word sel=0 [8,192..45,212] word="Para7"
+  [ 43] word sel=0 [45,192..49,212] word="<SP>"
+  [ 44] word sel=0 [49,192..94,212] word="alpha7"
+  [ 45] word sel=0 [94,192..98,212] word="<SP>"
+  [ 46] word sel=0 [98,192..136,212] word="beta7"
+  [ 47] word sel=0 [136,192..140,212] word="<SP>"
+  [ 48] word sel=0 [140,192..199,212] word="gamma7"
+  [ 49] word sel=0 [8,223..45,243] word="Para8"
+  [ 50] word sel=0 [45,223..49,243] word="<SP>"
+  [ 51] word sel=0 [49,223..94,243] word="alpha8"
+  [ 52] word sel=0 [94,223..98,243] word="<SP>"
+  [ 53] word sel=0 [98,223..136,243] word="beta8"
+  [ 54] word sel=0 [136,223..140,243] word="<SP>"
+  [ 55] word sel=0 [140,223..199,243] word="gamma8"
+  [ 56] word sel=0 [8,254..45,274] word="Para9"
+  [ 57] word sel=0 [45,254..49,274] word="<SP>"
+  [ 58] word sel=0 [49,254..94,274] word="alpha9"
+  [ 59] word sel=0 [94,254..98,274] word="<SP>"
+  [ 60] word sel=0 [98,254..136,274] word="beta9"
+  [ 61] word sel=0 [136,254..140,274] word="<SP>"
+  [ 62] word sel=0 [140,254..199,274] word="gamma9"
+  [ 63] word sel=0 [8,285..53,305] word="Para10"
+  [ 64] word sel=0 [53,285..57,305] word="<SP>"
+  [ 65] word sel=0 [57,285..110,305] word="alpha10"
+  [ 66] word sel=0 [110,285..114,305] word="<SP>"
+  [ 67] word sel=0 [114,285..160,305] word="beta10"
+  [ 68] word sel=0 [160,285..164,305] word="<SP>"
+  [ 69] word sel=0 [164,285..231,305] word="gamma10"
+  拼接(RectList 流) = "Para1<SP>alpha1<SP>beta1<SP>gamma1Para2<SP>alpha2<SP>beta2<SP>gamma2Para3<SP>alpha3<SP>beta3<SP>gamma3Para4<SP>alpha4<SP>beta4<SP>gamma4Para5<SP>alpha5<SP>beta5<SP>gamma5Para6<SP>alpha6<SP>beta6<SP>gamma6Para7<SP>alpha7<SP>beta7<SP>gamma7Para8<SP>alpha8<SP>beta8<SP>gamma8Para9<SP>alpha9<SP>beta9<SP>gamma9Para10<SP>alpha10<SP>beta10<SP>gamma10"
+  words: 块树词流 280 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "Para1<SP>alpha1<SP>beta1<SP>gamma1Para2<SP>alpha2<SP>beta2<SP>gamma2Para3<SP>alpha3<SP>beta3<SP>gamma3Para4<SP>alpha4<SP>beta4<SP>gamma4Para5<SP>alpha5<SP>beta5<SP>gamma5Para6<SP>alpha6<SP>beta6<SP>gamma6Para7<SP>alpha7<SP>beta7<SP>gamma7Para8<SP>alpha8<SP>beta8<SP>gamma8Para9<SP>alpha9<SP>beta9<SP>gamma9Para10<SP>alpha10<SP>beta10<SP>gamma10Para11<SP>alpha11<SP>beta11<SP>gamma11Para12<SP>alpha12<SP>beta12<SP>gamma12Para13<SP>alpha13<SP>beta13<SP>gamma13Para14<SP>alpha14<SP>beta14<SP>gamma14Para15<SP>alpha15<SP>beta15<SP>gamma15Para16<SP>alpha16<SP>beta16<SP>gamma16Para17<SP>alpha17<SP>beta17<SP>gamma17Para18<SP>alpha18<SP>beta18<SP>gamma18Para19<SP>alpha19<SP>beta19<SP>gamma19Para20<SP>alpha20<SP>beta20<SP>gamma20Para21<SP>alpha21<SP>beta21<SP>gamma21Para22<SP>alpha22<SP>beta22<SP>gamma22Para23<SP>alpha23<SP>beta23<SP>gamma23Para24<SP>alpha24<SP>beta24<SP>gamma24Para25<SP>alpha25<SP>beta25<SP>gamma25Para26<SP>alpha26<SP>beta26<SP>gamma26Para27<SP>alpha27<SP>beta27<SP>gamma27Para28<SP>alpha28<SP>beta28<SP>gamma28Para29<SP>alpha29<SP>beta29<SP>gamma29Para30<SP>alpha30<SP>beta30<SP>gamma30Para31<SP>alpha31<SP>beta31<SP>gamma31Para32<SP>alpha32<SP>beta32<SP>gamma32Para33<SP>alpha33<SP>beta33<SP>gamma33Para34<SP>alpha34<SP>beta34<SP>gamma34Para35<SP>alpha35<SP>beta35<SP>gamma35Para36<SP>alpha36<SP>beta36<SP>gamma36Para37<SP>alpha37<SP>beta37<SP>gamma37Para38<SP>alpha38<SP>beta38<SP>gamma38Para39<SP>alpha39<SP>beta39<SP>gamma39Para40<SP>alpha40<SP>beta40<SP>gamma40"
+  其中被选中 0 个，拼接 = ""
+  [direct] SetSelection(page 50,16 -> 135,16)
+    d.HaveSelection=True  FStartSel=(50,16) FEndSel=(135,16)
+    选中文本(AppendSelection) = "alpha1<SP>beta1"  字节=12
+    after-direct: 块树词流 280 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "Para1<SP>alpha1<SP>beta1<SP>gamma1Para2<SP>alpha2<SP>beta2<SP>gamma2Para3<SP>alpha3<SP>beta3<SP>gamma3Para4<SP>alpha4<SP>beta4<SP>gamma4Para5<SP>alpha5<SP>beta5<SP>gamma5Para6<SP>alpha6<SP>beta6<SP>gamma6Para7<SP>alpha7<SP>beta7<SP>gamma7Para8<SP>alpha8<SP>beta8<SP>gamma8Para9<SP>alpha9<SP>beta9<SP>gamma9Para10<SP>alpha10<SP>beta10<SP>gamma10Para11<SP>alpha11<SP>beta11<SP>gamma11Para12<SP>alpha12<SP>beta12<SP>gamma12Para13<SP>alpha13<SP>beta13<SP>gamma13Para14<SP>alpha14<SP>beta14<SP>gamma14Para15<SP>alpha15<SP>beta15<SP>gamma15Para16<SP>alpha16<SP>beta16<SP>gamma16Para17<SP>alpha17<SP>beta17<SP>gamma17Para18<SP>alpha18<SP>beta18<SP>gamma18Para19<SP>alpha19<SP>beta19<SP>gamma19Para20<SP>alpha20<SP>beta20<SP>gamma20Para21<SP>alpha21<SP>beta21<SP>gamma21Para22<SP>alpha22<SP>beta22<SP>gamma22Para23<SP>alpha23<SP>beta23<SP>gamma23Para24<SP>alpha24<SP>beta24<SP>gamma24Para25<SP>alpha25<SP>beta25<SP>gamma25Para26<SP>alpha26<SP>beta26<SP>gamma26Para27<SP>alpha27<SP>beta27<SP>gamma27Para28<SP>alpha28<SP>beta28<SP>gamma28Para29<SP>alpha29<SP>beta29<SP>gamma29Para30<SP>alpha30<SP>beta30<SP>gamma30Para31<SP>alpha31<SP>beta31<SP>gamma31Para32<SP>alpha32<SP>beta32<SP>gamma32Para33<SP>alpha33<SP>beta33<SP>gamma33Para34<SP>alpha34<SP>beta34<SP>gamma34Para35<SP>alpha35<SP>beta35<SP>gamma35Para36<SP>alpha36<SP>beta36<SP>gamma36Para37<SP>alpha37<SP>beta37<SP>gamma37Para38<SP>alpha38<SP>beta38<SP>gamma38Para39<SP>alpha39<SP>beta39<SP>gamma39Para40<SP>alpha40<SP>beta40<SP>gamma40"
+  其中被选中 3 个，拼接 = "alpha1<SP>beta1"
+  [mouse] page 9,16 -> client 9,16 ; page 135,16 -> client 135,16
+  [mouse] ViewLeft=0 ViewTop=0
+  [mouse] ip.SelStart=(9,16) ip.SelEnd=(135,16) ip.HaveSelection=True
+  [mouse] d.FStartSel=(9,16) d.FEndSel=(135,16)
+  [mouse] 选中文本 = "Para1<SP>alpha1<SP>beta1"
+  [mouse] after: 块树词流 280 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "Para1<SP>alpha1<SP>beta1<SP>gamma1Para2<SP>alpha2<SP>beta2<SP>gamma2Para3<SP>alpha3<SP>beta3<SP>gamma3Para4<SP>alpha4<SP>beta4<SP>gamma4Para5<SP>alpha5<SP>beta5<SP>gamma5Para6<SP>alpha6<SP>beta6<SP>gamma6Para7<SP>alpha7<SP>beta7<SP>gamma7Para8<SP>alpha8<SP>beta8<SP>gamma8Para9<SP>alpha9<SP>beta9<SP>gamma9Para10<SP>alpha10<SP>beta10<SP>gamma10Para11<SP>alpha11<SP>beta11<SP>gamma11Para12<SP>alpha12<SP>beta12<SP>gamma12Para13<SP>alpha13<SP>beta13<SP>gamma13Para14<SP>alpha14<SP>beta14<SP>gamma14Para15<SP>alpha15<SP>beta15<SP>gamma15Para16<SP>alpha16<SP>beta16<SP>gamma16Para17<SP>alpha17<SP>beta17<SP>gamma17Para18<SP>alpha18<SP>beta18<SP>gamma18Para19<SP>alpha19<SP>beta19<SP>gamma19Para20<SP>alpha20<SP>beta20<SP>gamma20Para21<SP>alpha21<SP>beta21<SP>gamma21Para22<SP>alpha22<SP>beta22<SP>gamma22Para23<SP>alpha23<SP>beta23<SP>gamma23Para24<SP>alpha24<SP>beta24<SP>gamma24Para25<SP>alpha25<SP>beta25<SP>gamma25Para26<SP>alpha26<SP>beta26<SP>gamma26Para27<SP>alpha27<SP>beta27<SP>gamma27Para28<SP>alpha28<SP>beta28<SP>gamma28Para29<SP>alpha29<SP>beta29<SP>gamma29Para30<SP>alpha30<SP>beta30<SP>gamma30Para31<SP>alpha31<SP>beta31<SP>gamma31Para32<SP>alpha32<SP>beta32<SP>gamma32Para33<SP>alpha33<SP>beta33<SP>gamma33Para34<SP>alpha34<SP>beta34<SP>gamma34Para35<SP>alpha35<SP>beta35<SP>gamma35Para36<SP>alpha36<SP>beta36<SP>gamma36Para37<SP>alpha37<SP>beta37<SP>gamma37Para38<SP>alpha38<SP>beta38<SP>gamma38Para39<SP>alpha39<SP>beta39<SP>gamma39Para40<SP>alpha40<SP>beta40<SP>gamma40"
+  其中被选中 5 个，拼接 = "Para1<SP>alpha1<SP>beta1"
+  [deselect] panel.HaveSelection=True FStartSel=(-1,16) FEndSel=(-1,16)
+  [deselect] after: 块树词流 280 个 word 元素（整篇，与视口无关）
+  整篇拼接 = "Para1<SP>alpha1<SP>beta1<SP>gamma1Para2<SP>alpha2<SP>beta2<SP>gamma2Para3<SP>alpha3<SP>beta3<SP>gamma3Para4<SP>alpha4<SP>beta4<SP>gamma4Para5<SP>alpha5<SP>beta5<SP>gamma5Para6<SP>alpha6<SP>beta6<SP>gamma6Para7<SP>alpha7<SP>beta7<SP>gamma7Para8<SP>alpha8<SP>beta8<SP>gamma8Para9<SP>alpha9<SP>beta9<SP>gamma9Para10<SP>alpha10<SP>beta10<SP>gamma10Para11<SP>alpha11<SP>beta11<SP>gamma11Para12<SP>alpha12<SP>beta12<SP>gamma12Para13<SP>alpha13<SP>beta13<SP>gamma13Para14<SP>alpha14<SP>beta14<SP>gamma14Para15<SP>alpha15<SP>beta15<SP>gamma15Para16<SP>alpha16<SP>beta16<SP>gamma16Para17<SP>alpha17<SP>beta17<SP>gamma17Para18<SP>alpha18<SP>beta18<SP>gamma18Para19<SP>alpha19<SP>beta19<SP>gamma19Para20<SP>alpha20<SP>beta20<SP>gamma20Para21<SP>alpha21<SP>beta21<SP>gamma21Para22<SP>alpha22<SP>beta22<SP>gamma22Para23<SP>alpha23<SP>beta23<SP>gamma23Para24<SP>alpha24<SP>beta24<SP>gamma24Para25<SP>alpha25<SP>beta25<SP>gamma25Para26<SP>alpha26<SP>beta26<SP>gamma26Para27<SP>alpha27<SP>beta27<SP>gamma27Para28<SP>alpha28<SP>beta28<SP>gamma28Para29<SP>alpha29<SP>beta29<SP>gamma29Para30<SP>alpha30<SP>beta30<SP>gamma30Para31<SP>alpha31<SP>beta31<SP>gamma31Para32<SP>alpha32<SP>beta32<SP>gamma32Para33<SP>alpha33<SP>beta33<SP>gamma33Para34<SP>alpha34<SP>beta34<SP>gamma34Para35<SP>alpha35<SP>beta35<SP>gamma35Para36<SP>alpha36<SP>beta36<SP>gamma36Para37<SP>alpha37<SP>beta37<SP>gamma37Para38<SP>alpha38<SP>beta38<SP>gamma38Para39<SP>alpha39<SP>beta39<SP>gamma39Para40<SP>alpha40<SP>beta40<SP>gamma40"
+  其中被选中 5 个，拼接 = "Para1<SP>alpha1<SP>beta1"
+
+==================================================================
+CASE: <style> class selector support
+   word "plain " FontColor=clBlack BgColor=clNone rect=[8,6..41,26]
+   word "marked" FontColor=clBlack BgColor=clNone rect=[45,6..95,26]
+   word "tail  " Props=nil rect=[99,6..120,26]
+  期望 marked 的 BgColor=yellow(clYellow=$00ffff) FontColor=blue(clBlue)
+
+  --- inline style 变体 ---
+   word "p1    " FontColor=clBlack BgColor=clNone rect=[8,6..25,26]
+   word "inline1" FontColor=clBlue BgColor=clYellow rect=[29,6..73,26]
+   word "inline2" FontColor=clBlack BgColor=clLime rect=[77,6..121,26]
+   word "inline3" FontColor=clBlack BgColor=clNone rect=[125,6..169,26]
+   word "inline4" FontColor=clRed BgColor=clNone rect=[173,6..217,26]
+   word "t     " Props=nil rect=[221,6..226,26]
+  块树词流 11 个
+  rectlist 第 0 个词 "p1" rect=[8,6..25,26]
+  rectlist 第 1 个词 "inline1" rect=[29,6..73,26]
+  rectlist 第 2 个词 "inline2" rect=[77,6..121,26]
+
+=== done ===
