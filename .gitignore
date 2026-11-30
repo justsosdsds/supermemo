@@ -90,3 +90,8 @@ _hoi4_shot2.png
 badusb/
 shanhu3d/
 ysh.html
+
+# work/ 是临时目录，整体忽略；只有被显式跟踪的分析脚本才进版本控制
+# （用 git add -f work/xxx.py 添加，已跟踪的文件不受此规则影响）
+# 例外：持久性验证的证据目录整体保留
+!work/persist/
