@@ -8,7 +8,7 @@
     </General>
     <BuildModes Count="1"><Item1 Name="Default" Default="True"/></BuildModes>
     <RequiredPackages Count="3"><Item1><PackageName Value="FCL"/></Item1><Item2><PackageName Value="LCL"/></Item2><Item3><PackageName Value="TurboPowerIPro"/></Item3></RequiredPackages>
-    <Units Count="97">
+    <Units Count="98">
       <Unit0><Filename Value="sm19.lpr"/><IsPartOfProject Value="True"/></Unit0>
       <Unit1><Filename Value="units/uAboutBox.pas"/><IsPartOfProject Value="True"/><UnitName Value="uAboutBox"/></Unit1>
       <Unit2><Filename Value="units/uAddressDlg.pas"/><IsPartOfProject Value="True"/><UnitName Value="uAddressDlg"/></Unit2>
@@ -106,6 +106,7 @@
       <Unit94><Filename Value="units/smactions.pas"/><IsPartOfProject Value="True"/><UnitName Value="smactions"/></Unit94>
       <Unit95><Filename Value="units/smsettings.pas"/><IsPartOfProject Value="True"/><UnitName Value="smsettings"/></Unit95>
       <Unit96><Filename Value="units/smimport.pas"/><IsPartOfProject Value="True"/><UnitName Value="smimport"/></Unit96>
+      <Unit97><Filename Value="units/uLearnForm.pas"/><IsPartOfProject Value="True"/><UnitName Value="uLearnForm"/></Unit97>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
