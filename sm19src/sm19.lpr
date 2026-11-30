@@ -93,6 +93,7 @@ uses
   uWorkloadForm,
   uXMLExportDialog,
   uLearnForm,
+  smsettings,
   smdemo;
 
 { Press one of the five NavBar buttons through its real OnClick, so the test
@@ -188,6 +189,47 @@ begin
     { no WriteLn here: a GUI program owns no console handle and WriteLn would
       raise EInOutError('File not open'). The navigation/selection trace goes to
       sm19nav.log instead. }
+  end;
+  { --browser=<collection>  [--browser-filter=all|topics|items|memorized|unmemorized]
+    [--browser-sort=reps[:desc]] [--browser-log=<file>]
+    [--browser-selftest=<file>] [--browser-exit=1]
+    Opens the element browser (uBrowser) on a collection and fills its
+    TStringGrid. The filter/sort/log switches exist so the UI can be driven
+    and verified without touching the mouse. }
+  if CmdOpt('browser', '') <> '' then
+  begin
+    Browser := TBrowser.Create(Application);
+    Browser.Position := poDesigned;
+    Browser.Left := 40;
+    Browser.Top := 40;
+    Browser.Width := 1240;
+    Browser.Height := 560;
+    if CmdOpt('browser-menu', '') = '1' then
+    begin
+      { 复刻 smactions.OpenRebuiltForm 在 ShowModal 之前的全部动作：
+        LoadFormFromIni -> WireOkButtons -> PopulateForm。
+        这是「从菜单打开浏览器」那条路径会碰到的东西（PopulateForm 会重设
+        网格的 Parent/Align 并用它自己的列填一遍），这里验证它不会把表搞坏。 }
+      LoadFormFromIni(Browser, 'TBrowser');
+      WireOkButtons(Browser);
+      PopulateForm(Browser, CmdOpt('browser', ''));
+    end;
+    Browser.LoadCollectionRoot(CmdOpt('browser', ''));
+    Browser.Show;
+    Application.ProcessMessages;
+    if CmdOpt('browser-filter', '') <> '' then
+      Browser.SetFilter(FilterByName(CmdOpt('browser-filter', '')));
+    if CmdOpt('browser-sort', '') <> '' then
+      Browser.SortByColumnName(CmdOpt('browser-sort', ''));
+    if CmdOpt('browser-log', '') <> '' then
+      Browser.SaveGridDump(CmdOpt('browser-log', ''));
+    if CmdOpt('browser-selftest', '') <> '' then
+      Browser.RunSelfTest(CmdOpt('browser-selftest', ''));
+    Browser.Show;
+    Browser.BringToFront;
+    Application.ProcessMessages;
+    if CmdOpt('browser-exit', '') = '1' then
+      Halt(0);
   end;
   if (ParamCount >= 1) and (Copy(ParamStr(1), 1, 9) = '--import=') then
   if (ParamCount >= 1) and (Copy(ParamStr(1), 1, 15) = '--test-settings') then
