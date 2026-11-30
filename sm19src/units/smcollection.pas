@@ -448,14 +448,41 @@ begin
 end;
 
 function TSMCollection.ElementBodyBySlot(const ASlot: Integer): string;
+{ 按槽位取正文。
+
+  不能走 ElementBody(TitleId) 那条路：TitleId 会重复（EXTEST 里
+  TitleId=3 出现在 slot3 和 slot9，TitleId=7 出现在 slot4 和 slot8），
+  而 ElementBody 按 TitleId 找的是「第一个匹配」，
+  于是 ElementBodyBySlot(9) 会返回 slot3 的正文。
+  （子 agent 实测发现：slot3 与 slot9 共用文本成员 3，useCount=4。）
+
+  正确路径：槽位 -> componPos -> 第一个 HTML 组件的 registryId -> 文本池。
+}
 var
   els: TSMElements;
+  comp: TBytes;
+  rid: LongInt;
+  recs: TSMTextRecords;
+  k: Integer;
 begin
   Result := '';
   els := Elements;
   if (ASlot < 1) or (ASlot > Length(els)) then
     Exit;
-  Result := ElementBody(els[ASlot - 1].TitleId);
+  if els[ASlot - 1].TitleId = -1 then
+    Exit;                                    { 空槽 }
+  rid := 0;
+  if els[ASlot - 1].ComponPos >= 0 then
+  begin
+    comp := ComponData;
+    rid := FirstHtmlRegistryId(comp, els[ASlot - 1].ComponPos);
+  end;
+  if rid <= 0 then
+    Exit;
+  recs := TextPool('Text');
+  for k := 0 to High(recs) do
+    if recs[k].A = rid then
+      Exit(recs[k].Text);
 end;
 
 
