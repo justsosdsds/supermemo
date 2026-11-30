@@ -41,8 +41,20 @@ GEO_CLOZE_Q = dict(left=100, top=57, width=9701, height=7848, display_at=255)
 GEO_CLOZE_A = dict(left=100, top=7961, width=4989, height=1495, display_at=223)
 
 # reserved area of a component group, 43 bytes (all-zero form used by new elements)
-RESERVED_ZERO = bytes([0x05, 0x00, 0x00, 0xFF, 0x01]) + bytes(19) + bytes([0x01]) + bytes(18)
-assert len(RESERVED_ZERO) == 43
+# 43 字节组件组参数块的标准形态，逐字节对照 EXTEST_base 的 slot2 @0x9bd：
+#   +0  05 00 00 FF 01    前 5 字节固定
+#   +5  18 个 0
+#   +23 01                Scaled，原版恒为 1；写成 0 时原版不认这一组参数
+#   +24 19 个 0           ReadPointStart/Length/Component/ScrollTop 全 0 = 没有阅读点
+RESERVED_ZERO = (
+    bytes([0x05, 0x00, 0x00, 0xFF, 0x01])
+    + bytes(18)
+    + bytes([0x01])
+    + bytes(19)
+)
+assert len(RESERVED_ZERO) == 43, len(RESERVED_ZERO)
+assert RESERVED_ZERO[23] == 1, 'Scaled 必须在 +23'
+assert RESERVED_ZERO[24:28] == b'\x00\x00\x00\x00', 'ReadPointStart must be 0'
 
 HTML_HEADER = 0x1C0D
 COMP_SIZE = 31
