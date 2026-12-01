@@ -33,3 +33,9 @@ tools/testobj/
 *.obj
 tools/*_work.txt
 tools/*_vectors.txt
+
+# 各测试程序的编译产物目录
+tools/regobj/
+tools/learnpanelobj/
+tools/findobj/
+tools/learnobj/
