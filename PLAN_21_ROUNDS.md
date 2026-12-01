@@ -421,3 +421,87 @@ Topic  interval = Round(old × AF) + J   AF' = AF + (AF−1.01)×r/(r+15)   J �
 | E 档：原版内部功能 | ~50 | 保留 DispatchAction |
 
 **这 330 个事件在 A/C/D 完成后仍然是空的**，等以后做 F 阶段时统一成「暂不支持」提示。
+
+---
+
+# 阶段 A 完成（R2 + R3）
+
+日期：2026-12-02
+
+## 交付
+
+| 轮 | 内容 | 提交 |
+|---|---|---|
+| R2 | Topic 重复走实测公式 / Ordinal 操作 / repetitions + 三命令 / uElWind 集成 | `ed50235` `eb2083e` `2beb39a` `a3f6802` |
+| R3 | 评分字节定论 / Topic 扰动定论 / Auto-postpone 三条件 / references / Workload / Item +40 | `a255cf0` `19a177d` `001d50b` `51a790c` `c61ee7b` |
+
+## 新解出的东西
+
+### 第二层（阅读调度）
+
+```
+Topic 间隔：new = Round(old × AF) + J          J = +1（实测 11/11）
+Topic AF：  AF' = AF + (AF − 1.01) × r/(r+15)  anchor = 1.01
+```
+
+- 关掉 J 会让 Topic 卡在 1 天（要 17 次重复 AF 才涨到 1.5）
+- J = +1 正好走出原版那条 `1 → 2 → 3 → 5` 链
+- Topic 的 `+24` 是 **10**，不是 5（`+24` 是「记录类型/评分」混合字段）
+
+### 第三层（学习管理）
+
+| 项 | 结论 |
+|---|---|
+| 推迟计数 | `+49` TotalPostpones / `+53` RecentPostpones（int32，RTTI 字段表） |
+| skip postpone | 比的是 RecentPostpones，且等价于 `recent >= N` |
+| Priority / limit | `Priority=1` 启用，跳过 `priority.sub` 的 index 0..N-1 |
+| Dilute | `=1` 连 non-outstanding 也推迟 |
+| references | `+44` = ReferenceNo + `registry/Reference.*` + `reference.dat`（32B/引用，7 个 Text id） |
+| time.tim | **Unix 秒**，12 字节/条 |
+| time.dat | 4 字节/天，单位推断为秒 |
+
+### 纠正的字段语义（阶段 A 累计 8 个）
+
+```
++40        下一条 history  →  最后一条 history 行号（绝对行号）
++44        恒 0            →  ReferenceNo
++48        u32 FI          →  u8 FI（+49 是推迟计数，不是标志）
++49/+53    u8 改期标志     →  int32 TotalPostpones / RecentPostpones
++34        new/old 倍率    →  （待定：原版可能写「新 interval」）
+history+24 评分            →  评分/类型混合（Item 1..5、Topic Next 10、Done/Forget 11/12）
+history+27 类别恒 9        →  按元素固定的常量，与评分无关
+新建 ordinal  10000+活元素+1 →  10000 + 活元素数
+```
+
+## 测试（全绿）
+
+| 测试 | 结果 |
+|---|---|
+| `testtopicrule` | 34 / 0 |
+| `testtopicrepeat` | 168 / 0 |
+| `testordinal` | 132 / 0 |
+| `testcommands` | 193 / 0 |
+| `testlearnreal` | 57 / 0（python-side OK） |
+| `testpostpone_extra` | 57 / 0 |
+| `testpostpone` | 72 / 72 |
+| `testsched` | OK |
+| `--menuselftest` | ALL PASS（139 项） |
+
+**合计 742+ 项检查全过。**
+
+## 仍未解（已记录，不影响阶段 C 开工）
+
+| 项 | 情况 |
+|---|---|
+| F 表冲突 | R3-A 测的 F(Great)=1.73 vs 现有表 1.0017，但 R3-A 的 Fail 与现有 F(3) 相同到 12 位 → 疑似 reps 依赖。属第一层（FSRS 负责），记为待查 |
+| Topic 间隔上限 | u16 上限，未实测 |
+| Done / Forget 的 11 / 12 | 谁对谁未定 |
+| `+34` 语义 | 倍率 vs 新间隔，两者在 old=1 时数值相同，早期观察分不开 |
+| Spread / Blend ordinal | 无实测，标【推断】 |
+| 推迟量公式 | 不是简单 `×(1+delay%)`，原版按当日负担调平 |
+| `postpone.ini` | 只写不读，是输出快照，不是配置输入 |
+
+## 数据安全
+
+`C:\supermemo\systems\EXTEST\info\ElementInfo.dat` 哈希 `ECEC7FAC6849A9FF`
+与 master 一致；阶段 A 全程零文件变更。
