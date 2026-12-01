@@ -250,9 +250,10 @@ begin
     after := RecOf(data, SLOT_ITEM_A);
     diff := DiffOffsets(before, after, nDiff);
     Report.Add('  changed offsets inside the record: ' + diff);
-    Check('only +16,+17 and +28..+39 changed', diff,
-      OnlyInSet(diff, '16,17,28,29,30,31,32,33,34,35,36,37,38,39'));
-    Check('record +16 (reps) holds the new value',
+    { reps 在 +12（第七轮更正）；评分同时改 +12/+13、+16/+17、+28..+39 }
+    Check('only +12,+13,+16,+17 and +28..+39 changed', diff,
+      OnlyInSet(diff, '12,13,16,17,28,29,30,31,32,33,34,35,36,37,38,39'));
+    Check('record +12 (reps) holds the new value',
       IntToStr(ReadSchedInfo(after).Reps),
       ReadSchedInfo(after).Reps = res.NewInfo.Reps);
     histAfter := HistCount(root);
@@ -281,7 +282,9 @@ begin
     data := ReadAll(InfoPath(root) + 'ElementInfo.dat');
     after := RecOf(data, SLOT_ITEM_A);
     diff := DiffOffsets(before, after, nDiff);
-    Check('only +34..+39 changed', diff, OnlyInSet(diff, '34,35,36,37,38,39'));
+    { 改 interval 当然要写 +16/+17，顺带写 +34..+39 的倍率 }
+    Check('only +16,+17 and +34..+39 changed', diff,
+      OnlyInSet(diff, '16,17,34,35,36,37,38,39'));
     Check('interval is now 7 days',
       FormatFloat('0.####', ReadSchedInfo(after).Interval),
       Abs(ReadSchedInfo(after).Interval - 7.0) < 0.001);
