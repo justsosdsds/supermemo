@@ -1,0 +1,289 @@
+# SuperMemo 19 复刻：21 轮实施计划
+
+日期：2026-12-01　基线 `4f4c0a4`
+当前：空事件 1284 / 起点 1998（已接 714）；90 窗体里 68 个达标；按三层标准加权约 72%
+
+**约定**：
+- 一轮 = 一批 agent 并行，文件范围互不重叠
+- 每轮结束必须：`lazbuild sm19.lpi` 绿 + 该轮验收通过 + 提交推送
+- `gui_lock.ps1` 是唯一允许的原版 GUI 入口，副本必须用唯一名字
+
+---
+
+# 阶段 A：算法收尾（R1~R3）—— 需要开原版实验
+
+## R1　第二层三大空白（3 agent，抢 gui_lock 串行做实验）
+
+| Agent | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| **A1** | **Topic 阅读间隔规则**：干净副本连续做 N 次 Next repetition，记录 `(reps, interval)`，拟合增长规则；测上下限 | 新建 `TOPIC_INTERVAL_RULE.md` | 给出 rule 表 + 复现脚本 |
+| **A2** | **Ordinal 机制**：测 Ordinal 对学习顺序的影响；解 `Spread ordinals` / `Blend ordinals` 算法（原版 Hint 有线索） | 新建 `ORDINAL_MECHANISM.md` | 给出语义 + 算法 |
+| **A3** | **Remember / Schedule / Queue 逐字节 diff**：三份相同副本各执行一个命令，diff 出字段级差异 | 新建 `REMEMBER_SCHEDULE_QUEUE.md` | 三者各改哪些字段，列清楚 |
+
+**依赖**：无
+**风险**：GUI 串行，可能一轮做不完 → 顺延到 R2
+
+---
+
+## R2　实验收尾 + 实现（3 agent）
+
+| Agent | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| **B1** | 把 R1 的 Topic 规则实现进 `smtopic.pas` | `smtopic.pas` | 单测：N 次重复的 interval 序列与实测逐条一致 |
+| **B2** | 把 R1 的 Ordinal 实现进 `smpriority.pas` + 新建 ordinal 操作 | `smpriority.pas` | `SpreadOrdinals` / `BlendOrdinals` 单测通过 |
+| **B3** | **Auto-postpone skip 条件**：`skip postpone 次数` / `Priority limit` / `Dilute` 三个未实现项 | `smpriority.pas` 里 AutoPostpone 段 | 补 3 项；`testpostpone` 全过 |
+
+**依赖**：R1
+**冲突**：B2 和 B3 都改 `smpriority.pas` → **必须串行**，或 B3 只做实验文档
+
+**修正**：B3 改为「只做实验 + 文档」，实现放 R3。
+
+---
+
+## R3　第三层收尾 + 第一层小项（4 agent）
+
+| Agent | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| **C1** | Auto-postpone 三项（skip postpone / Priority limit / Dilute）落地 | `smpriority.pas` | `testpostpone` 72+ 项全过 |
+| **C2** | **`F(2)` 实测 + 随机扰动分布**：原版同参数跑 10 次统计 | 新建 `JITTER_DISTRIBUTION.md` | 给出 F(2) 精确值 + 扰动分布 |
+| **C3** | **`references`（来源导航）格式**：静态分析 + 可能反汇编 | 新建 `REFERENCES_FORMAT.md` | 解出格式，或明确「未解，降级方案」 |
+| **C4** | Workload 收尾（`time.tim` 纪元 + `time.dat` 单位） | `smworkload.pas` | 两项定论或明确未解 |
+
+**依赖**：R2
+
+---
+
+# 阶段 B：界面中文化（R4~R5）
+
+## R4　中文化机制 + 两大窗口（2 agent）
+
+| Agent | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| **D1** | **建机制**：`smlang.pas`（运行时替换 Caption）+ `lang/zh-CN.ini` + 加载器 | 新建 `smlang.pas`、`lang/zh-CN.ini`、`sm19.lpr` 加一行 | 能切换语言；缺 key 时回退原文 |
+| **D2** | `uSMMain` 全部菜单/按钮/标签中文化 | `uSMMain.pas`（只加 Caption 调用） | 主窗口无英文残留 |
+
+**依赖**：无（机制和翻译可并行，D2 先写死中文，R5 再接机制）
+
+---
+
+## R5　中文化铺开（3 agent）
+
+| Agent | 任务 | 文件 |
+|---|---|---|
+| **E1** | `uElWind` + `smelwind*` 四单元 | `uElWind.pas`, `smelwindcomp/tmpl/learn/fmt/media/edit.pas` |
+| **E2** | `uContents` + `uBrowser` + `uRegistryForm` | 三个文件 |
+| **E3** | 已达标的小窗体批量（约 40 个） | 各自文件 |
+
+**依赖**：R4
+**验收**：`sm19.exe` 全界面截图，无英文残留（专有名词除外）
+
+---
+
+# 阶段 C：剩余菜单（R6~R14）
+
+## R6　`uSMMain` 第一批（2 agent）
+
+| Agent | 内容 | 剩余 |
+|---|---|---|
+| **F1** | Learn 剩余 + Edit 格式转发 + View 窗口开关 | 213 → 约 160 |
+| **F2** | 中文化回归 + `--menuselftest` 保持绿 | — |
+
+## R7　`uSMMain` 第二批（2 agent）
+
+| Agent | 内容 | 剩余 |
+|---|---|---|
+| **G1** | File 导入导出细分 + Toolkit 注册表族/统计/Commander/Script | 160 → 110 |
+| **G2** | Window + Help 菜单剩余 | 110 → 约 90 |
+
+## R8　`uElWind` 第一批（2 agent）
+
+| Agent | 内容 | 剩余 |
+|---|---|---|
+| **H1** | 图片编辑 24（旋转/缩放/裁剪，复用 `uRotateForm`/`uImgScaler`） | 159 → 约 115 |
+| **H2** | 发送 / 引用（能确定的做，未解的标清楚） | 115 → 约 95 |
+
+## R9　`uElWind` 第二批（2 agent）
+
+| Agent | 内容 | 剩余 |
+|---|---|---|
+| **I1** | 概念链接 27（依赖 R3 的 `references` 结论） | 95 → 约 65 |
+| **I2** | 朗读 / TTS / 本机程序 / 外部工具 | 65 → 约 40 |
+
+## R10　三个主体窗口（3 agent 并行）
+
+| Agent | 内容 | 剩余 |
+|---|---|---|
+| **J1** | `uContents` 批量操作 + 导出格式 | 112 → 约 60 |
+| **J2** | `uBrowser` 子集运算 + 列配置 + 批量优先级 | 72 → 约 40 |
+| **J3** | `uRegistryForm` 注册表族切换 + 成员编辑 | 72 → 约 40 |
+
+## R11　三窗口收尾（3 agent）
+
+| Agent | 内容 | 剩余 |
+|---|---|---|
+| **K1** | `uContents` 剩 60 → 30 | |
+| **K2** | `uBrowser` 剩 40 → 20 | |
+| **K3** | `uRegistryForm` 剩 40 → 20 | |
+
+## R12　B 档第一批（4 agent）
+
+```
+uOptions            32   选项（128 个对象，无内容控件，要重建）
+uElementFilter      20   元素筛选
+uLeechManagerDlg    20   Leech 管理
+uImportMailDlg      19   邮件导入
+```
+
+## R13　B 档第二批（3 agent）
+
+```
+uBrImp              40   浏览器导入
+uScriptEditor       39   脚本编辑器
+uAnalysisDlg        36   分析
+```
+
+## R14　B 档第三批（3 agent）
+
+```
+uWebDlg 32 + uPlayerForm 26
+uFileBrowser 24 + uRotateForm 18
+uImgDown 14 + uCommanderDlg 14
+```
+
+---
+
+# 阶段 D：小对话框（R15~R16）
+
+## R15　C 档前半（3 agent，各约 12 个窗体）
+
+约 35 个小窗体，每个 1~12 个事件：
+```
+uMsgDialog 12 / uConceptSelectBox 12 / uTargetDlg 11 / uStylesheetEditor 10
+uFAQDlg 10 / uLocalizationDlg 8 / uConceptEditor 8 / uRepHistoryForm 7
+uLayoutDlg 7 / uElDataWind 7 / uHitEditor 7
+```
+
+## R16　C 档后半（3 agent）
+
+约 35 个，多数 1~6 个事件。
+
+---
+
+# 阶段 E：工程质量（R17~R18）
+
+## R17　性能（2 agent，**代码去重抵消**）
+
+| Agent | 任务 |
+|---|---|
+| **L1** | 造 10000+ 元素的大集合，测 `FlattenTree` / `VerifyContents` / Browser 填充 / Contents 树刷新 |
+| **L2** | 性能分析 + 优化（索引、缓存、批量操作） |
+
+**验收**：大集合下打开集合 < 3s，Contents 展开不卡，Browser 滚动流畅
+
+## R18　错误处理 + 稳定性（2 agent）
+
+| Agent | 任务 |
+|---|---|
+| **M1** | 把直接 `raise` 改成友好提示（全库排查） |
+| **M2** | 异常路径回归：损坏文件 / 空集合 / 权限 / 磁盘满 |
+
+---
+
+# 阶段 F：收尾（R19~R21）
+
+## R19　全量回归 + 修 bug（2 agent）
+
+| Agent | 任务 |
+|---|---|
+| **N1** | 跑全部 `tools/test*.pas`（20+ 个），修回归 |
+| **N2** | 原版交叉验收：拿改过的集合给原版打开，确认无数据损坏 |
+
+## R20　E 档「明确做不了」的界面提示整理（2 agent）
+
+约 280 个事件散在各窗口，三类：
+- 原版存储格式未解（引用/Citation、背景图、MCT、闹钟、播放器状态）
+- 外部依赖（YouTube / Wikipedia / 特定 TTS / 邮件客户端）
+- 原版内部功能
+
+**做法**：统一的「该功能依赖原版未解格式，暂不支持」提示组件，
+替换掉现有的通用「Not implemented yet」。
+
+## R21　最终验收 + 文档（1~2 agent）
+
+- 完整验收清单
+- `README` 更新：已实现 / 部分实现 / 不支持，各列清楚
+- 完成度最终报告
+- 打 tag
+
+---
+
+# 总表
+
+| 轮 | 阶段 | 内容 | Agent 数 | 需要原版 |
+|---|---|---|---|---|
+| R1 | A | Topic 间隔 + Ordinal + 三命令 diff | 3 | ✅ |
+| R2 | A | Topic/Ordinal 实现 + postpone 实验 | 3 | ✅ |
+| R3 | A | Auto-postpone 落地 + F(2)/扰动 + references + Workload | 4 | ✅ |
+| R4 | B | 中文化机制 + 主窗口 | 2 | — |
+| R5 | B | 中文化铺开 | 3 | — |
+| R6 | C | `uSMMain` 第一批 | 2 | — |
+| R7 | C | `uSMMain` 第二批 | 2 | — |
+| R8 | C | `uElWind` 图片编辑 + 发送 | 2 | — |
+| R9 | C | `uElWind` 概念链接 + 外部工具 | 2 | — |
+| R10 | C | 三主体窗口 | 3 | — |
+| R11 | C | 三窗口收尾 | 3 | — |
+| R12 | C | B 档第一批 | 4 | — |
+| R13 | C | B 档第二批 | 3 | — |
+| R14 | C | B 档第三批 | 3 | — |
+| R15 | D | C 档前半 | 3 | — |
+| R16 | D | C 档后半 | 3 | — |
+| R17 | E | 性能 | 2 | — |
+| R18 | E | 错误处理 + 稳定性 | 2 | — |
+| R19 | F | 全量回归 + 原版交叉验收 | 2 | ✅ |
+| R20 | F | E 档提示整理 | 2 | — |
+| R21 | F | 最终验收 + 文档 + tag | 2 | — |
+
+**合计 21 轮，约 55 个 agent 批次。**
+
+---
+
+# 每轮固定动作
+
+```
+1. 开工前：git status 确认干净
+2. 派 agent：文件范围写死在任务书里
+3. 每轮结束：
+   - lazbuild sm19.lpi 必须绿
+   - 该轮自己的验收测试必须过
+   - 截图（界面类）
+   - git commit + push
+4. 记录：更新本文件的「已完成」勾选
+```
+
+---
+
+# 里程碑
+
+| 里程碑 | 完成轮次 | 状态 |
+|---|---|---|
+| **M-A** 算法收尾 | R1~R3 | 第二层 55% → **85%**，第三层 80% → **95%** |
+| **M-B** 中文化 | R4~R5 | 界面从全英文 → **全中文** |
+| **M-C** 界面可用 | R6~R11 | 空事件 1284 → 约 **450**，窗体 90 个里 **80+** 达标 |
+| **M-D** 功能完整 | R12~R16 | 空事件 → 约 **480**（其中 280 是明确做不了） |
+| **M-E** 产品级 | R17~R18 | 性能达标 + 错误处理友好 |
+| **M-F** 交付 | R19~R21 | 全量回归 + 文档 + tag |
+
+---
+
+# 备注：E 档不做的东西
+
+约 280 个事件，明确不做实现：
+
+| 类别 | 数量 | 处理 |
+|---|---|---|
+| 原版存储格式未解 | ~120 | R20 统一提示 |
+| 外部依赖 | ~80 | R20 统一提示 |
+| 原版内部功能 | ~50 | R20 统一提示 |
+| `uSleepForm` 睡眠优化 | 80 | **跳过**，或只做界面 |
+
+**这些做完 R20 之后，界面上会明确写「不支持」，而不是假装能用或崩掉。**
