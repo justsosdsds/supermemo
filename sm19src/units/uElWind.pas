@@ -4,7 +4,8 @@ unit uElWind;
 interface
 
 uses
-  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, Dialogs, Menus, StdCtrls, ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin, ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LResources, compat, smactions, IpHtml, iphtmltypes, smcollection, smnav, smextract, smcloze;
+  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, Dialogs, Menus, StdCtrls, ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin, ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LResources, compat, smactions, IpHtml, iphtmltypes, smcollection, smnav, smextract, smcloze,
+  smelwindmedia;
 
 const
   { Cloze 挖的是「一个词」：单词意义上超过这么多字符就不像词了，先提示而不是硬挖 }
@@ -1079,6 +1080,18 @@ type
       偏移最终落在这份文本的「可见码点」上，所以必须留底。
       私有字段不参与 .lfm 流式化，放在字段块末尾即可。 }
     FCurrentBody: string;
+    { --- Q4：媒体组件（image / shape）的运行时控件 ---------------------
+      HTML 正文仍然由 FHtml 显示；这里只画组件组里 HTML 以外的组件。
+      字段加在已有字段块末尾（.lfm 流式化不看它们）。 }
+    FMediaProvider: TElHtmlMediaProvider;
+    FVisuals: TList;
+    FVisualSlot: Integer;
+    { --- Q5：首次显示时按屏幕工作区收一次窗口高度 --- }
+    FClampedWorkArea: Boolean;
+    { --- Q6：CloseCollection 重入保护（主窗口可能回调进来） --- }
+    FClosingCollection: Boolean;
+    { --- Q7：自动补组件已经试过的槽位，避免每次刷新都写盘 --- }
+    FEnsureTriedSlot: Integer;
     function BodyToHtml(const ABody: string): string;
     function IsUtf8(const S: string): Boolean;
     function ToUtf8(const S: string): string;
@@ -1104,11 +1117,31 @@ type
       但 DispatchAction 会弹「Not implemented yet」占位框——这里用
       smsettings.SuppressActions 把那个框关掉，只留下调用点。 }
     procedure WiredAction(Sender: TObject; const AHandler: string);
+    { Q4 }
+    procedure ClearComponentVisuals;
+    function RebuildComponentVisuals: Integer;
+    procedure LayoutComponentVisuals;
+    { Q5 }
+    procedure ClampToWorkArea;
+    procedure LayoutBottomBar;
+    { Q6 }
+    procedure NotifyCollectionClosed;
+    function GetCollectionOpen: Boolean;
+    function ElementHasHtmlComponent(ASlot: Integer): Boolean;
   public
     { Display element text in the IPRO html panel (ASlot is 1-based). }
     procedure ShowElement(ASlot: Integer);
     { Open a collection and show its root element. }
     procedure LoadCollection(const ARoot: string);
+    { Q6: close the collection held by this window and release FCollection. }
+    procedure CloseCollection;
+    { Q7: 给一个没有正文组件的元素补一个空 HTML 组件组。
+      用 smcomponwr.BuildBlockEx + AppendBlock 追加组件组，再把元素记录
+      +6 指向新块；正文是 Text 注册表里一个新的空成员。 }
+    function EnsureBodyComponent(AColl: TSMCollection; Slot: Integer;
+      out Message: string): Boolean;
+    { Q6 验收用：窗口当前是否还拿着一个 TSMCollection。 }
+    property CollectionOpen: Boolean read GetCollectionOpen;
     { Navigation by name: home / parent / prev / next / last / first. }
     procedure NavigateTo(const AKind: string);
     { 自动化钩子：按「第 AFrom..ATo 个非空白词」在正文里设置选区。
@@ -1128,7 +1161,25 @@ var
 implementation
 
 uses
-  smsettings, smelwindcomp, smelwindtmpl;
+  smsettings, smelwindcomp, smelwindtmpl, uSMMain,
+  smcomponwr, smtextreg, smwrite, smelwindlearn, smelwindfmt;
+
+type
+  { Q4：一个运行时绘制的媒体组件（image / shape）。
+    Control 的 Owner 是 ElWind，Parent 是 ScrollBox1；Free 时一起释放控件。 }
+  TElMediaVisual = class
+  public
+    Control: TControl;
+    Geo: TSMComponentGeometry;
+    destructor Destroy; override;
+  end;
+
+destructor TElMediaVisual.Destroy;
+begin
+  if Control <> nil then
+    Control.Free;
+  inherited Destroy;
+end;
 
 {$R *.lfm}
 
@@ -1295,13 +1346,28 @@ begin
 end;
 
 procedure TElWind.BadClick(Sender: TObject);
+var
+  r: TLearnGradeResult;
 begin
-  DispatchAction(Sender, 'BadClick');
+  { 学习面板：Bad(1) 评分 -> smsched.ApplyReview -> 两阶段落盘 -> 跳下一张 }
+  if LearnGrade(Self, FCollection, FCurrentSlot, LRN_BAD, r) then
+  begin
+    if r.NextSlot > 0 then
+      ShowElement(r.NextSlot)
+    else if LearnSessionActive then
+      LearnStop(Self);
+  end;
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'BadClick');
 end;
 
 procedure TElWind.CancelLearningClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'CancelLearningClick');
+  { CancelGrade / CancelShowAnswer：取消评分并结束本次学习会话 }
+  if LearnSessionActive then
+    LearnStop(Self);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'CancelLearningClick');
 end;
 
 procedure TElWind.Cancelalarm1Click(Sender: TObject);
@@ -1427,8 +1493,14 @@ begin
 end;
 
 procedure TElWind.DoneClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'DoneClick');
+  { 完成当前元素（不评分、不改调度），跳到队列里的下一张 }
+  if LearnDone(Self, FCollection, FCurrentSlot, nslot) and (nslot > 0) then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'DoneClick');
 end;
 
 procedure TElWind.DownloadBtnClick(Sender: TObject);
@@ -1489,8 +1561,19 @@ begin
 end;
 
 procedure TElWind.FailClick(Sender: TObject);
+var
+  r: TLearnGradeResult;
 begin
-  DispatchAction(Sender, 'FailClick');
+  { 学习面板：Fail(2) 评分 -> smsched.ApplyReview -> 两阶段落盘 -> 跳下一张 }
+  if LearnGrade(Self, FCollection, FCurrentSlot, LRN_FAIL, r) then
+  begin
+    if r.NextSlot > 0 then
+      ShowElement(r.NextSlot)
+    else if LearnSessionActive then
+      LearnStop(Self);
+  end;
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'FailClick');
 end;
 
 procedure TElWind.FilesPopup(Sender: TObject);
@@ -1500,7 +1583,9 @@ end;
 
 procedure TElWind.FindBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'FindBtnClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'find');
+  WiredAction(Sender, 'FindBtnClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.FirstElement1Click(Sender: TObject);
@@ -1511,16 +1596,31 @@ end;
 
 procedure TElWind.FontBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'FontBtnClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'font-dialog');
+  WiredAction(Sender, 'FontBtnClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.ForceRepetitionBtnClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'ForceRepetitionBtnClick');
+  { 学习面板 / 学习菜单：强制按「已重复」重新排期 —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_REPEAT, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'ForceRepetitionBtnClick');
 end;
 
 procedure TElWind.FormActivate(Sender: TObject);
 begin
+  if not FClampedWorkArea then
+  begin
+    FClampedWorkArea := True;
+    ClampToWorkArea;
+  end;
+  LayoutBottomBar;
 end;
 
 procedure TElWind.FormClose(Sender: TObject; var AAction: TCloseAction);
@@ -1531,9 +1631,16 @@ procedure TElWind.FormCreate(Sender: TObject);
 begin
   FCollection := nil;
   FContents := nil;
+  FElems := nil;
   FOrder := nil;
   FCurrentSlot := 0;
   FCollName := '';
+  FMediaProvider := nil;
+  FVisuals := TList.Create;
+  FVisualSlot := 0;
+  FClampedWorkArea := False;
+  FClosingCollection := False;
+  FEnsureTriedSlot := 0;
   { The recovered .lfm keeps ScrollBox1 / PaintBox1 hidden because the original
     painted the element text itself. Reveal the container and put a real html
     renderer inside it - no .lfm edit involved. }
@@ -1553,8 +1660,24 @@ begin
   FHtml.AllowTextSelect := True;
   FHtml.DefaultTypeFace := 'Segoe UI';
   FHtml.DefaultFontSize := 11;
+  { Q4：<img src> 兜底。原版样本里没有 <img>（图片是独立 image 组件），
+    但导入的 HTML 可能带，挂一个 DataProvider 就能解析到 elements\ 里的文件。
+    IPRO 真正的接口名是 OnGetImage/GetImage（不是 OnImageRequest）。 }
+  FMediaProvider := TElHtmlMediaProvider.Create(Self);
+  FMediaProvider.Collection := nil;
+  FHtml.DataProvider := FMediaProvider;
   FHtml.SetHtmlFromStr('<html><body><p style="color:#808080">' +
     'SuperMemo 19 rebuild - no collection loaded.</p></body></html>');
+  { Q5：.lfm 里 Learn / Add new 是 Visible=False（原版浏览态是显示的）。
+    不改 .lfm，运行时打开并按窗口高度重排底部这一排。 }
+  if Learn <> nil then
+    Learn.Visible := True;
+  if AddNew <> nil then
+    AddNew.Visible := True;
+  if CancelShowAnswer <> nil then
+    CancelShowAnswer.Visible := False;
+  ClampToWorkArea;
+  LayoutBottomBar;
 end;
 
 procedure TElWind.FormDeactivate(Sender: TObject);
@@ -1563,11 +1686,20 @@ end;
 
 procedure TElWind.FormDestroy(Sender: TObject);
 begin
+  ClearComponentVisuals;
+  FreeAndNil(FVisuals);
+  if FHtml <> nil then
+  begin
+    FHtml.DataProvider := nil;
+    FreeAndNil(FHtml);
+  end;
+  if FMediaProvider <> nil then
+    FreeAndNil(FMediaProvider);
   FreeAndNil(FCollection);
   FContents := nil;
+  FElems := nil;
   FOrder := nil;
-  if FHtml <> nil then
-    FreeAndNil(FHtml);
+  FVisualSlot := 0;
 end;
 
 procedure TElWind.FormDragDrop(Sender, ASource: TObject; X, AY: Integer);
@@ -1579,8 +1711,26 @@ begin
 end;
 
 procedure TElWind.FormKeyDown(Sender: TObject; var AKey: Word; AShift: TShiftState);
+var
+  nslot: Integer;
+  fmtCmd: string;
 begin
-  DispatchAction(Sender, 'FormKeyDown');
+  { 学习面板快捷键：1..5 = Bad..Great，Esc = 停止学习 }
+  if LearnKeyDown(Self, FCollection, FCurrentSlot, AKey, AShift, nslot) then
+  begin
+    if nslot > 0 then
+      ShowElement(nslot);
+    LearnRefresh(Self, FCollection, FCurrentSlot);
+  end;
+  { 格式化快捷键（Ctrl+B/I/U、Ctrl+=/-、Tab/Shift+Tab ...）：
+    实现在 smelwindfmt；学习面板的 1..5 快捷键在上面，先跑。 }
+  fmtCmd := ElWindFmtKeyCommand(AKey, AShift);
+  if fmtCmd <> '' then
+  begin
+    AKey := 0;
+    ElWindFmtRun(Self, FCollection, FCurrentSlot, fmtCmd);
+  end;
+  WiredAction(Sender, 'FormKeyDown');
 end;
 
 procedure TElWind.FormMouseDown(Sender: TObject; AButton: TMouseButton; AShift: TShiftState; X, AY: Integer);
@@ -1597,6 +1747,7 @@ end;
 
 procedure TElWind.FormResize(Sender: TObject);
 begin
+  LayoutBottomBar;
 end;
 
 procedure TElWind.ForwardButtonClick(Sender: TObject);
@@ -1605,8 +1756,19 @@ begin
 end;
 
 procedure TElWind.GoodClick(Sender: TObject);
+var
+  r: TLearnGradeResult;
 begin
-  DispatchAction(Sender, 'GoodClick');
+  { 学习面板：Good(4) 评分 -> smsched.ApplyReview -> 两阶段落盘 -> 跳下一张 }
+  if LearnGrade(Self, FCollection, FCurrentSlot, LRN_GOOD, r) then
+  begin
+    if r.NextSlot > 0 then
+      ShowElement(r.NextSlot)
+    else if LearnSessionActive then
+      LearnStop(Self);
+  end;
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'GoodClick');
 end;
 
 procedure TElWind.Gotoroot1Click(Sender: TObject);
@@ -1616,8 +1778,19 @@ begin
 end;
 
 procedure TElWind.GreatClick(Sender: TObject);
+var
+  r: TLearnGradeResult;
 begin
-  DispatchAction(Sender, 'GreatClick');
+  { 学习面板：Great(5) 评分 -> smsched.ApplyReview -> 两阶段落盘 -> 跳下一张 }
+  if LearnGrade(Self, FCollection, FCurrentSlot, LRN_BRIGHT, r) then
+  begin
+    if r.NextSlot > 0 then
+      ShowElement(r.NextSlot)
+    else if LearnSessionActive then
+      LearnStop(Self);
+  end;
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'GreatClick');
 end;
 
 procedure TElWind.HelpBtnClick(Sender: TObject);
@@ -1667,22 +1840,40 @@ begin
 end;
 
 procedure TElWind.LearnBarHelpClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'LearnBarHelpClick');
+  { 学习面板 / 学习菜单：learnbar 帮助 —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_HELP, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'LearnBarHelpClick');
 end;
 
 procedure TElWind.LearnClick(Sender: TObject);
+var
+  first: Integer;
 begin
-  DispatchAction(Sender, 'LearnClick');
+  { 开始学习：按 schedule 建队列，显示 learnbar + 评分面板 }
+  if LearnSessionStart(Self, FCollection, FCurrentSlot, False, first) and (first > 0) then
+    ShowElement(first);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'LearnClick');
 end;
 
 procedure TElWind.LearnbarTabsChange(Sender: TObject);
 begin
-  DispatchAction(Sender, 'LearnbarTabsChange');
+  { Learn / Edit / Read / Compose / Tools / Alarm 六个页签切换 }
+  LearnTabChanged(Self, FCollection, FCurrentSlot, LearnbarTabs.TabIndex);
+  WiredAction(Sender, 'LearnbarTabsChange');
 end;
 
 procedure TElWind.LearnbarTabsGetImageIndex(Sender: TObject);
 begin
+  { 页签图标由 ImageList1 决定。.lfm 里这个事件的签名没有 var ImageIndex，
+    所以这里只保留事件调用点，改不了图标。 }
+  WiredAction(Sender, 'LearnbarTabsGetImageIndex');
 end;
 
 procedure TElWind.Link1Click(Sender: TObject);
@@ -1741,8 +1932,15 @@ begin
 end;
 
 procedure TElWind.MIAddToSubsetClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIAddToSubsetClick');
+  { 学习面板 / 学习菜单：Add to subset —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_ADD_SUBSET, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIAddToSubsetClick');
 end;
 
 procedure TElWind.MIAddVideoClick(Sender: TObject);
@@ -1754,17 +1952,23 @@ end;
 
 procedure TElWind.MIAlignCenterClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAlignCenterClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'align-center');
+  WiredAction(Sender, 'MIAlignCenterClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIAlignLeftClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAlignLeftClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'align-left');
+  WiredAction(Sender, 'MIAlignLeftClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIAlignRightClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAlignRightClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'align-right');
+  WiredAction(Sender, 'MIAlignRightClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIAlignmentClick(Sender: TObject);
@@ -1837,8 +2041,15 @@ begin
 end;
 
 procedure TElWind.MIBestForgettingIndexClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIBestForgettingIndexClick');
+  { 学习面板 / 学习菜单：Best forgetting index —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_BEST_FI, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIBestForgettingIndexClick');
 end;
 
 procedure TElWind.MIBrowseBranchClick(Sender: TObject);
@@ -1858,22 +2069,30 @@ end;
 
 procedure TElWind.MICaseCapitalizedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICaseCapitalizedClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'case-sentence');
+  WiredAction(Sender, 'MICaseCapitalizedClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MICaseLowerClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICaseLowerClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'case-lower');
+  WiredAction(Sender, 'MICaseLowerClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MICaseSensitiveClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICaseSensitiveClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'case-sensitive');
+  WiredAction(Sender, 'MICaseSensitiveClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MICaseUpperClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICaseUpperClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'case-upper');
+  WiredAction(Sender, 'MICaseUpperClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MICheckSourceExtrasClick(Sender: TObject);
@@ -1888,7 +2107,9 @@ end;
 
 procedure TElWind.MICleanleadHTMLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICleanleadHTMLClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'clean-lead');
+  WiredAction(Sender, 'MICleanleadHTMLClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIClearReadPointClick(Sender: TObject);
@@ -2067,7 +2288,9 @@ end;
 
 procedure TElWind.MIDecodeUTF8Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDecodeUTF8Click');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'decode-utf8');
+  WiredAction(Sender, 'MIDecodeUTF8Click');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIDecomposeClick(Sender: TObject);
@@ -2076,8 +2299,15 @@ begin
 end;
 
 procedure TElWind.MIDecreasePriorityClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIDecreasePriorityClick');
+  { 学习面板 / 学习菜单：Decrease priority —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_PRIO_DOWN, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIDecreasePriorityClick');
 end;
 
 procedure TElWind.MIDefaultColorClick(Sender: TObject);
@@ -2087,17 +2317,23 @@ end;
 
 procedure TElWind.MIDefaultFontClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDefaultFontClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'font-default');
+  WiredAction(Sender, 'MIDefaultFontClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIDefaultRTLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDefaultRTLClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'rtl-default');
+  WiredAction(Sender, 'MIDefaultRTLClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIDefaultStyleClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDefaultStyleClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'style-default');
+  WiredAction(Sender, 'MIDefaultStyleClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIDeleteAfterTextClick(Sender: TObject);
@@ -2177,8 +2413,15 @@ begin
 end;
 
 procedure TElWind.MIDifficultyAnalysisClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIDifficultyAnalysisClick');
+  { 学习面板 / 学习菜单：Difficulty analysis —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_DIFFICULTY, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIDifficultyAnalysisClick');
 end;
 
 procedure TElWind.MIDismemberClick(Sender: TObject);
@@ -2187,8 +2430,15 @@ begin
 end;
 
 procedure TElWind.MIDismissClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIDismissClick');
+  { 学习面板 / 学习菜单：Dismiss —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_DISMISS, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIDismissClick');
 end;
 
 procedure TElWind.MIDisplayAtClick(Sender: TObject);
@@ -2232,8 +2482,15 @@ begin
 end;
 
 procedure TElWind.MIDrillClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIDrillClick');
+  { 学习面板 / 学习菜单：Drill（只过不写） —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_DRILL, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIDrillClick');
 end;
 
 procedure TElWind.MIDuplicateClick(Sender: TObject);
@@ -2269,7 +2526,9 @@ end;
 
 procedure TElWind.MIEditFontClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditFontClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'font-dialog');
+  WiredAction(Sender, 'MIEditFontClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIEditHitAreaClick(Sender: TObject);
@@ -2283,8 +2542,15 @@ begin
 end;
 
 procedure TElWind.MIEditParamtersClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIEditParamtersClick');
+  { 学习面板 / 学习菜单：Element parameters（打开 uElParamDlg） —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_PARAMS, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIEditParamtersClick');
 end;
 
 procedure TElWind.MIEditReferenceClick(Sender: TObject);
@@ -2294,12 +2560,16 @@ end;
 
 procedure TElWind.MIEditStyleClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditStyleClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'style-edit');
+  WiredAction(Sender, 'MIEditStyleClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIEditStylesheetClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditStylesheetClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'style-editfile');
+  WiredAction(Sender, 'MIEditStylesheetClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIEditingmodeClick(Sender: TObject);
@@ -2330,7 +2600,9 @@ end;
 
 procedure TElWind.MIEncodeUTF8Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEncodeUTF8Click');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'encode-utf8');
+  WiredAction(Sender, 'MIEncodeUTF8Click');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIExtractImageClick(Sender: TObject);
@@ -2345,7 +2617,9 @@ end;
 
 procedure TElWind.MIFilterClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFilterClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'plain-text');
+  WiredAction(Sender, 'MIFilterClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIFirstChildClick(Sender: TObject);
@@ -2377,17 +2651,33 @@ end;
 
 procedure TElWind.MIFontColorClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFontColorClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'font-color');
+  WiredAction(Sender, 'MIFontColorClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIForceRepetitionClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIForceRepetitionClick');
+  { 学习面板 / 学习菜单：Execute repetition —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_REPEAT, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIForceRepetitionClick');
 end;
 
 procedure TElWind.MIForgetClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIForgetClick');
+  { 学习面板 / 学习菜单：Reset / Forget —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_FORGET, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIForgetClick');
 end;
 
 procedure TElWind.MIFramesClick(Sender: TObject);
@@ -2487,8 +2777,15 @@ begin
 end;
 
 procedure TElWind.MIIncreasePriorityClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIIncreasePriorityClick');
+  { 学习面板 / 学习菜单：Increase priority —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_PRIO_UP, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIIncreasePriorityClick');
 end;
 
 procedure TElWind.MIInsertCitationClick(Sender: TObject);
@@ -2503,7 +2800,9 @@ end;
 
 procedure TElWind.MIInsertHorizontalLineClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIInsertHorizontalLineClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'hr');
+  WiredAction(Sender, 'MIInsertHorizontalLineClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIInsertOLEClick(Sender: TObject);
@@ -2522,8 +2821,15 @@ begin
 end;
 
 procedure TElWind.MIJumpIntervalClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIJumpIntervalClick');
+  { 学习面板 / 学习菜单：Reschedule —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_RESCHEDULE, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIJumpIntervalClick');
 end;
 
 procedure TElWind.MILastChildClick(Sender: TObject);
@@ -2532,8 +2838,15 @@ begin
 end;
 
 procedure TElWind.MILaterTodayClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MILaterTodayClick');
+  { 学习面板 / 学习菜单：Later today（挪到队列末尾） —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_LATER_TODAY, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MILaterTodayClick');
 end;
 
 procedure TElWind.MILayoutManagerClick(Sender: TObject);
@@ -2542,8 +2855,15 @@ begin
 end;
 
 procedure TElWind.MILearnBranchClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MILearnBranchClick');
+  { 学习面板 / 学习菜单：Learn branch —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_LEARN_BRANCH, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MILearnBranchClick');
 end;
 
 procedure TElWind.MILinkBackgroundClick(Sender: TObject);
@@ -2578,7 +2898,9 @@ end;
 
 procedure TElWind.MILinkFontClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILinkFontClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'font-dialog');
+  WiredAction(Sender, 'MILinkFontClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MILinkImageClick(Sender: TObject);
@@ -2598,7 +2920,9 @@ end;
 
 procedure TElWind.MILinkStyleClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILinkStyleClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'style-new');
+  WiredAction(Sender, 'MILinkStyleClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MILinkTextToElementNoClick(Sender: TObject);
@@ -2629,8 +2953,15 @@ begin
 end;
 
 procedure TElWind.MILocateExtractsClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MILocateExtractsClick');
+  { 学习面板 / 学习菜单：Locate extracts —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_LOCATE, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MILocateExtractsClick');
 end;
 
 procedure TElWind.MIMailQAClick(Sender: TObject);
@@ -2644,13 +2975,27 @@ begin
 end;
 
 procedure TElWind.MIMemoryStatusClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIMemoryStatusClick');
+  { 学习面板 / 学习菜单：Memory status（S / R / D） —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_MEMORY, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIMemoryStatusClick');
 end;
 
 procedure TElWind.MIMercyClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIMercyClick');
+  { 学习面板 / 学习菜单：Mercy options —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_MERCY, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIMercyClick');
 end;
 
 procedure TElWind.MIModeClick(Sender: TObject);
@@ -2659,8 +3004,15 @@ begin
 end;
 
 procedure TElWind.MIModifyPriorityClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIModifyPriorityClick');
+  { 学习面板 / 学习菜单：Modify priority —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_PRIORITY, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIModifyPriorityClick');
 end;
 
 procedure TElWind.MIMoveElementClick(Sender: TObject);
@@ -2670,12 +3022,16 @@ end;
 
 procedure TElWind.MINewFontClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MINewFontClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'font-dialog');
+  WiredAction(Sender, 'MINewFontClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MINewStyleClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MINewStyleClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'style-new');
+  WiredAction(Sender, 'MINewStyleClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MINextElementClick(Sender: TObject);
@@ -2684,8 +3040,15 @@ begin
 end;
 
 procedure TElWind.MINextRepetitionSIncClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MINextRepetitionSIncClick');
+  { 学习面板 / 学习菜单：Next repetition stability increase —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_NEXT_SINC, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MINextRepetitionSIncClick');
 end;
 
 procedure TElWind.MINextSiblingClick(Sender: TObject);
@@ -2714,8 +3077,15 @@ begin
 end;
 
 procedure TElWind.MIOptimumRepetitionScheduleClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIOptimumRepetitionScheduleClick');
+  { 学习面板 / 学习菜单：Optimum repetition schedule —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_OPTIMUM, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIOptimumRepetitionScheduleClick');
 end;
 
 procedure TElWind.MIOptionsClick(Sender: TObject);
@@ -2724,8 +3094,15 @@ begin
 end;
 
 procedure TElWind.MIOutstandingClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIOutstandingClick');
+  { 学习面板 / 学习菜单：Outstanding queue —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_OUTSTANDING, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIOutstandingClick');
 end;
 
 procedure TElWind.MIParentElementClick(Sender: TObject);
@@ -2735,7 +3112,9 @@ end;
 
 procedure TElWind.MIParseHTMLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIParseHTMLClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'parse-html');
+  WiredAction(Sender, 'MIParseHTMLClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIPasteArticleClick(Sender: TObject);
@@ -2750,7 +3129,9 @@ end;
 
 procedure TElWind.MIPasteHTMLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPasteHTMLClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'paste-html');
+  WiredAction(Sender, 'MIPasteHTMLClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIPasteTemplateClick(Sender: TObject);
@@ -2765,7 +3146,9 @@ end;
 
 procedure TElWind.MIPlainTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPlainTextClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'plain-text');
+  WiredAction(Sender, 'MIPlainTextClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIPlayAtClick(Sender: TObject);
@@ -2781,8 +3164,15 @@ begin
 end;
 
 procedure TElWind.MIPostponeClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIPostponeClick');
+  { 学习面板 / 学习菜单：Postpone（打开 uPostponeDlg） —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_POSTPONE, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIPostponeClick');
 end;
 
 procedure TElWind.MIPresentationmodeClick(Sender: TObject);
@@ -2813,12 +3203,16 @@ end;
 
 procedure TElWind.MIRTLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRTLClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'rtl');
+  WiredAction(Sender, 'MIRTLClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIReadOnlyClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIReadOnlyClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'read-only');
+  WiredAction(Sender, 'MIReadOnlyClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIRecorderPanelClick(Sender: TObject);
@@ -2827,13 +3221,27 @@ begin
 end;
 
 procedure TElWind.MIRemember2Click(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIRemember2Click');
+  { 学习面板 / 学习菜单：Remember（Schedule 菜单） —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_REMEMBER, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIRemember2Click');
 end;
 
 procedure TElWind.MIRememberClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIRememberClick');
+  { 学习面板 / 学习菜单：Remember —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_REMEMBER, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIRememberClick');
 end;
 
 procedure TElWind.MIRememberClozeClick(Sender: TObject);
@@ -2852,8 +3260,15 @@ begin
 end;
 
 procedure TElWind.MIRepetitionsSimulationClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIRepetitionsSimulationClick');
+  { 学习面板 / 学习菜单：Repetitions simulation —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_SIMULATION, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIRepetitionsSimulationClick');
 end;
 
 procedure TElWind.MIRepleatAutoPlayClick(Sender: TObject);
@@ -2872,8 +3287,15 @@ begin
 end;
 
 procedure TElWind.MIResetRepHistClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIResetRepHistClick');
+  { 学习面板 / 学习菜单：Reset repetition history —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_RESET_HIST, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIResetRepHistClick');
 end;
 
 procedure TElWind.MISaveAsDefaultClick(Sender: TObject);
@@ -2935,7 +3357,9 @@ end;
 
 procedure TElWind.MISearchAndReplaceClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISearchAndReplaceClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'replace');
+  WiredAction(Sender, 'MISearchAndReplaceClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MISearchLexiconClick(Sender: TObject);
@@ -2950,7 +3374,9 @@ end;
 
 procedure TElWind.MISearchTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISearchTextClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'find');
+  WiredAction(Sender, 'MISearchTextClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MISearchTextRegistryClick(Sender: TObject);
@@ -3007,8 +3433,15 @@ begin
 end;
 
 procedure TElWind.MISetFIClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MISetFIClick');
+  { 学习面板 / 学习菜单：Forgetting index —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_SET_FI, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MISetFIClick');
 end;
 
 procedure TElWind.MISetReadPointClick(Sender: TObject);
@@ -3027,8 +3460,15 @@ begin
 end;
 
 procedure TElWind.MIShowRepetitionHistoryClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIShowRepetitionHistoryClick');
+  { 学习面板 / 学习菜单：Show repetition history —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_SHOW_HIST, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIShowRepetitionHistoryClick');
 end;
 
 procedure TElWind.MISkipSourceExtrasClick(Sender: TObject);
@@ -3053,7 +3493,9 @@ end;
 
 procedure TElWind.MISpellCheckClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISpellCheckClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'spell-check');
+  WiredAction(Sender, 'MISpellCheckClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MISplitArticleClick(Sender: TObject);
@@ -3124,7 +3566,9 @@ end;
 
 procedure TElWind.MITextAlignmentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITextAlignmentClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'align-cycle');
+  WiredAction(Sender, 'MITextAlignmentClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MITextRegistryClick(Sender: TObject);
@@ -3176,7 +3620,9 @@ end;
 
 procedure TElWind.MITransparentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITransparentClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'transparent');
+  WiredAction(Sender, 'MITransparentClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIUndoClick(Sender: TObject);
@@ -3185,18 +3631,29 @@ begin
 end;
 
 procedure TElWind.MIUndoRepetitionClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIUndoRepetitionClick');
+  { 学习面板 / 学习菜单：Undo repetition —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_UNDO_REP, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIUndoRepetitionClick');
 end;
 
 procedure TElWind.MIUnicodeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUnicodeClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'ansi-unicode');
+  WiredAction(Sender, 'MIUnicodeClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIUnitConversionClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUnitConversionClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'unit-convert');
+  WiredAction(Sender, 'MIUnitConversionClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.MIUnlinkConceptClick(Sender: TObject);
@@ -3245,8 +3702,15 @@ begin
 end;
 
 procedure TElWind.MIWorkloadClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'MIWorkloadClick');
+  { 学习面板 / 学习菜单：Workload —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_WORKLOAD, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIWorkloadClick');
 end;
 
 procedure TElWind.MIYTPlayerVersionClick(Sender: TObject);
@@ -3297,8 +3761,15 @@ begin
 end;
 
 procedure TElWind.NextRepDateClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'NextRepDateClick');
+  { 学习面板 / 学习菜单：显示 / 修改下次复习日期 —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_RESCHEDULE, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'NextRepDateClick');
 end;
 
 procedure TElWind.Nexthierarchyelement1Click(Sender: TObject);
@@ -3322,8 +3793,19 @@ begin
 end;
 
 procedure TElWind.PassClick(Sender: TObject);
+var
+  r: TLearnGradeResult;
 begin
-  DispatchAction(Sender, 'PassClick');
+  { 学习面板：Pass(3) 评分 -> smsched.ApplyReview -> 两阶段落盘 -> 跳下一张 }
+  if LearnGrade(Self, FCollection, FCurrentSlot, LRN_PASS, r) then
+  begin
+    if r.NextSlot > 0 then
+      ShowElement(r.NextSlot)
+    else if LearnSessionActive then
+      LearnStop(Self);
+  end;
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'PassClick');
 end;
 
 procedure TElWind.PickCollectionClick(Sender: TObject);
@@ -3333,7 +3815,9 @@ end;
 
 procedure TElWind.PlainTextBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'PlainTextBtnClick');
+  { 格式化：真实实现在 smelwindfmt（界面刷新也在里面） }
+  ElWindFmtRun(Self, FCollection, FCurrentSlot, 'clear-format');
+  WiredAction(Sender, 'PlainTextBtnClick');   { 保留原来的 DispatchAction 调用点 }
 end;
 
 procedure TElWind.Previoushierarchyelement1Click(Sender: TObject);
@@ -3343,8 +3827,15 @@ begin
 end;
 
 procedure TElWind.PriorityBtnClick(Sender: TObject);
+var
+  nslot: Integer;
 begin
-  DispatchAction(Sender, 'PriorityBtnClick');
+  { 学习面板 / 学习菜单：打开元素优先级对话框（Alt+P） —— 实现在 smelwindlearn }
+  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_PRIORITY, nslot);
+  if nslot > 0 then
+    ShowElement(nslot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'PriorityBtnClick');
 end;
 
 procedure TElWind.ProfilerClick(Sender: TObject);
@@ -3408,7 +3899,10 @@ end;
 
 procedure TElWind.StopClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'StopClick');
+  { 停止学习：结束会话，把 learnbar / 评分面板收起来 }
+  LearnStop(Self);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'StopClick');
 end;
 
 procedure TElWind.Tab1Click(Sender: TObject);
@@ -3755,7 +4249,9 @@ end;
 
 procedure TElWind.ShowElement(ASlot: Integer);
 var
-  body: string;
+  body, emsg: string;
+  els: TSMElements;
+  visuals: Integer;
 begin
   FCurrentSlot := ASlot;
   if FHtml = nil then
@@ -3767,6 +4263,29 @@ begin
     UpdateCaption;
     Exit;
   end;
+  { Q7：新 Topic/Item 在 Contents 里只写了标题（componPos = -1），正文组件
+    是第一次打开元素窗口时补出来的。这里自动补一个空 HTML 组件组，只试一次
+    （FEnsureTriedSlot），失败就留在日志里，不反复写盘。 }
+  try
+    els := FCollection.Elements;
+    if (ASlot >= 1) and (ASlot <= Length(els)) and
+      (els[ASlot - 1].TitleId <> SM_FREE_TITLE_ID) and
+      (els[ASlot - 1].ComponPos < 0) and
+      ((els[ASlot - 1].ElementType = SM_TYPE_TOPIC) or
+       (els[ASlot - 1].ElementType = SM_TYPE_ITEM)) and
+      (FEnsureTriedSlot <> ASlot) then
+    begin
+      FEnsureTriedSlot := ASlot;
+      if EnsureBodyComponent(FCollection, ASlot, emsg) then
+        LogNav(Format('Q7 auto body component slot=%d: %s', [ASlot, emsg]))
+      else
+        LogNav(Format('Q7 auto body component slot=%d FAILED: %s',
+          [ASlot, emsg]));
+    end;
+  except
+    on E: Exception do
+      LogNav('Q7 auto body component EXCEPTION: ' + E.ClassName + ': ' + E.Message);
+  end;
   body := '';
   try
     body := FCollection.ElementBodyBySlot(ASlot);
@@ -3774,30 +4293,44 @@ begin
     on E: Exception do
       body := '';
   end;
-  if Trim(body) = '' then
-    body := '(element at slot ' + IntToStr(ASlot) + ' has no text body)';
   FCurrentBody := body;          { 选区偏移的基准：这份正文的「可见码点」 }
+  { Q4：遍历组件组，把 image / shape 画在正文面板上层 }
+  visuals := RebuildComponentVisuals;
+  if Trim(body) = '' then
+  begin
+    if (visuals > 0) or ElementHasHtmlComponent(ASlot) then
+      { 有媒体组件 / 已经有空的 HTML 正文组件：不再显示「no text body」占位 }
+      body := ''
+    else
+      body := '(element at slot ' + IntToStr(ASlot) + ' has no text body)';
+  end;
   FHtml.SetHtmlFromStr(BodyToHtml(body));
   { 组件菜单的作用对象：左侧运行时组件条跟着当前元素刷新 }
   ElWindRefreshCompBar(Self, FCollection, ASlot);
   UpdateCaption;
-  LogNav(Format('show slot=%d type=%s bytes=%d caption=[%s]',
-    [ASlot, SlotTypeName(ASlot), Length(body), Caption]));
+  LogNav(Format('show slot=%d type=%s bytes=%d visuals=%d caption=[%s]',
+    [ASlot, SlotTypeName(ASlot), Length(body), visuals, Caption]));
 end;
 
 procedure TElWind.LoadCollection(const ARoot: string);
 var
   slot: Integer;
 begin
+  ClearComponentVisuals;
   if FCollection <> nil then
     FreeAndNil(FCollection);
+  if FMediaProvider <> nil then
+    FMediaProvider.Collection := nil;
   FContents := nil;
   FElems := nil;
   FOrder := nil;
   FCurrentSlot := 0;
+  FEnsureTriedSlot := 0;
   FRoot := ARoot;
   FCollName := ExtractFileName(ExcludeTrailingPathDelimiter(ARoot));
   FCollection := TSMCollection.Create(ARoot);
+  if FMediaProvider <> nil then
+    FMediaProvider.Collection := FCollection;
   try
     if not FCollection.Load then
       LogNav('LoadCollection: Load returned False for ' + ARoot);
@@ -4444,7 +4977,459 @@ begin
   end;
 end;
 
+{ ------------------------------------------------------------------ Q4 媒体 }
+{ 组件的几何字段是 0..10000 的虚拟画布（GEO_SINGLE = 100,200,9700,9300），
+  ElMediaComponentRect 按 ScrollBox1 的客户区换算成像素。 }
+
+procedure TElWind.ClearComponentVisuals;
+var
+  i: Integer;
+begin
+  FVisualSlot := 0;
+  if FVisuals = nil then
+    Exit;
+  for i := 0 to FVisuals.Count - 1 do
+    TObject(FVisuals[i]).Free;
+  FVisuals.Clear;
+end;
+
+procedure TElWind.LayoutComponentVisuals;
+var
+  i, w, h: Integer;
+  v: TElMediaVisual;
+  r: TRect;
+begin
+  if (FVisuals = nil) or (ScrollBox1 = nil) then
+    Exit;
+  w := ScrollBox1.ClientWidth;
+  h := ScrollBox1.ClientHeight;
+  if w < 8 then
+    w := 8;
+  if h < 8 then
+    h := 8;
+  for i := 0 to FVisuals.Count - 1 do
+  begin
+    v := TElMediaVisual(FVisuals[i]);
+    r := ElMediaComponentRect(v.Geo, w, h);
+    v.Control.SetBounds(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+    { TImage/TShape 是 TGraphicControl（不是窗口），会被窗口化的 FHtml 盖住；
+      所以每个媒体组件都包在一个 TPanel（TWinControl）里，Control 指外框。 }
+    v.Control.BringToFront;
+  end;
+end;
+
+function TElWind.RebuildComponentVisuals: Integer;
+var
+  specs: TSMCompSpecs;
+  cpos, i: Integer;
+  path: string;
+  img: TImage;
+  host: TPanel;
+  v: TElMediaVisual;
+begin
+  Result := 0;
+  ClearComponentVisuals;
+  if (FCollection = nil) or (FCurrentSlot < 1) or (FVisuals = nil) or
+    (ScrollBox1 = nil) then
+    Exit;
+  if not ElWindReadComponents(FCollection, FCurrentSlot, specs, cpos) then
+  begin
+    LogNav(Format('Q4 slot %d: component group unreadable', [FCurrentSlot]));
+    Exit;
+  end;
+  if cpos < 0 then
+  begin
+    LogNav(Format('Q4 slot %d: componPos=-1 (no component group)',
+      [FCurrentSlot]));
+    Exit;
+  end;
+  FVisualSlot := FCurrentSlot;
+  for i := 0 to High(specs) do
+  begin
+    if not ElMediaDisplayAtWanted(specs[i].Geo.DisplayAt) then
+      Continue;
+    v := nil;
+    case specs[i].TypeHeader of
+      SM_COMP_IMAGE:
+        begin
+          if not ElMediaImagePath(FCollection, specs[i].RegistryId, path) then
+          begin
+            LogNav(Format('Q4 slot %d comp#%d image rid=%d: file not found',
+              [FCurrentSlot, i + 1, specs[i].RegistryId]));
+            Continue;
+          end;
+          host := TPanel.Create(Self);
+          host.Parent := ScrollBox1;
+          host.BevelOuter := bvNone;
+          host.Color := clWhite;
+          host.Caption := '';
+          img := TImage.Create(host);
+          img.Parent := host;
+          img.Align := alClient;
+          img.Stretch := True;
+          { 原版 image 组件按组件宽度等比缩放（320x200 的图在 2062x9434 的矩形里
+            显示成 247x154，不是拉满）。 } 
+          img.Proportional := True;
+          img.Center := False;
+          try
+            img.Picture.LoadFromFile(path);
+          except
+            on E: Exception do
+            begin
+              LogNav(Format('Q4 slot %d comp#%d image load %s failed: %s',
+                [FCurrentSlot, i + 1, path, E.Message]));
+              host.Free;
+              Continue;
+            end;
+          end;
+          host.Hint := Format('Image component #%d - %s',
+            [i + 1, ExtractFileName(path)]);
+          v := TElMediaVisual.Create;
+          v.Control := host;
+          v.Geo := specs[i].Geo;
+          LogNav(Format('Q4 slot %d comp#%d image ok: %s (%dx%d)',
+            [FCurrentSlot, i + 1, path, img.Picture.Width,
+             img.Picture.Height]));
+        end;
+      SM_COMP_SHAPE:
+        begin
+          host := TPanel.Create(Self);
+          host.Parent := ScrollBox1;
+          host.BevelOuter := bvNone;
+          host.BorderStyle := bsSingle;
+          host.Color := clWhite;
+          host.Caption := '';
+          v := TElMediaVisual.Create;
+          v.Control := host;
+          v.Geo := specs[i].Geo;
+          LogNav(Format('Q4 slot %d comp#%d shape (geometry only)',
+            [FCurrentSlot, i + 1]));
+        end;
+      SM_COMP_HTML, SM_COMP_TEXT, SM_COMP_RTF:
+        ; { 正文由 FHtml 显示；多个 HTML 组件的完整排版留到下一轮 }
+    else
+      LogNav(Format('Q4 slot %d comp#%d type %s not rendered',
+        [FCurrentSlot, i + 1, ElMediaComponentKind(specs[i].TypeHeader)]));
+    end;
+    if v <> nil then
+    begin
+      v.Control.Visible := True;
+      FVisuals.Add(v);
+      Inc(Result);
+    end;
+  end;
+  LayoutComponentVisuals;
+  if Result > 0 then
+    LogNav(Format('Q4 slot %d: %d component visual(s)',
+      [FCurrentSlot, Result]));
+end;
+
+{ ------------------------------------------------------------------ Q5 窗口 }
+procedure TElWind.ClampToWorkArea;
+var
+  waL, waT, waW, waH: Integer;
+begin
+  waL := Screen.WorkAreaLeft;
+  waT := Screen.WorkAreaTop;
+  waW := Screen.WorkAreaWidth;
+  waH := Screen.WorkAreaHeight;
+  if (waW <= 0) or (waH <= 0) then
+    Exit;
+  if Height > waH - 8 then
+    Height := waH - 8;
+  if Width > waW - 8 then
+    Width := waW - 8;
+  if Left < waL then
+    Left := waL;
+  if Top < waT then
+    Top := waT;
+  if Left + Width > waL + waW then
+    Left := waL + waW - Width;
+  if Top + Height > waT + waH then
+    Top := waT + waH - Height;
+end;
+
+{ 底部固定 64px 给 Learn / Add new，正文 ScrollBox 自适应剩余高度。
+  只做运行时布局，.lfm 不动。 }
+procedure TElWind.LayoutBottomBar;
+const
+  BOTTOM_H = 64;
+var
+  bodyH, btnTop: Integer;
+begin
+  if ScrollBox1 = nil then
+    Exit;
+  bodyH := ClientHeight - ScrollBox1.Top - BOTTOM_H;
+  if bodyH < 80 then
+    bodyH := 80;
+  ScrollBox1.Align := alNone;
+  ScrollBox1.Anchors := [akLeft, akTop, akRight, akBottom];
+  ScrollBox1.SetBounds(0, ScrollBox1.Top, ClientWidth, bodyH);
+  btnTop := ClientHeight - 58;
+  if Learn <> nil then
+  begin
+    Learn.Visible := True;
+    Learn.SetBounds(8, btnTop, 220, 52);
+  end;
+  if AddNew <> nil then
+  begin
+    AddNew.Visible := True;
+    AddNew.SetBounds(236, btnTop, 165, 52);
+  end;
+  if CancelShowAnswer <> nil then
+    CancelShowAnswer.Visible := False;
+  LayoutComponentVisuals;
+end;
+
+{ 元素是否已经有一个 registryId > 0 的 HTML 组件（= 有正文载体）。
+  Q7 补完组件后正文还是空串，这时不该再显示「no text body」占位。 }
+function TElWind.ElementHasHtmlComponent(ASlot: Integer): Boolean;
+var
+  specs: TSMCompSpecs;
+  cpos, i: Integer;
+begin
+  Result := False;
+  if (FCollection = nil) or (ASlot < 1) then
+    Exit;
+  if not ElWindReadComponents(FCollection, ASlot, specs, cpos) then
+    Exit;
+  for i := 0 to High(specs) do
+    if (specs[i].TypeHeader = SM_COMP_HTML) and (specs[i].RegistryId > 0) then
+      Exit(True);
+end;
+
+{ ------------------------------------------------------------------ Q6 关闭 }
+function TElWind.GetCollectionOpen: Boolean;
+begin
+  Result := FCollection <> nil;
+end;
+
+procedure TElWind.NotifyCollectionClosed;
+begin
+  { 主窗口的 FMenuRoot / SyncMenuState 只有它自己知道。uSMMain 有
+    CloseCollectionRoot（CollectionOpened 的对称方法），这里只是通知它
+    「集合没了」；它顺便 Hide 窗口，所以调用方要恢复 Caption。 }
+  if SMMain = nil then
+    Exit;
+  if SMMain.OpenCollectionRoot = '' then
+    Exit;
+  SMMain.CloseCollectionRoot;
+end;
+
+procedure TElWind.CloseCollection;
+var
+  freed: Boolean;
+begin
+  if FClosingCollection then
+    Exit;
+  FClosingCollection := True;
+  try
+    ClearComponentVisuals;
+    freed := FCollection <> nil;
+    if FCollection <> nil then
+    begin
+      FreeAndNil(FCollection);
+      LogNav('CloseCollection: TSMCollection freed');
+    end;
+    FContents := nil;
+    FElems := nil;
+    FOrder := nil;
+    FCurrentSlot := 0;
+    FRoot := '';
+    FCollName := '';
+    FCurrentBody := '';
+    FEnsureTriedSlot := 0;
+    if FMediaProvider <> nil then
+      FMediaProvider.Collection := nil;
+    if FHtml <> nil then
+      FHtml.SetHtmlFromStr('<html><body><p style="color:#808080">' +
+        'SuperMemo 19 rebuild - no collection loaded.</p></body></html>');
+    UpdateCaption;
+    Caption := 'Element Window';
+    NotifyCollectionClosed;
+    Caption := 'Element Window';
+    LogNav(Format('CloseCollection: done (had collection=%s, slot=%d)',
+      [BoolToStr(freed, True), FCurrentSlot]));
+  finally
+    FClosingCollection := False;
+  end;
+end;
+
+{ ------------------------------------------------------------------ Q7 正文 }
+{ 补一个空 HTML 组件组。三个文件一次 CommitFiles 落盘：
+    info\ElementInfo.dat   元素记录 +6 = 新组偏移
+    info\compon.dat        末尾追加一个 HTML 组件组
+    registry\Text.*         一个新的空文本成员（组件 registryId 指向它） }
+function TElWind.EnsureBodyComponent(AColl: TSMCollection; Slot: Integer;
+  out Message: string): Boolean;
+
+  function LoadBytes(const APath: string; out Data: TBytes): Boolean;
+  var
+    fs: TFileStream;
+  begin
+    Result := False;
+    SetLength(Data, 0);
+    if not FileExists(APath) then
+      Exit;
+    try
+      fs := TFileStream.Create(APath, fmOpenRead or fmShareDenyWrite);
+      try
+        SetLength(Data, fs.Size);
+        if fs.Size > 0 then
+          fs.ReadBuffer(Data[0], fs.Size);
+      finally
+        fs.Free;
+      end;
+      Result := True;
+    except
+      SetLength(Data, 0);
+      Result := False;
+    end;
+  end;
+
+var
+  root, infoPath, componPath, htmPath, rtxPath, memPath, lstPath,
+  ptrPath: string;
+  info, compon, block, rec, tb, rtx, mem, lst, ptr: TBytes;
+  headers: array of Word;
+  geos: array of TSMComponentGeometry;
+  rids: array of LongInt;
+  reserved: TBytes;
+  writes: TSMFileWrites;
+  pos, rid, slotOfs, recCount: Integer;
+  err: string;
+
+  procedure AddWrite(const APath: string; const AData: TBytes);
+  var
+    k: Integer;
+  begin
+    k := Length(writes);
+    SetLength(writes, k + 1);
+    writes[k].Path := APath;
+    writes[k].Data := AData;
+  end;
+
+begin
+  Result := False;
+  Message := '';
+  if AColl = nil then
+  begin
+    Message := 'no collection';
+    Exit;
+  end;
+  if Slot < 1 then
+  begin
+    Message := Format('invalid slot %d', [Slot]);
+    Exit;
+  end;
+  root := IncludeTrailingPathDelimiter(AColl.Root);
+  infoPath := root + 'info' + PathDelim + 'ElementInfo.dat';
+  componPath := root + 'info' + PathDelim + 'compon.dat';
+  htmPath := root + 'elements' + PathDelim + IntToStr(Slot) + '.HTM';
+  rtxPath := root + 'registry' + PathDelim + 'Text.rtx';
+  memPath := root + 'registry' + PathDelim + 'Text.mem';
+  lstPath := root + 'registry' + PathDelim + 'Text.lst';
+  ptrPath := root + 'registry' + PathDelim + 'Text.ptr';
+
+  if not LoadBytes(infoPath, info) then
+  begin
+    Message := 'cannot read info\ElementInfo.dat';
+    Exit;
+  end;
+  if (Length(info) mod SM_ELEMENT_SIZE) <> 0 then
+  begin
+    Message := 'ElementInfo.dat is not a whole number of 118-byte records';
+    Exit;
+  end;
+  recCount := Length(info) div SM_ELEMENT_SIZE;
+  if Slot > recCount then
+  begin
+    Message := Format('slot %d is beyond ElementInfo.dat (%d records)',
+      [Slot, recCount]);
+    Exit;
+  end;
+  slotOfs := (Slot - 1) * SM_ELEMENT_SIZE;
+  SetLength(rec, SM_ELEMENT_SIZE);
+  Move(info[slotOfs], rec[0], SM_ELEMENT_SIZE);
+  if PInteger(@rec[EI_TITLE_ID])^ = SM_FREE_TITLE_ID then
+  begin
+    Message := Format('slot %d is an empty slot', [Slot]);
+    Exit;
+  end;
+  pos := PInteger(@rec[EI_COMPON_POS])^;
+  if pos >= 0 then
+  begin
+    Message := Format('slot %d already has a component group at %d',
+      [Slot, pos]);
+    Result := True;
+    Exit;
+  end;
+
+  if not LoadBytes(componPath, compon) then
+    SetLength(compon, 0);
+  if not LoadBytes(rtxPath, rtx) then
+    SetLength(rtx, 0);
+  if not LoadBytes(memPath, mem) then
+    SetLength(mem, 0);
+  if not LoadBytes(lstPath, lst) then
+    SetLength(lst, 0);
+  if not LoadBytes(ptrPath, ptr) then
+    SetLength(ptr, 0);
+
+  { 空正文 = 空 Text 注册表成员 }
+  SetLength(tb, 0);
+  try
+    rid := smtextreg.AddTextLinked(rtx, mem, lst, ptr, tb, Slot);
+  except
+    on E: Exception do
+    begin
+      Message := 'text registry write failed: ' + E.Message;
+      Exit;
+    end;
+  end;
+
+  SetLength(headers, 1);
+  SetLength(geos, 1);
+  SetLength(rids, 1);
+  headers[0] := smcomponwr.SM_HTML_HEADER;
+  geos[0] := smcomponwr.GEO_SINGLE;
+  rids[0] := rid;
+  reserved := smcomponwr.StandardReserved;
+  try
+    block := smcomponwr.BuildBlockEx(Slot, headers, geos, rids, reserved);
+    pos := smcomponwr.AppendBlock(compon, block);
+  except
+    on E: Exception do
+    begin
+      Message := 'component block write failed: ' + E.Message;
+      Exit;
+    end;
+  end;
+
+  PInteger(@info[slotOfs + EI_COMPON_POS])^ := pos;
+  SetLength(writes, 0);
+  AddWrite(infoPath, info);
+  AddWrite(componPath, compon);
+  { 原版读正文优先用 elements\<slot>.HTM；空正文也要把这份显示缓存同步成
+    空文件，否则旧文件里的残留文字会被原版显示出来。 }
+  AddWrite(htmPath, tb);
+  AddWrite(rtxPath, rtx);
+  AddWrite(memPath, mem);
+  AddWrite(lstPath, lst);
+  AddWrite(ptrPath, ptr);
+  if not smextract.CommitFiles(writes, err) then
+  begin
+    Message := 'commit failed: ' + err;
+    Exit;
+  end;
+  Message := Format('added HTML component group at %d, text member %d',
+    [pos, rid]);
+  LogNav(Format('Q7 EnsureBodyComponent slot=%d: %s', [Slot, Message]));
+  Result := True;
+end;
+
 initialization
   if GetClass('TElWind') = nil then
     RegisterClass(TElWind);
+
 end.
