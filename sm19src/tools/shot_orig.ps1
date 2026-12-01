@@ -8,6 +8,30 @@ param(
 # is a Delphi TToolBar with drawn toolbuttons, so it is answered with a real
 # mouse click on the "Yes" toolbutton. Then the screen is captured.
 # Only the process started here is closed.
+#
+# ============================================================================
+# SAFETY GUARDS  (added after an incident where the original SuperMemo opened
+# the DEFAULT collection instead of the requested copy and rewrote its
+# collection.ini / history.sub / Outstanding.sub / stats/*)
+#
+#   1. $Collection must be an existing directory.
+#   2. It must NOT resolve under C:\supermemo\systems  (the pristine originals).
+#   3. The argument is quoted, so paths with spaces still reach the right file.
+#
+# If the original still opens something else, it will be visible in the
+# "element window title" line and the script aborts without touching originals.
+# ============================================================================
+
+$ErrorActionPreference = 'Stop'
+
+$collectionFull = [System.IO.Path]::GetFullPath($Collection).TrimEnd('\')
+if (-not (Test-Path -LiteralPath $collectionFull -PathType Container)) {
+  throw "SAFETY: collection folder does not exist: $collectionFull"
+}
+$forbidden = [System.IO.Path]::GetFullPath('C:\supermemo\systems').TrimEnd('\')
+if ($collectionFull.StartsWith($forbidden, [System.StringComparison]::OrdinalIgnoreCase)) {
+  throw "SAFETY: refusing to open an ORIGINAL collection ($collectionFull). Copy it somewhere else first."
+}
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
@@ -105,8 +129,8 @@ function SaveScreen([string]$out) {
   SaveRect $b.X $b.Y $b.Width $b.Height $out
 }
 
-$p = Start-Process -FilePath 'C:\supermemo\sm19.exe' -ArgumentList $Collection -WorkingDirectory 'C:\supermemo' -PassThru
-"pid=$($p.Id)"
+$p = Start-Process -FilePath 'C:\supermemo\sm19.exe' -ArgumentList ('"' + $collectionFull + '"') -WorkingDirectory 'C:\supermemo' -PassThru
+"pid=$($p.Id)  target=$collectionFull"
 
 # 1) 等 Question 对话框稳定出现，然后点它的 "Yes" 工具按钮
 $seen = 0
@@ -153,6 +177,20 @@ for ($i = 0; $i -lt 40; $i++) {
   }
   $el = @($wins | Where-Object { $_.Vis -and $_.Cls -eq 'TElWind' -and $_.Txt.Length -gt 0 })
   if ($el.Count -gt 0) { $elH = $el[0].H; "element window title: $($el[0].Txt)"; break }
+}
+
+# --- SAFETY: the original may ignore the argument and open its default
+# collection. Detect that immediately and kill the process before it writes.
+if ($elH -ne [IntPtr]::Zero) {
+  $elTitle = (GetWinText $elH)
+  $wantLeaf = Split-Path $collectionFull -Leaf
+  if ($elTitle -notmatch [regex]::Escape($wantLeaf)) {
+    if (-not $p.HasExited) { $p.Kill() }
+    throw "SAFETY: original opened the WRONG collection. wanted='$wantLeaf' element-window-title='$elTitle'. Process killed before it could write."
+  }
+} elseif (-not $p.HasExited) {
+  $p.Kill()
+  throw "SAFETY: element window never appeared; killed the process."
 }
 
 GetAppWindows $p.Id | ForEach-Object { "win vis=$($_.Vis) cls=$($_.Cls) title=$($_.Txt)" }
