@@ -1,0 +1,54 @@
+
+
+=========================
+=== FUN_a660e0 body=193
+=========================
+
+void FUN_00a660e0(int param_1)
+
+{
+  undefined4 uVar1;
+  uint uVar2;
+  undefined4 *in_FS_OFFSET;
+  undefined4 uStack_24;
+  undefined1 *puStack_20;
+  undefined1 *puStack_1c;
+  
+  puStack_1c = (undefined1 *)((int)register0x00000010 + -4);
+  puStack_20 = &LAB_00a6619a;
+  uStack_24 = *in_FS_OFFSET;
+  *in_FS_OFFSET = &uStack_24;
+  if (*PTR_DAT_00c1cebc == '\0') {
+    *in_FS_OFFSET = uStack_24;
+  }
+  else {
+    uVar2 = FUN_00a73224(DAT_00d1d550);
+    if (uVar2 == *(ushort *)(param_1 + 0x440)) {
+      *in_FS_OFFSET = uStack_24;
+    }
+    else if (*(int *)(*(int *)(DAT_00d1d550 + 0x7a) + 5) == 0) {
+      *in_FS_OFFSET = uStack_24;
+    }
+    else {
+      FUN_00b8b0dc(L"Auto sorting repetitions");
+      uVar1 = *(undefined4 *)PTR_DAT_00c1e370;
+      FUN_0096a110(1);
+      FUN_0094f15c(*(undefined4 *)PTR_DAT_00c1e2e4);
+      FUN_00b8b0dc(0);
+      *in_FS_OFFSET = uVar1;
+    }
+  }
+  return;
+}
+
+
+
+
+=========================
+=== FUN_a65d18 body=?
+=========================
+
+
+=========================
+=== FUN_a65f00 body=?
+=========================
