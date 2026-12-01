@@ -26,7 +26,8 @@ program testlearnreal;
 
 uses
   Interfaces, Classes, SysUtils, StrUtils, DateUtils, Forms, Math,
-  smcollection, smsched, smnumcodec, smitem, smtopic, smelwindlearn, uLearnForm;
+  smcollection, smsched, smnumcodec, smitem, smtopic, smelwindlearn, uLearnForm,
+  smrealfactor;
 
 const
   SM_ELEM = 118;
@@ -596,6 +597,8 @@ var
   nslot, posBefore, posAfter, total: Integer;
   pct: Double;
   msg: string;
+  ExpIv: Integer;
+  ExpR, ExpAF: Double;
 begin
   Rep.Note('');
   Rep.Note('=== 5. Topic: repeat writes grade 5; Done clears the schedule ===');
@@ -628,11 +631,19 @@ begin
     Format('%d', [res.Grade]), res.Grade = LRN_BRIGHT);
   Rep.Check('Topic repeat: +12 reps = old+1', Format('%d->%d', [info.Reps, post.Reps]),
     post.Reps = info.Reps + 1);
-  Rep.Check('Topic repeat: +16 interval = ceil(old * AF_before)',
+  { 2026-12-02：Topic 走自己的实测公式（TOPIC_INTERVAL_RULE.md），
+    不再套 Item 的 ceil(old×AF) 与 1.2 锚点。
+      间隔 = Round(old × AF_before) + J     （本测试已把 J 关掉，见程序入口）
+      AF'  = AF + (AF − 1.01) × r/(r+15)，r = new/old
+    用 smrealfactor 的同一套函数算期望值，避免测试里再抄一遍公式。 }
+  ExpIv := Round(Max(info.Interval, 1) * Max(info.AF, 1.01));
+  Rep.Check('Topic repeat: +16 interval = Round(old * AF_before)',
     Format('%d', [Round(post.Interval)]),
-    Round(post.Interval) = Round(CeilDays(Max(info.Interval, 1) * Max(info.AF, 1))));
-  Rep.Check('Topic repeat: +28..+33 == EncodeAF(1.2+(AF-1.2)*F(5))',
-    Format('%.13f', [post.AF]), Byte6Equal(after, SM_AF_OFFSET, AfFormula(info.AF, gBright)));
+    Round(post.Interval) = ExpIv);
+  ExpR := post.Interval / Max(info.Interval, 1);
+  ExpAF := TopicNextAF(Max(info.AF, 1.01), ExpR);
+  Rep.Check('Topic repeat: +28..+33 == EncodeAF(AF + (AF-1.01)*r/(r+15))',
+    Format('%.13f', [post.AF]), Abs(post.AF - ExpAF) < 1e-9);
   if LastHistoryGrade(ARoot, id, hgrade, hrep) then
     Rep.Check('Topic repeat: history +24 == 5', Format('%d', [hgrade]),
       (id = slot) and (hgrade = LRN_BRIGHT))
@@ -832,6 +843,12 @@ var
   outName: string;
 
 begin
+  { 本测试断言 Topic 的**名义**间隔（Round(old x AF)），
+    而 smrealfactor 的 Topic 扰动默认是 0..3（打开的，因为关掉会让 Topic 卡在 1 天）。
+    所以这里显式关掉，保证断言可复现。 }
+  smrealfactor.TopicJitterMin := 0;
+  smrealfactor.TopicJitterMax := 0;
+
   Rep := TReport.Create;
   root := '';
   mode := '--self';

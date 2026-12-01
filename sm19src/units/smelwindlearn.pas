@@ -22,23 +22,38 @@ unit smelwindlearn;
          其余字节不动）；字段编解码用 smsched.ReadSchedInfo / WriteSchedInfo。
 
   ── 调度后端：真实 SM-19 算法（第八轮，替换掉 FSRS-6） ────────────────
-  A-Factor：**直接调 units/smitem.pas 的 ScheduleNext**（实测逐位到 1e-9，
-        不在本单元重写一份）：
-            AF' = 1.2 + (AF − 1.2) × F(grade)
-            F(5)=1.001748520  F(4)=0.510046064  F(3)=0.408243457
-            F(1)=0.150000000  F(2)=0.279121729（未实测，F(1)..F(3) 内插）
-  interval：名义值 ceil(old × AF)（评分 Bad 重置回 1 天）。
-        原版还有 0~2 天随机扰动，**尚未完全解出**，所以做成开关
-        LrnIntervalJitter，默认关闭（确定性优先、可逐位验收）。
-        独立证据：探针 exp12（干净退出）old=1 / AF=3.92 / Great -> 4.0 天，
-        与 ceil(1 × 3.92) = 4 逐位相同（ITEM_SCHEDULING_REPORT §2.4）。
-  +34 倍率：new / old，由 smsched.WriteSchedInfo 写。
-  评分映射：原版 5 档数值就是我们的 5 档 —— Great 5 / Good 4 / Pass 3 /
-        Fail 2 / Bad 1（原版界面从左到右 Great..Bad；uLearnForm.SMGradeName
-        把 5 叫 Bright，只是命名不同）。
-        写进 RepetitionHistory **+24** 的是原始 5 档（不是 FSRS 1..4）。
-  Topic：原版学习条没有 5 档评分，重复/Done 一律写 grade=5；Done 还要清
-        +12/+16/+34、清阅读点、priority 挪到最后（见 LrnTopicDone）。
+  **Item 和 Topic 是两套独立算法，入口在 LearnGrade 分流**：
+
+  Item（LearnApplyRealGrade，第七/八轮解出）：
+    A-Factor：**直接调 units/smitem.pas 的 ScheduleNext**（实测逐位到 1e-9，
+          不在本单元重写一份）：
+              AF' = 1.2 + (AF − 1.2) × F(grade)
+              F(5)=1.001748520  F(4)=0.510046064  F(3)=0.408243457
+              F(1)=0.150000000  F(2)=0.279121729（未实测，F(1)..F(3) 内插）
+    interval：名义值 ceil(old × AF)（评分 Bad 重置回 1 天）。
+          原版还有 0~2 天随机扰动，**尚未完全解出**，所以做成开关
+          LrnIntervalJitter，默认关闭（确定性优先、可逐位验收）。
+          独立证据：探针 exp12（干净退出）old=1 / AF=3.92 / Great -> 4.0 天，
+          与 ceil(1 × 3.92) = 4 逐位相同（ITEM_SCHEDULING_REPORT §2.4）。
+    +34 倍率：new / old，由 smsched.WriteSchedInfo 写。
+    评分映射：原版 5 档数值就是我们的 5 档 —— Great 5 / Good 4 / Pass 3 /
+          Fail 2 / Bad 1（原版界面从左到右 Great..Bad；uLearnForm.SMGradeName
+          把 5 叫 Bright，只是命名不同）。
+          写进 RepetitionHistory **+24** 的是原始 5 档（不是 FSRS 1..4）。
+
+  Topic（LearnRepeatTopic，本轮 W1 校正；公式在 smrealfactor）：
+    间隔：new = Round(old × AF_before) + J     J ∈ [-1..3]
+     AF ：AF' = AF + (AF − 1.01) × r/(r+15)    r = new/old（写回 +34）
+          **锚点是 1.01，不是 Item 的 1.2**（TOPIC_INTERVAL_RULE.md，24/25 步、
+          16 个 AF 点 1e-12）。旧的实现把 Topic 塞进 Item 路径——ceil 和 1.2
+          两处都错，还会被 WriteSchedInfo 把 AF 从 1.181475 夹成 1.2。
+    扰动 J 的分布未解（原版是按进程推进的小整数伪随机序列），
+          smrealfactor.TopicJitterMin/Max 默认 0 = 关（确定性优先）。
+    Topic 没有 5 档评分：重复/Done 一律写 grade=5。
+    Done 还要清 +12/+16/+34、清阅读点、priority 挪到最后（见 LrnTopicDone）；
+    Forget 只清 +12/+16/+34、AF 不动（见 LrnResetSchedule）。
+    Done / Forget / Repeat 都会追加一条 RepetitionHistory 并把 +40 指向新行
+    （+40 是「该元素最后一条历史记录的 1-based 行号」，不是元素 ID）。
 
   ── 标签口径（.lfm 里这几个 TLabel 的原始文字作对照） ──────────────
     PriorityPercent  '11%'          <- 100 * index / (n-1)，index 是 priority.sub 下标
@@ -203,11 +218,25 @@ function LearnPreviewGrade(AColl: TSMCollection; ASlot, ASMGrade: Integer;
 
 { ══════════════════════════════════════════ 真实 SM-19 调度（纯计算） }
 
-{ 118 字节元素记录 + SM 五档评分 -> 新记录（不落盘）。
+{ 118 字节元素记录 + SM 五档评分 -> 新记录（不落盘）—— **只给 Item 用**。
   A-Factor 走 smitem.ScheduleNext（实测 1e-9），interval 走名义 ceil(old × AF)。
-  只改 +12/+13/+16/+17/+28..+39，其余字节原样保留。 }
+  只改 +12/+13/+16/+17/+28..+39，其余字节原样保留。
+  Topic 不要走这里：Topic 是另一套算法（Round + 锚点 1.01），见 LearnRepeatTopic。 }
 function LearnApplyRealGrade(const ARec: TBytes; ASMGrade: Integer;
   out ANewRec: TBytes; out ADescription: string): Boolean;
+
+{ Topic 的一次重复（原版没有五档评分，一律按 grade=5 记历史）。
+  公式（TOPIC_INTERVAL_RULE.md 实测，24/25 步吻合、16 个 AF 点 1e-12）：
+      new   = Round(old × AF_before) + J        J ∈ [-1..3]，默认关（确定性优先）
+      AF'   = AF + (AF − 1.01) × r/(r+15)       r = new/old，写回 +34
+  计算本身复用 smrealfactor.TopicRepeat（34 项测试对照报告 §3.2 全过）。
+
+  落盘：只改 +12/+13（reps）、+16/+17（interval）、+28..+33（AF）、
+  +34..+39（ratio）、+40..+43（history 下标）；
+  再追加一条 grade=5 的 RepetitionHistory。ElementInfo.dat 与
+  RepetitionHistory.dat 放在同一次两阶段提交里，不会只写成功一半。 }
+function LearnRepeatTopic(AColl: TSMCollection; ASlot: Integer;
+  out ANewInfo: TSMSchedInfo; out ADesc: string): Boolean;
 
 { interval 的 0~2 天随机扰动开关（默认 False = 确定性）。
   原版同一状态下复跑会得到 1->3/2/2、4->7/6，分布未解出，所以默认关。 }
@@ -238,7 +267,7 @@ function LearnReschedule(AForm: TForm; AColl: TSMCollection; ASlot: Integer;
 function LearnSetInterval(AColl: TSMCollection; ASlot: Integer; ADays: Double;
   out AMsg: string): Boolean;
 
-{ 直接设 Forgetting index（+48 的 u32，原版默认 10） }
+{ 直接设 Forgetting index（+48 的**单字节**，原版默认 10） }
 function LearnSetForgettingIndex(AColl: TSMCollection; ASlot: Integer;
   AFI: Integer; out AMsg: string): Boolean;
 
@@ -276,7 +305,7 @@ implementation
 
 uses
   Graphics, LCLType, Math, DateUtils, Spin,
-  smnav, smextract, smactions, smitem, smnumcodec, smcompon,
+  smnav, smextract, smactions, smitem, smnumcodec, smcompon, smrealfactor,
   uLearnForm, uElParamDlg;
 
 const
@@ -679,6 +708,213 @@ begin
   z := EncodeAF(0.0);
   if Length(z) = 6 then
     Move(z[0], ARec[SM_RATIO_OFFSET], 6);
+end;
+
+{ 把 6 字节 Real48 写进记录的某个偏移，其余字节不动。
+  为什么需要它：smsched.WriteSchedInfo 会把 AF 夹进 **Item** 的 [1.2, 6.0]，
+  而 Topic 的 AF 锚点是 1.01（实测 1.181475 / 1.1905 是常态）。也就是说
+  WriteSchedInfo 会「顺手」把 Topic 的 AF 抬到 1.2 —— 所以 Topic 路径必须在
+  WriteSchedInfo 之后按公式值逐字节覆盖 +28..+33 / +34..+39。 }
+procedure LrnPut6(var ARec: TBytes; AOff: Integer; const ASix: TBytes);
+begin
+  if (Length(ASix) >= SM_NUM_SIZE) and
+     (AOff >= 0) and (AOff + SM_NUM_SIZE <= Length(ARec)) then
+    Move(ASix[0], ARec[AOff], SM_NUM_SIZE);
+end;
+
+{ 落盘一条新的元素记录 + 一条新的 RepetitionHistory 记录，并把记录的 +40
+  改成新记录的下标（1-based，语义见 smsched.SM_HISTORY_INDEX_OFFSET：
+  它指向 RepetitionHistory.dat 里该元素的最后一条记录，不是元素 ID）。
+
+  为什么不用 uLearnForm.AppendHistoryRecord：
+    * 它只追加文件，既不返回新行号，也不写 +40；
+    * 而 +40 必须和元素记录**同时**落盘，否则中途崩溃会留下
+      「+40 指向不存在的行」或「历史多了一条、+40 还指旧行」的坏状态。
+  所以这里把两个文件放进同一个 smextract.CommitFiles 两阶段提交。
+
+  历史模板取最后一条真实记录（未解字段照抄），与 AppendHistoryRecord 同一做法。 }
+function LrnCommitWithHistory(AColl: TSMCollection; ASlot: Integer;
+  var ARec: TBytes; ARepNo, AGrade: Integer; out AHistIndex: Integer;
+  out AMsg: string): Boolean;
+var
+  elPath, histPath: string;
+  elData, histData, tmpl, hrec: TBytes;
+  files: TSMFileWrites;
+  n, off, i: Integer;
+begin
+  Result := False;
+  AHistIndex := 0;
+  AMsg := '';
+  if (AColl = nil) or (ASlot < 1) then
+  begin
+    AMsg := '没有集合 / 没有当前元素';
+    Exit;
+  end;
+  if Length(ARec) <> SM_ELEMENT_SIZE then
+  begin
+    AMsg := Format('记录长度 %d（应为 %d）', [Length(ARec), SM_ELEMENT_SIZE]);
+    Exit;
+  end;
+
+  elPath := PathElementInfo(AColl.Root);
+  if not ReadWholeFile(elPath, elData) then
+  begin
+    AMsg := '读不到 ElementInfo.dat';
+    Exit;
+  end;
+  n := Length(elData) div SM_ELEMENT_SIZE;
+  if ASlot > n then
+  begin
+    AMsg := Format('元素 %d 越界（1..%d）', [ASlot, n]);
+    Exit;
+  end;
+
+  histPath := ExtractFileDir(elPath) + PathDelim + 'RepetitionHistory.dat';
+  if not ReadWholeFile(histPath, histData) then
+    SetLength(histData, 0);
+  if (Length(histData) mod SM_HISTORY_SIZE) <> 0 then
+  begin
+    AMsg := Format('RepetitionHistory.dat 长度 %d 不是 %d 的整数倍',
+      [Length(histData), SM_HISTORY_SIZE]);
+    Exit;
+  end;
+
+  { 模板 = 最后一条真实记录；一条历史都没有时用全 0 }
+  SetLength(tmpl, SM_HISTORY_SIZE);
+  for i := 0 to SM_HISTORY_SIZE - 1 do
+    tmpl[i] := 0;
+  off := Length(histData) - SM_HISTORY_SIZE;
+  if off >= 0 then
+    for i := 0 to SM_HISTORY_SIZE - 1 do
+      tmpl[i] := histData[off + i];
+
+  try
+    hrec := BuildHistoryRecord(tmpl, ASlot, ARepNo, Now, AGrade);
+  except
+    on E: Exception do
+    begin
+      AMsg := 'BuildHistoryRecord: ' + E.Message;
+      Exit;
+    end;
+  end;
+
+  AHistIndex := (Length(histData) div SM_HISTORY_SIZE) + 1;   { 1-based }
+  off := Length(histData);
+  SetLength(histData, off + SM_HISTORY_SIZE);
+  Move(hrec[0], histData[off], SM_HISTORY_SIZE);
+
+  { +40 = 新记录的下标（1-based） }
+  PutI32(ARec, SM_HISTORY_INDEX_OFFSET, AHistIndex);
+  Move(ARec[0], elData[(ASlot - 1) * SM_ELEMENT_SIZE], SM_ELEMENT_SIZE);
+
+  SetLength(files, 2);
+  files[0].Path := elPath;
+  files[0].Data := elData;
+  files[1].Path := histPath;
+  files[1].Data := histData;
+  if not CommitFiles(files, AMsg) then
+  begin
+    AHistIndex := 0;
+    Exit;
+  end;
+  Result := True;
+end;
+
+function LearnRepeatTopic(AColl: TSMCollection; ASlot: Integer;
+  out ANewInfo: TSMSchedInfo; out ADesc: string): Boolean;
+var
+  rec: TBytes;
+  info, outInfo: TSMSchedInfo;
+  err: string;
+  newIv, oldIv, nominalIv, jitter, histIndex: Integer;
+  newAF, ratio: Double;
+  jt: string;
+begin
+  Result := False;
+  ADesc := '';
+  FillChar(ANewInfo, SizeOf(ANewInfo), 0);
+  if (AColl = nil) or (ASlot < 1) then
+  begin
+    ADesc := '没有集合 / 没有当前元素';
+    Exit;
+  end;
+
+  { 1) 118 字节记录 }
+  if not ReadElementRec(AColl.Root, ASlot, rec, err) then
+  begin
+    ADesc := err;
+    Exit;
+  end;
+  if rec[0] <> SM_TYPE_TOPIC then
+  begin
+    ADesc := Format('元素 %d 不是 Topic（type=%d）—— Item 必须走 LearnApplyRealGrade',
+      [ASlot, rec[0]]);
+    Exit;
+  end;
+
+  { 2) reps / interval / AF（AF 用**本次重复前**的值） }
+  info := ReadSchedInfo(rec);
+
+  { 3) Topic 公式，一次算出 new interval / new AF / ratio。
+     TSMSchedInfo.Interval 是 Double（历史原因），记录里 +16 是 u16 整数天，
+     所以这里按整数天传进去。 }
+  if not TopicRepeat(Round(info.Interval), info.AF, newIv, newAF, ratio) then
+  begin
+    ADesc := Format('TopicRepeat 失败：interval=%.4g AF=%.9g',
+      [info.Interval, info.AF]);
+    Exit;
+  end;
+
+  { 4) 写回 +12/+16/+28/+34。
+     reps/interval 交给 WriteSchedInfo；+28/+34 随后按公式值覆盖，原因是
+     WriteSchedInfo 的 AF 夹取区间是 Item 的 [1.2, 6.0]（见 LrnPut6 的注释）。 }
+  outInfo := info;
+  outInfo.Reps := info.Reps + 1;
+  outInfo.Interval := newIv;
+  outInfo.AF := newAF;
+  try
+    rec := WriteSchedInfo(rec, outInfo);
+    LrnPut6(rec, SM_AF_OFFSET, EncodeAF(newAF));
+    LrnPut6(rec, SM_RATIO_OFFSET, EncodeAF(ratio));
+  except
+    on E: Exception do
+    begin
+      ADesc := '写调度字段失败：' + E.Message;
+      Exit;
+    end;
+  end;
+
+  { 5) 追加一条 grade=5 的 RepetitionHistory，并把 +40 指向它（同一次提交） }
+  if not LrnCommitWithHistory(AColl, ASlot, rec, outInfo.Reps, LRN_TOPIC_GRADE,
+    histIndex, err) then
+  begin
+    ADesc := err;
+    Exit;
+  end;
+
+  ANewInfo := ReadSchedInfo(rec);
+
+  { 日志里把 J 显式写出来。默认关闭扰动时 J 恒为 0，interval 应等于
+    Round(old × AF) —— 这正是 tests 的确定性断言。 }
+  oldIv := Round(info.Interval);
+  if oldIv < 1 then
+    oldIv := 1;
+  if info.AF >= SM_TOPIC_AF_ANCHOR then
+    nominalIv := Round(oldIv * info.AF)
+  else
+    nominalIv := Round(oldIv * SM_TOPIC_AF_ANCHOR);
+  jitter := newIv - nominalIv;
+  if jitter >= 0 then
+    jt := '+' + IntToStr(jitter)          { FPC 的 Format 不认 '%+d'，自己拼符号 }
+  else
+    jt := IntToStr(jitter);
+
+  ADesc := Format('Topic：reps %d->%d  interval %.4g->%d d ' +
+    '(Round(%d×%.9g)=%d, J=%s)  AF %.9g->%.9g  ratio %.9g  history #%d',
+    [info.Reps, outInfo.Reps, info.Interval, newIv, oldIv, info.AF, nominalIv,
+     jt, info.AF, newAF, ratio, histIndex]);
+  LearnNote('repeat(topic) slot=' + IntToStr(ASlot) + ': ' + ADesc);
+  Result := True;
 end;
 
 { 遗忘次数：118 字节记录里没有 lapses 字段，用 RepetitionHistory 里该元素
@@ -1182,23 +1418,51 @@ begin
   if not LastRepOf(LrnLastReps, ASlot, lastRep, repNo) then
     lastRep := 0;
 
-  { 2) 真实 SM-19 算法 -> 两阶段落盘（只换这一条 118 字节记录） }
-  LrnEnsureAlg17(AColl.Root);
+  { 2) 调度计算 -> 两阶段落盘（只换这一条 118 字节记录）。
+     Topic 和 Item 是**两套独立算法**，绝不能互相套用：
+       Topic：new = Round(old×AF) + J、AF 锚点 1.01，历史一律 grade=5
+              -> LearnRepeatTopic（公式在 smrealfactor，34 项测试对照报告 §3.2）
+       Item ：new = ceil(old×AF)、AF 锚点 1.2、五档评分
+              -> LearnApplyRealGrade（smitem.ScheduleNext，实测 1e-9）
+     Topic 的历史记录与 +40 由 LearnRepeatTopic 一次提交写完，所以下面第 3 步的
+     Item 历史追加**只给 Item 走**，否则 Topic 会多出一条历史。 }
   oldInfo := ReadSchedInfo(rec);
-  if not LearnApplyRealGrade(rec, effGrade, newRec, desc) then
+  if rec[0] = SM_TYPE_TOPIC then
   begin
-    AResult.Error := desc;
-    AResult.Description := desc;
-    LrnMsg(AForm, mtError, '调度失败：' + desc);
-    Exit;
-  end;
-  newInfo := ReadSchedInfo(newRec);
-  if not CommitElementRec(AColl.Root, ASlot, newRec, err) then
+    if not LearnRepeatTopic(AColl, ASlot, newInfo, desc) then
+    begin
+      AResult.Error := desc;
+      AResult.Description := desc;
+      LrnMsg(AForm, mtError, 'Topic 重复失败：' + desc);
+      Exit;
+    end;
+  end
+  else
   begin
-    AResult.Error := err;
-    AResult.Description := desc;
-    LrnMsg(AForm, mtError, '写盘失败：' + err);
-    Exit;
+    LrnEnsureAlg17(AColl.Root);
+    if not LearnApplyRealGrade(rec, effGrade, newRec, desc) then
+    begin
+      AResult.Error := desc;
+      AResult.Description := desc;
+      LrnMsg(AForm, mtError, '调度失败：' + desc);
+      Exit;
+    end;
+    newInfo := ReadSchedInfo(newRec);
+    if not CommitElementRec(AColl.Root, ASlot, newRec, err) then
+    begin
+      AResult.Error := err;
+      AResult.Description := desc;
+      LrnMsg(AForm, mtError, '写盘失败：' + err);
+      Exit;
+    end;
+
+    { 3) 重复历史（两条都写：39 字节的 RepetitionHistory + 当天 *.sub）
+          +24 = 原始 SM 5 档（原版行为） }
+    if AppendHistoryRecord(AColl, ASlot, newInfo.Reps, Now, effGrade, err) then
+      LearnNote(Format('  RepetitionHistory.dat += id=%d rep=%d SMgrade=%d when=%s',
+        [ASlot, newInfo.Reps, effGrade, FormatDateTime('yyyy-mm-dd hh:nn:ss', Now)]))
+    else
+      LearnNote('  RepetitionHistory.dat skipped: ' + err);
   end;
 
   AResult.OldInfo := oldInfo;
@@ -1213,13 +1477,8 @@ begin
     [ASlot, oldInfo.Reps, newInfo.Reps, oldInfo.Interval, newInfo.Interval,
      oldInfo.AF, newInfo.AF, newInfo.Ratio]));
 
-  { 3) 重复历史（两条都写：39 字节的 RepetitionHistory + 当天 *.sub）
-        +24 = 原始 SM 5 档（原版行为） }
-  if AppendHistoryRecord(AColl, ASlot, newInfo.Reps, Now, effGrade, err) then
-    LearnNote(Format('  RepetitionHistory.dat += id=%d rep=%d SMgrade=%d when=%s',
-      [ASlot, newInfo.Reps, effGrade, FormatDateTime('yyyy-mm-dd hh:nn:ss', Now)]))
-  else
-    LearnNote('  RepetitionHistory.dat skipped: ' + err);
+  { 当天 history\YYYY\MM\*.sub（Topic / Item 都写：这是原版「上次复习 = 今天」的
+    来源之一，与 RepetitionHistory.dat 不是同一个文件） }
   if AppendDayHistoryEntry(AColl, ASlot, Now, histPath, err) then
     LearnNote('  day sub += ' + histPath)
   else
@@ -1315,7 +1574,8 @@ var
   rec: TBytes;
   info: TSMSchedInfo;
   err, rp: string;
-  oldReps, oldIv, npos, pos, total: Integer;
+  oldReps, oldIv, npos, pos, total, histIndex: Integer;
+  afBytes: TBytes;
 begin
   Result := False;
   AMsg := '';
@@ -1327,13 +1587,18 @@ begin
   info := ReadSchedInfo(rec);
   oldReps := info.Reps;
   oldIv := Round(info.Interval);
+  { AF 必须逐字节不动 —— 先把 +28..+33 的原字节留住。不能只靠
+    WriteSchedInfo：它会把 AF 夹进 Item 的 [1.2, 6.0]，Topic 的 1.181475
+    会被悄悄改成 1.2（实测 Done 后 AF 仍是 1.181475）。 }
+  afBytes := Copy(rec, SM_AF_OFFSET, SM_NUM_SIZE);
   { +12 / +16 清 0；+34 另外显式写成 6 个 0（WriteSchedInfo 在 interval=0 时
-    会写 EncodeAF(1.0)，那不是「清空」）。+28 A-Factor 原版 Done 不清。 }
+    会写 EncodeAF(1.0)，那不是「清空」）。 }
   info.Reps := 0;
   info.Interval := 0;
   try
     rec := WriteSchedInfo(rec, info);
     LrnClearRatio(rec);
+    LrnPut6(rec, SM_AF_OFFSET, afBytes);
   except
     on E: Exception do
     begin
@@ -1341,17 +1606,15 @@ begin
       Exit;
     end;
   end;
-  if not CommitElementRec(AColl.Root, ASlot, rec, err) then
+  { 原版 Done 也追加一条 grade=5 的历史，并把 +40 指向它 —— 两个文件同一次提交 }
+  if not LrnCommitWithHistory(AColl, ASlot, rec, oldReps + 1, LRN_TOPIC_GRADE,
+    histIndex, err) then
   begin
-    AMsg := '写 ElementInfo.dat 失败：' + err;
+    AMsg := '写盘失败：' + err;
     Exit;
   end;
-  { 原版 Done 也追加一条 grade=5 的历史 }
-  if AppendHistoryRecord(AColl, ASlot, oldReps + 1, Now, LRN_TOPIC_GRADE, err) then
-    LearnNote(Format('  done: RepetitionHistory.dat += id=%d rep=%d grade=%d',
-      [ASlot, oldReps + 1, LRN_TOPIC_GRADE]))
-  else
-    LearnNote('  done: RepetitionHistory.dat skipped: ' + err);
+  LearnNote(Format('  done: RepetitionHistory.dat += id=%d row=%d rep=%d grade=%d',
+    [ASlot, histIndex, oldReps + 1, LRN_TOPIC_GRADE]));
   LrnClearTopicReadPoint(AColl, ASlot, rp);
   { priority 挪到最后 }
   pos := 0;
@@ -1654,8 +1917,11 @@ begin
     AMsg := err;
     Exit;
   end;
-  { +48 是 u32 Forgetting index（原版默认 10；实测改 FI 只有这 4 个字节变） }
-  PutI32(rec, 48, AFI);
+  { +48 是**单字节** Forgetting index（原版默认 10）。
+    不能用 PutI32：它会连 +49..+51 一起写成 0，而 +49/+53 是原版 Reschedule
+    置位的「改期标志」（基线提交 cd66eaf 修的就是这个：按 u32 读会得到 266）。
+    SetFIInRecord 只改 +48 一个字节，其余原样。 }
+  rec := SetFIInRecord(rec, AFI);
   if not CommitElementRec(AColl.Root, ASlot, rec, err) then
   begin
     AMsg := err;
@@ -1799,18 +2065,28 @@ begin
   Result := OpenRebuiltForm(AClassName);
 end;
 
-{ 把调度字段整体清空（原版 Learning > Reset / Forget 的语义：
-  reps=0、interval=0，元素回到「没学过」）。 }
+{ Forget / Reset：把调度字段清空、元素回到「没学过」。
+  实测（TOPIC_INTERVAL_RULE.md §7、REMEMBER_SCHEDULE_QUEUE.md §3.2）：
+      reps -> 0、interval -> 0、ratio(+34) -> 0（六字节全 0）
+      **AF(+28) 逐字节不变**
+      追加一条 RepetitionHistory，并把 +40 指向新行
+  与 Done 的区别（§7 末尾）：Done 还会清阅读点、删后代正文、priority 挪最后。 }
 function LrnResetSchedule(AColl: TSMCollection; ASlot: Integer; out AMsg: string): Boolean;
 var
   rec: TBytes;
   info: TSMSchedInfo;
   err: string;
-  oldReps: Integer;
-  oldIv: Double;
+  oldReps, histIndex: Integer;
+  oldIv, oldAF: Double;
+  afBytes: TBytes;
 begin
   Result := False;
   AMsg := '';
+  if (AColl = nil) or (ASlot < 1) then
+  begin
+    AMsg := '没有集合 / 没有当前元素';
+    Exit;
+  end;
   if not ReadElementRec(AColl.Root, ASlot, rec, err) then
   begin
     AMsg := err;
@@ -1819,16 +2095,35 @@ begin
   info := ReadSchedInfo(rec);
   oldReps := info.Reps;
   oldIv := info.Interval;
+  oldAF := info.AF;
+  { AF 要逐字节不动：先留住原字节，WriteSchedInfo 之后写回去
+    （它会把 AF 夹进 Item 的 [1.2, 6.0]，Topic 的 1.181475 会被改成 1.2） }
+  afBytes := Copy(rec, SM_AF_OFFSET, SM_NUM_SIZE);
   info.Reps := 0;
   info.Interval := 0;
-  rec := WriteSchedInfo(rec, info);
-  if not CommitElementRec(AColl.Root, ASlot, rec, err) then
+  try
+    rec := WriteSchedInfo(rec, info);
+    LrnClearRatio(rec);                    { +34 -> EncodeAF(0.0) = 六个 0 字节 }
+    LrnPut6(rec, SM_AF_OFFSET, afBytes);   { +28..+33 原样 }
+  except
+    on E: Exception do
+    begin
+      AMsg := '调度字段清空失败：' + E.Message;
+      Exit;
+    end;
+  end;
+  { 追加一条历史（grade=5，与 Repeat/Done 同一口径）+ 更新 +40，一次提交 }
+  if not LrnCommitWithHistory(AColl, ASlot, rec, oldReps + 1, LRN_TOPIC_GRADE,
+    histIndex, err) then
   begin
     AMsg := err;
     Exit;
   end;
-  AMsg := Format('调度已清空（原 reps=%d interval=%.4g）', [oldReps, oldIv]);
-  LearnNote(Format('reset-schedule slot=%d (was reps=%d iv=%.4g)', [ASlot, oldReps, oldIv]));
+  AMsg := Format('调度已清空（原 reps=%d interval=%.4g，AF %.9g 保持；历史 +1 条 #%d）',
+    [oldReps, oldIv, oldAF, histIndex]);
+  LearnNote(Format('reset-schedule slot=%d (was reps=%d iv=%.4g AF=%.9g, ' +
+    'history row %d)', [ASlot, oldReps, oldIv, oldAF, histIndex]));
+  LrnLastReps := nil;
   Result := True;
 end;
 

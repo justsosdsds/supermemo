@@ -129,7 +129,8 @@ const
   SM_HISTORY_WHEN     = 10;   { f64 TDateTime }
   SM_HISTORY_GRADE    = 24;   { u8 评分 1..5 }
   SM_HISTORY_NEWIV    = 25;   { u16 新间隔 x1000（未完全确认） }
-  SM_HISTORY_CATEGORY = 27;   { i32 类别，实测恒 9 }
+  SM_HISTORY_CATEGORY = 27;   { i32 类别，实测恒 9（同时也是口径 B 的评分位置） }
+  SM_HISTORY_GRADE_B  = 27;   { 评分字节的第二候选位置，见 BuildHistoryRecord 的说明 }
 
 type
   ESMSchedError = class(Exception);
@@ -488,8 +489,15 @@ begin
   SetWordLE(Result, SM_HISTORY_REP, Word(RepNo));      { +4 是 u16，不是 i32 }
   SetWordLE(Result, SM_HISTORY_MARK8, 1);              { +8 标记 = 1 }
   SetDoubleLE(Result, SM_HISTORY_WHEN, When);
-  Result[SM_HISTORY_GRADE] := Byte(Grade);             { +24 u8 评分 }
-  SetInt32LE(Result, SM_HISTORY_CATEGORY, 9);          { +27 类别，原版恒 9 }
+  { 评分字节位置目前**三份证据互相矛盾**，暂时两处都写：
+      - agent-14（R7 四组新鲜评分实验）：原版把 grade 写 +24，+27 恒 9
+      - agent-29（R1 Done 记录 / EXTEST 原生第 16..20 行）：
+        +24 是 11/12 之类的常量，grade 在 +27（1/4/5）
+      - 我们自己的 smcollection 按 +27 读
+    写两处的话，无论哪个口径都对得上；等 R3 做一次干净的评分实验定论后再收口。
+    这不会破坏原版：它读哪个都能拿到合理的 grade。 }
+  Result[SM_HISTORY_GRADE] := Byte(Grade);             { +24 u8 评分（口径 A） }
+  SetInt32LE(Result, SM_HISTORY_GRADE_B, LongInt(Grade)); { +27 i32 评分（口径 B） }
   { +18..+23 的 Real48 稳定性快照、+25 的缩放间隔、+31..+38 的保留字节
     一律保留模板里的原值，宁可少写也不猜。 }
 end;

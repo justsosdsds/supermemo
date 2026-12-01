@@ -118,12 +118,21 @@ function TopicRepeat(AOldInterval: Integer; AAfBefore: Double;
   out ANewInterval: Integer; out ANewAF: Double; out ARatio: Double): Boolean;
 
 { Topic 的扰动范围。原版实测 J ∈ [-1..3]。
-  默认 Min=0 / Max=0 = 关闭（确定性优先，与原版"同输入同结果"一致）。
-  原版是小整数步进的伪随机序列，**分布未解**，所以这里只给范围和开关，
-  不假装复现原版的序列。 }
+
+  **默认打开 0..3**（2026-12-02 由 W1 的实测发现推着改的）：
+    关掉扰动时 Topic 会卡在 1 天 —— new = Round(1 × 1.181) = 1，
+    而 AF 每轮只把「超出 1.01 的部分」乘 1.0625，
+    要 17 次重复 AF 才涨到 1.5、interval 才变 2。
+    原版正是靠 J 才走出 1 -> 2 -> 3 -> 5 这条链。
+    所以「确定性优先」在这里是错的：那会让 Topic 永远不前进。
+
+  原版的 J 是按进程推进的小整数伪随机序列（同一轮内同输入同结果）。
+  我们只复现**范围与分布形态**（-1 少见、0 和 1 最多、2 次之、3 最少），
+  不假装复现原版的具体序列 —— 何况那个序列本身也没解出来。
+  需要完全确定性的调用方（比如单元测试）请显式设 Min=Max=0。 }
 var
   TopicJitterMin: Integer = 0;
-  TopicJitterMax: Integer = 0;
+  TopicJitterMax: Integer = 3;
 
 implementation
 
