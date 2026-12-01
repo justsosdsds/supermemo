@@ -18,3 +18,9 @@ tools/*.exe
 !*.pas
 !*.lpr
 !*.lpi
+# 运行时日志与临时产物
+*.log
+sm19contents.ini
+exported_elements.tsv
+shots/_probe_*.png
+shots/orig_*_reference.png
