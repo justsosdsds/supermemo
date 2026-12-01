@@ -60,10 +60,10 @@ type
     Unknown3: Integer;               { +14 }
     Unknown4: Integer;               { +18 }
     Unknown5: Integer;               { +22 }
-    AFRaw: array[0..5] of Byte;      { +28  A-Factor，编码未解，只做原样复制 }
+    AFRaw: array[0..5] of Byte;      { +28  A-Factor；Real48 但指数在前，编码见 smnumcodec }
     TemplateId: Integer;             { +61 }
     ConceptId: Integer;              { +65 }
-    Ordinal5Raw: array[0..4] of Byte;{ +103 5 字节，编码未解，只做原样复制 }
+    Ordinal5Raw: array[0..4] of Byte;{ +103 6 字节实数的前 5 字节；完整编解码见 smnumcodec.SM_ORDINAL_OFFSET }
     Raw: array[0..117] of Byte;      { 整条记录，写回时以它为底稿 }
   end;
   TSMElements = array of TSMElement;
