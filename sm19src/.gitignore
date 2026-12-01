@@ -43,3 +43,5 @@ tools/learnobj/
 # 运行时状态文件（布局/背景，每台机器不同）
 sm19edit.ini
 sm19mainmenu.ini
+
+tools/learnrealobj/
