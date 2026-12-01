@@ -1100,6 +1100,10 @@ type
       out AWordCount: Integer; out AMessage: string): Boolean;
     procedure RefreshAfterEdit;
     procedure LogSel(const S: string);
+    { 真实实现已经跑完的 handler 仍然保留 DispatchAction 调用点（原来的转发），
+      但 DispatchAction 会弹「Not implemented yet」占位框——这里用
+      smsettings.SuppressActions 把那个框关掉，只留下调用点。 }
+    procedure WiredAction(Sender: TObject; const AHandler: string);
   public
     { Display element text in the IPRO html panel (ASlot is 1-based). }
     procedure ShowElement(ASlot: Integer);
@@ -1122,6 +1126,9 @@ var
   ElWind: TElWind;
 
 implementation
+
+uses
+  smsettings, smelwindcomp, smelwindtmpl;
 
 {$R *.lfm}
 
@@ -1366,7 +1373,7 @@ begin
   LogSel(Format('Cloze OK: new slot=%d title="%s" parentBody=%d',
     [res.NewSlot, res.TitleText, res.ParentBodyId]));
   RefreshAfterEdit;
-  DispatchAction(Sender, 'ClozeButtonClick');
+  WiredAction(Sender, 'ClozeButtonClick');
 end;
 
 procedure TElWind.CommanderBtnClick(Sender: TObject);
@@ -1376,12 +1383,17 @@ end;
 
 procedure TElWind.ComponentMenuPopup(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ComponentMenuPopup');
+  { 组件菜单每次弹出都会走这里（原版刷新各菜单项的可用/勾选状态）。
+    这是「展开菜单」本身的一部分：必须别弹 Not implemented 占位框，否则
+    菜单还没出来就被模态框挡住。 }
+  WiredAction(Sender, 'ComponentMenuPopup');
 end;
 
 procedure TElWind.ComponentOrder1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ComponentOrder1Click');
+  if ElWindReorderComponent(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'ComponentOrder1Click');
 end;
 
 procedure TElWind.ComputePasswordBtnClick(Sender: TObject);
@@ -1473,7 +1485,7 @@ begin
   LogSel(Format('Extract OK: new slot=%d title="%s" parentBody=%d',
     [res.NewSlot, res.TitleText, res.ParentTitleId]));
   RefreshAfterEdit;
-  DispatchAction(Sender, 'ExtractButtonClick');
+  WiredAction(Sender, 'ExtractButtonClick');
 end;
 
 procedure TElWind.FailClick(Sender: TObject);
@@ -1494,7 +1506,7 @@ end;
 procedure TElWind.FirstElement1Click(Sender: TObject);
 begin
   NavigateTo('first');
-  DispatchAction(Sender, 'FirstElement1Click');
+  WiredAction(Sender, 'FirstElement1Click');
 end;
 
 procedure TElWind.FontBtnClick(Sender: TObject);
@@ -1600,7 +1612,7 @@ end;
 procedure TElWind.Gotoroot1Click(Sender: TObject);
 begin
   NavigateTo('home');
-  DispatchAction(Sender, 'Gotoroot1Click');
+  WiredAction(Sender, 'Gotoroot1Click');
 end;
 
 procedure TElWind.GreatClick(Sender: TObject);
@@ -1646,7 +1658,7 @@ end;
 procedure TElWind.LastElement1Click(Sender: TObject);
 begin
   NavigateTo('last');
-  DispatchAction(Sender, 'LastElement1Click');
+  WiredAction(Sender, 'LastElement1Click');
 end;
 
 procedure TElWind.LayoutsBtnClick(Sender: TObject);
@@ -1690,12 +1702,16 @@ end;
 
 procedure TElWind.MIAddHTMLComponentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddHTMLComponentClick');
+  if ElWindAddHtmlComponent(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIAddHTMLComponentClick');
 end;
 
 procedure TElWind.MIAddImageClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddImageClick');
+  if ElWindAddImageComponent(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIAddImageClick');
 end;
 
 procedure TElWind.MIAddReferenceClick(Sender: TObject);
@@ -1705,17 +1721,23 @@ end;
 
 procedure TElWind.MIAddSoundClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddSoundClick');
+  if ElWindAddSoundComponent(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIAddSoundClick');
 end;
 
 procedure TElWind.MIAddTemplateClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddTemplateClick');
+  if ElWindAddTemplate(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIAddTemplateClick');
 end;
 
 procedure TElWind.MIAddTextComponentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddTextComponentClick');
+  if ElWindAddTextComponent(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIAddTextComponentClick');
 end;
 
 procedure TElWind.MIAddToSubsetClick(Sender: TObject);
@@ -1725,7 +1747,9 @@ end;
 
 procedure TElWind.MIAddVideoClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddVideoClick');
+  if ElWindAddVideoComponent(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIAddVideoClick');
 end;
 
 procedure TElWind.MIAlignCenterClick(Sender: TObject);
@@ -1745,7 +1769,9 @@ end;
 
 procedure TElWind.MIAlignmentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAlignmentClick');
+  if ElWindChangeGeometry(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIAlignmentClick');
 end;
 
 procedure TElWind.MIAnswerClick(Sender: TObject);
@@ -1755,7 +1781,9 @@ end;
 
 procedure TElWind.MIApplyTemplateClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIApplyTemplateClick');
+  if ElWindApplyTemplate(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIApplyTemplateClick');
 end;
 
 procedure TElWind.MIApplydefaultlayoutClick(Sender: TObject);
@@ -1899,8 +1927,12 @@ begin
 end;
 
 procedure TElWind.MIComponentMenuClick(Sender: TObject);
+var
+  p: TPoint;
 begin
-  DispatchAction(Sender, 'MIComponentMenuClick');
+  { 和原版一样：在鼠标处弹出组件菜单 }
+  p := Mouse.CursorPos;
+  ComponentMenu.Popup(p.X, p.Y);
 end;
 
 procedure TElWind.MIComponentPasteClick(Sender: TObject);
@@ -2080,12 +2112,16 @@ end;
 
 procedure TElWind.MIDeleteComponentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteComponentClick');
+  if ElWindDeleteComponent(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIDeleteComponentClick');
 end;
 
 procedure TElWind.MIDeleteComponentsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteComponentsClick');
+  if ElWindDeleteAllComponents(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIDeleteComponentsClick');
 end;
 
 procedure TElWind.MIDeleteContentClick(Sender: TObject);
@@ -2135,7 +2171,9 @@ end;
 
 procedure TElWind.MIDetachTemplateClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDetachTemplateClick');
+  if ElWindDetachTemplate(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIDetachTemplateClick');
 end;
 
 procedure TElWind.MIDifficultyAnalysisClick(Sender: TObject);
@@ -2155,12 +2193,15 @@ end;
 
 procedure TElWind.MIDisplayAtClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDisplayAtClick');
+  if ElWindToggleDisplayAt(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIDisplayAtClick');
 end;
 
 procedure TElWind.MIDisplayClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDisplayClick');
+  ElWindSetMode(Self, 'presentation');
+  WiredAction(Sender, 'MIDisplayClick');
 end;
 
 procedure TElWind.MIDownloadClick(Sender: TObject);
@@ -2180,12 +2221,14 @@ end;
 
 procedure TElWind.MIDragClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDragClick');
+  ElWindSetMode(Self, 'dragging');
+  WiredAction(Sender, 'MIDragClick');
 end;
 
 procedure TElWind.MIDraggingmodeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDraggingmodeClick');
+  ElWindSetMode(Self, 'dragging');
+  WiredAction(Sender, 'MIDraggingmodeClick');
 end;
 
 procedure TElWind.MIDrillClick(Sender: TObject);
@@ -2215,7 +2258,8 @@ end;
 
 procedure TElWind.MIEditClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditClick');
+  ElWindSetMode(Self, 'editing');
+  WiredAction(Sender, 'MIEditClick');
 end;
 
 procedure TElWind.MIEditFileClick(Sender: TObject);
@@ -2260,7 +2304,8 @@ end;
 
 procedure TElWind.MIEditingmodeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditingmodeClick');
+  ElWindSetMode(Self, 'editing');
+  WiredAction(Sender, 'MIEditingmodeClick');
 end;
 
 procedure TElWind.MIElColorClick(Sender: TObject);
@@ -2315,7 +2360,9 @@ end;
 
 procedure TElWind.MIFitComponentSizeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFitComponentSizeClick');
+  if ElWindFitComponentSizes(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIFitComponentSizeClick');
 end;
 
 procedure TElWind.MIFitPictureSizeClick(Sender: TObject);
@@ -2350,12 +2397,16 @@ end;
 
 procedure TElWind.MIFullHTMLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFullHTMLClick');
+  if ElWindToggleFullHtml(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIFullHTMLClick');
 end;
 
 procedure TElWind.MIFullScreenClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFullScreenClick');
+  if ElWindFullScreen(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIFullScreenClick');
 end;
 
 procedure TElWind.MIGoToElementClick(Sender: TObject);
@@ -2430,7 +2481,9 @@ end;
 
 procedure TElWind.MIImposeTemplateClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImposeTemplateClick');
+  if ElWindImposeTemplate(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIImposeTemplateClick');
 end;
 
 procedure TElWind.MIIncreasePriorityClick(Sender: TObject);
@@ -2570,7 +2623,9 @@ end;
 
 procedure TElWind.MILoadTemplateFromFileClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILoadTemplateFromFileClick');
+  if ElWindLoadTemplateFromFile(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MILoadTemplateFromFileClick');
 end;
 
 procedure TElWind.MILocateExtractsClick(Sender: TObject);
@@ -2715,7 +2770,9 @@ end;
 
 procedure TElWind.MIPlayAtClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPlayAtClick');
+  if ElWindToggleDisplayAt(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIPlayAtClick');
 end;
 
 procedure TElWind.MIPlayButtonTextClick(Sender: TObject);
@@ -2730,7 +2787,8 @@ end;
 
 procedure TElWind.MIPresentationmodeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPresentationmodeClick');
+  ElWindSetMode(Self, 'presentation');
+  WiredAction(Sender, 'MIPresentationmodeClick');
 end;
 
 procedure TElWind.MIPreviousElementClick(Sender: TObject);
@@ -2825,7 +2883,8 @@ end;
 
 procedure TElWind.MISaveAsTemplateClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISaveAsTemplateClick');
+  ElWindSaveAsTemplate(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MISaveAsTemplateClick');
 end;
 
 procedure TElWind.MISaveDefaultLayoutClick(Sender: TObject);
@@ -2845,7 +2904,8 @@ end;
 
 procedure TElWind.MISaveToFileClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISaveToFileClick');
+  ElWindSaveTemplateToFile(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MISaveToFileClick');
 end;
 
 procedure TElWind.MIScaleImageClick(Sender: TObject);
@@ -2905,7 +2965,8 @@ end;
 
 procedure TElWind.MISelectPreviousComponentsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISelectPreviousComponentsClick');
+  ElWindSelectNextComponent(Self, FCollection, FCurrentSlot, False);
+  WiredAction(Sender, 'MISelectPreviousComponentsClick');
 end;
 
 procedure TElWind.MISelectReferenceClick(Sender: TObject);
@@ -2935,7 +2996,9 @@ end;
 
 procedure TElWind.MISendToBackClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISendToBackClick');
+  if ElWindSendToBack(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISendToBackClick');
 end;
 
 procedure TElWind.MISetAlarmClick(Sender: TObject);
@@ -3020,7 +3083,8 @@ end;
 
 procedure TElWind.MISwitchModeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISwitchModeClick');
+  ElWindCycleMode(Self);
+  WiredAction(Sender, 'MISwitchModeClick');
 end;
 
 procedure TElWind.MITaskClick(Sender: TObject);
@@ -3075,7 +3139,9 @@ end;
 
 procedure TElWind.MITileComponentsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITileComponentsClick');
+  if ElWindTileComponents(Self, FCollection, FCurrentSlot) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MITileComponentsClick');
 end;
 
 procedure TElWind.MITitleClick(Sender: TObject);
@@ -3227,7 +3293,7 @@ begin
     kind := 'last';
   if kind <> '' then
     NavigateTo(kind);
-  DispatchAction(Sender, 'NavigationButtonClick');
+  WiredAction(Sender, 'NavigationButtonClick');
 end;
 
 procedure TElWind.NextRepDateClick(Sender: TObject);
@@ -3238,7 +3304,7 @@ end;
 procedure TElWind.Nexthierarchyelement1Click(Sender: TObject);
 begin
   NavigateTo('next');
-  DispatchAction(Sender, 'Nexthierarchyelement1Click');
+  WiredAction(Sender, 'Nexthierarchyelement1Click');
 end;
 
 procedure TElWind.Openhyperlink1Click(Sender: TObject);
@@ -3273,7 +3339,7 @@ end;
 procedure TElWind.Previoushierarchyelement1Click(Sender: TObject);
 begin
   NavigateTo('prev');
-  DispatchAction(Sender, 'Previoushierarchyelement1Click');
+  WiredAction(Sender, 'Previoushierarchyelement1Click');
 end;
 
 procedure TElWind.PriorityBtnClick(Sender: TObject);
@@ -3317,7 +3383,8 @@ end;
 
 procedure TElWind.SelectNextComponent1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'SelectNextComponent1Click');
+  ElWindSelectNextComponent(Self, FCollection, FCurrentSlot, True);
+  WiredAction(Sender, 'SelectNextComponent1Click');
 end;
 
 procedure TElWind.ShadowMouseDown(Sender: TObject; AButton: TMouseButton; AShift: TShiftState; X, AY: Integer);
@@ -3330,7 +3397,8 @@ end;
 
 procedure TElWind.ShiftTab1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ShiftTab1Click');
+  ElWindSelectNextComponent(Self, FCollection, FCurrentSlot, False);
+  WiredAction(Sender, 'ShiftTab1Click');
 end;
 
 procedure TElWind.Solid2Click(Sender: TObject);
@@ -3345,7 +3413,8 @@ end;
 
 procedure TElWind.Tab1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Tab1Click');
+  ElWindSelectNextComponent(Self, FCollection, FCurrentSlot, True);
+  WiredAction(Sender, 'Tab1Click');
 end;
 
 procedure TElWind.TestClick(Sender: TObject);
@@ -3694,6 +3763,7 @@ begin
   if FCollection = nil then
   begin
     FHtml.SetHtmlFromStr('<html><body><p>No collection loaded.</p></body></html>');
+    ElWindRefreshCompBar(Self, nil, 0);
     UpdateCaption;
     Exit;
   end;
@@ -3708,6 +3778,8 @@ begin
     body := '(element at slot ' + IntToStr(ASlot) + ' has no text body)';
   FCurrentBody := body;          { 选区偏移的基准：这份正文的「可见码点」 }
   FHtml.SetHtmlFromStr(BodyToHtml(body));
+  { 组件菜单的作用对象：左侧运行时组件条跟着当前元素刷新 }
+  ElWindRefreshCompBar(Self, FCollection, ASlot);
   UpdateCaption;
   LogNav(Format('show slot=%d type=%s bytes=%d caption=[%s]',
     [ASlot, SlotTypeName(ASlot), Length(body), Caption]));
@@ -4359,6 +4431,17 @@ begin
   LogSel(Format('refresh elements=%d contents=%d order=%d slot=%d',
     [Length(FElems), Length(FContents), Length(FOrder), FCurrentSlot]));
   ShowElement(FCurrentSlot);
+end;
+
+procedure TElWind.WiredAction(Sender: TObject; const AHandler: string);
+begin
+  { 动作已经真实执行；保留 DispatchAction 调用点，但别让占位消息框挡住界面。 }
+  Inc(SuppressActions);
+  try
+    DispatchAction(Sender, AHandler);
+  finally
+    Dec(SuppressActions);
+  end;
 end;
 
 initialization

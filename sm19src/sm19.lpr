@@ -2,7 +2,7 @@ program sm19;
 {$mode objfpc}{$H+}
 
 uses
-  Interfaces, Forms, LResources, SysUtils, Classes, Menus, ExtCtrls, compat,
+  Interfaces, Forms, Controls, LResources, SysUtils, Classes, Menus, ExtCtrls, Types, compat,
   uAboutBox,
   uAddressDlg,
   uAddTranscription,
@@ -93,6 +93,8 @@ uses
   uWorkloadForm,
   uXMLExportDialog,
   uLearnForm,
+  smelwindcomp,
+  smelwindtmpl,
   smsettings,
   smdemo;
 
@@ -143,6 +145,87 @@ begin
   Application.ProcessMessages;
   AForm.SelectWordRange(a, b);
   Application.ProcessMessages;
+end;
+
+{ --elclick=MIAddHTMLComponent,MITileComponents...：按名字点元素窗口里真实的
+  TMenuItem（TMenuItem.Click 会检查 Enabled，和鼠标点同一条 OnClick 链）。
+  --elmenu=component|add|templates|element|read|copy：在窗口左上弹出真实菜单，
+  阻塞到菜单关闭，正好让外面的脚本截图。 }
+procedure ClickElementMenuItem(AForm: TElWind; const AName: string);
+var
+  c: TComponent;
+begin
+  c := AForm.FindComponent(AName);
+  if c is TMenuItem then
+  begin
+    TMenuItem(c).Click;
+    Application.ProcessMessages;
+  end;
+end;
+
+procedure RunElementClicks(AForm: TElWind; const AList: string; ADelay: Integer);
+var
+  rest, s: string;
+  p: Integer;
+begin
+  rest := AList;
+  while rest <> '' do
+  begin
+    p := Pos(',', rest);
+    if p = 0 then
+    begin
+      s := rest;
+      rest := '';
+    end
+    else
+    begin
+      s := Copy(rest, 1, p - 1);
+      rest := Copy(rest, p + 1, MaxInt);
+    end;
+    s := Trim(s);
+    if s <> '' then
+    begin
+      ClickElementMenuItem(AForm, s);
+      if ADelay > 0 then
+        Sleep(ADelay);
+    end;
+  end;
+end;
+
+{ --elpos=X,Y：把元素窗口摆到固定位置（截图用）。 }
+procedure ApplyElPos(AForm: TElWind; const S: string);
+var
+  p: Integer;
+begin
+  p := Pos(',', S);
+  if p = 0 then
+    Exit;
+  AForm.Left := StrToIntDef(Trim(Copy(S, 1, p - 1)), AForm.Left);
+  AForm.Top := StrToIntDef(Trim(Copy(S, p + 1, MaxInt)), AForm.Top);
+end;
+
+procedure OpenElementMenu(AForm: TElWind; const AName: string);
+var
+  menu: TPopupMenu;
+  pt: TPoint;
+begin
+  menu := nil;
+  if AName = 'component' then
+    menu := AForm.ComponentMenu
+  else if AName = 'add' then
+    menu := AForm.AddComponents
+  else if AName = 'templates' then
+    menu := AForm.Templates
+  else if AName = 'element' then
+    menu := AForm.ElementMenu
+  else if AName = 'read' then
+    menu := AForm.Read
+  else if AName = 'copy' then
+    menu := AForm.CopyMenu;
+  if menu = nil then
+    Exit;
+  pt := AForm.ClientToScreen(Point(24, 120));
+  menu.Popup(pt.X, pt.Y);
 end;
 
 { --name=value lookup over the raw command line. }
@@ -290,5 +373,40 @@ begin
   if CmdOpt('menuclick', '') <> '' then
     SMMain.StartMenuClicks(CmdOpt('menuclick', ''),
       StrToIntDef(CmdOpt('menuclick-delay', '1200'), 1200));
+  { ---- 元素窗口组件菜单 / 模板菜单的自动化钩子 ----
+    --auto-geometry=L,T,W,H   跳过「改组件大小」对话框
+    --auto-order=up|down|...  跳过「组件顺序」对话框
+    --auto-template=NAME      应用/添加模板时自动选模板
+    --auto-save-template=NAME 保存模板时自动用这个名字
+    --auto-file=PATH          保存/加载模板文件时自动用这个路径
+    --elclick=NAME[,NAME...]  点元素窗口里真实的菜单项（走 OnClick）
+    --elclick-delay=MS        每个菜单项之间等多久
+    --elmenu=component|add|templates|element|read|copy
+                              弹出真实菜单（阻塞到菜单关闭，给截图用） }
+  ElWindAutoGeometry := CmdOpt('auto-geometry', '');
+  ElWindAutoOrder := CmdOpt('auto-order', '');
+  ElWindAutoTemplate := CmdOpt('auto-template', '');
+  ElWindAutoSaveTemplate := CmdOpt('auto-save-template', '');
+  ElWindAutoFile := CmdOpt('auto-file', '');
+  { --eltop=1：窗口置顶。--elpos=X,Y：把窗口摆到固定位置。都只为截图。 }
+  if CmdOpt('eltop', '0') = '1' then
+    ElWind.FormStyle := fsStayOnTop;
+  if CmdOpt('elpos', '') <> '' then
+    ApplyElPos(ElWind, CmdOpt('elpos', ''));
+  if CmdOpt('elclick', '') <> '' then
+    RunElementClicks(ElWind, CmdOpt('elclick', ''),
+      StrToIntDef(CmdOpt('elclick-delay', '400'), 400));
+  if CmdOpt('elmenu', '') <> '' then
+  begin
+    { --elmenu-delay=MS：先让窗口露脸（截图脚本要置顶/摆位置），再弹菜单。
+      弹菜单会阻塞在它自己的消息循环里，所以延时必须发生在 Popup 之前。 }
+    if StrToIntDef(CmdOpt('elmenu-delay', '0'), 0) > 0 then
+    begin
+      Application.ProcessMessages;
+      Sleep(StrToIntDef(CmdOpt('elmenu-delay', '0'), 0));
+      Application.ProcessMessages;
+    end;
+    OpenElementMenu(ElWind, LowerCase(CmdOpt('elmenu', '')));
+  end;
   Application.Run;
 end.
