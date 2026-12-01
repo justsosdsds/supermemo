@@ -675,9 +675,12 @@ begin
   ExpAF := TopicNextAF(Max(info.AF, 1.01), ExpR);
   Rep.Check('Topic repeat: +28..+33 == EncodeAF(AF + (AF-1.01)*r/(r+15))',
     Format('%.13f', [post.AF]), Abs(post.AF - ExpAF) < 1e-9);
+  { 2026-12-02：原版 Topic 的 Next repetition 在 +24 里写 **10**，不是 5。
+    实测见 R3_F2_JITTER_GRADE.md §4.4：+24 是「记录类型 / 评分」混合字段，
+    Item 用 1..5，Topic Next = 10。 }
   if LastHistoryGrade(ARoot, id, hgrade, hrep) then
-    Rep.Check('Topic repeat: history +24 == 5', Format('%d', [hgrade]),
-      (id = slot) and (hgrade = LRN_BRIGHT))
+    Rep.Check('Topic repeat: history +24 == 10', Format('%d', [hgrade]),
+      (id = slot) and (hgrade = LRN_HIST_TOPIC_NEXT))
   else
     Rep.Check('Topic repeat: history record written', 'no history', False);
 

@@ -99,6 +99,16 @@ const
   LRN_REPEAT_GRADE = LRN_GOOD;
 
   { Topic 重复 / Done 写进 RepetitionHistory 的评分（原版行为，非推断） }
+  { Topic 的「Next repetition」在 RepetitionHistory 的 +24 里写的**不是评分**，是 10。
+    2026-12-02 R3-A 实测（R3_F2_JITTER_GRADE.md §4.4）：
+      +24 是「记录类型 / 评分」混合字段：
+        1..5  = Item 五档评分（Great=5 .. Bad=1）
+        10    = Topic 的 Next repetition
+        11/12 = Done / Forget 之类（本轮未复测，【推断】，且 11 与 12 谁对谁未定）
+    所以 Topic 重复必须写 10；把它写成 5 会被原版当成 Item 的 Great。 }
+  LRN_HIST_TOPIC_NEXT = 10;
+  { Done / Forget 的真实码未实测，暂时仍写 5 并在下方标注 TODO。
+    改成 11/12 前需要一次干净实验，否则可能把两个动作写反。 }
   LRN_TOPIC_GRADE = LRN_BRIGHT;
 
   { 原版 interval 的随机扰动上限（天）。分布尚未解出，见 LrnIntervalJitter。 }
@@ -885,7 +895,7 @@ begin
   end;
 
   { 5) 追加一条 grade=5 的 RepetitionHistory，并把 +40 指向它（同一次提交） }
-  if not LrnCommitWithHistory(AColl, ASlot, rec, outInfo.Reps, LRN_TOPIC_GRADE,
+  if not LrnCommitWithHistory(AColl, ASlot, rec, outInfo.Reps, LRN_HIST_TOPIC_NEXT,
     histIndex, err) then
   begin
     ADesc := err;

@@ -1,4 +1,4 @@
-﻿unit smcollection;
+unit smcollection;
 
 { Reader for a SuperMemo collection directory.
 
@@ -600,7 +600,16 @@ begin
     Result[i].Rep := PInteger(@data[off + 4])^;
     Result[i].When := PDouble(@data[off + 10])^;
     Result[i].Marker := PWord(@data[off + 25])^;
-    Result[i].Grade := PInteger(@data[off + 27])^;
+    { 2026-12-02 纠正（R3-A 实测定论，见 R3_F2_JITTER_GRADE.md §4）：
+      评分在 **+24**，不是 +27。
+        Item：Great=5 / Good=4 / Pass=3 / Fail=2 / Bad=1（与按钮序号一一对应）
+        Topic 的「Next repetition」写 10；Done/Forget 写 11/12
+          —— 所以 +24 严格说是「动作/评分码」，不是纯 5 分制
+      +27 是**按元素固定的常量**，与评分无关：
+        同一元素上 Great/Good/Pass/Fail 四种评分的 +27 完全相同
+        （元素 8 恒为 1、元素 11 恒为 4）。
+      之前按 +27 读是错的。 }
+    Result[i].Grade := data[off + 24];
     Result[i].Trail := data[off + 38];
   end;
 end;

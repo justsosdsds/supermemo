@@ -502,13 +502,16 @@ begin
       histIdx = histAfter);
 
     row := HistRow(Root, histIdx);
-    Rep.Check(Format('#%d history row: id/rep/grade = %d/%d/5', [i, ASlot,
+    { 2026-12-02：原版 Topic 的 Next repetition 在 +24 里写 **10**，不是 5。
+      实测见 R3_F2_JITTER_GRADE.md §4.4（+24 是「记录类型/评分」混合字段：
+      Item 1..5、Topic Next 10、Done/Forget 11/12）。 }
+    Rep.Check(Format('#%d history row: id/rep/type = %d/%d/10', [i, ASlot,
       ReadSchedInfo(after).Reps]),
       Format('id=%d rep=%d +24=%d', [I32At(row, SM_HISTORY_ID),
         WordAt(row, SM_HISTORY_REP), row[SM_HISTORY_GRADE]]),
       (I32At(row, SM_HISTORY_ID) = ASlot) and
       (WordAt(row, SM_HISTORY_REP) = ReadSchedInfo(after).Reps) and
-      (row[SM_HISTORY_GRADE] = LRN_TOPIC_GRADE));
+      (row[SM_HISTORY_GRADE] = LRN_HIST_TOPIC_NEXT));
 
     Rep.Note(Format('  %-4d  %-6d  %-14s  %-32s  %.6f',
       [i, ReadSchedInfo(after).Reps,
