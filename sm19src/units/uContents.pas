@@ -7,6 +7,13 @@ uses
   Classes, SysUtils, Types, Math, Forms, Controls, Graphics, Dialogs, Menus, StdCtrls, ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin, ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LResources, compat, smactions, smcollection;
 
 type
+  { 内容树窗口的「只影响显示」的两组状态：筛选决定哪些节点画出来，
+    排序只决定同一层里先画谁。父子指针始终以 contents.dat 为准，
+    这两组状态一个字节都不会写回集合。 }
+  TContentsFilter = (cfAll, cfTopics, cfItems, cfConcepts, cfMemorized,
+    cfUnmemorized, cfWithChildren, cfLeaves);
+  TContentsSort = (csTree, csTitle, csOrdinal, csReps, csInterval);
+
   TContents = class(TForm)
     BottomBar: TToolBar;
     Learn: TToolButton;
@@ -374,6 +381,26 @@ type
     FAutoDeleteDlg: string;         { --contents-delete-dlg=SLOT：走真实确认对话框 }
     FAutoUndo: string;              { --contents-undo：恢复最近一次删除 }
     FAutoMove: string;              { --contents-move=SLOT,PARENT[,AFTER] }
+    { --- 第 3 轮：筛选 / 排序 / 显示 / 批量 / 导出的状态 ---------------------
+      全部状态只影响"树怎么画"：可见性、同层顺序、节点文字。父子关系与兄弟
+      顺序仍以 contents.dat 的 37 字节行为准，一个字节都不写回集合。 }
+    FFilter: TContentsFilter;
+    FSort: TContentsSort;
+    FShowTitle, FShowType, FShowID, FShowCount: Boolean;
+    FFilteredOut: Integer;          { 上一次 LoadTree 被筛选隐藏的活元素数 }
+    FFontSize: Integer;             { 树字号；0 = 沿用 .lfm 默认 }
+    FAutoScrollOn: Boolean;         { Tools > Auto-scroll：鼠标贴边滚动 }
+    FScrollDir: Integer;            { -1 上 / +1 下 / 0 停 }
+    FMenuFilter, FMenuSort, FMenuSelect, FMenuExport, FMenuDisplay: TMenuItem;
+    FUiReady: Boolean;              { FormCreate 期间抑制 TypeCombo 的 OnChange }
+    FFeatDone: Boolean;             { 自动化钩子只跑一次 }
+    FAutoFilter: string;            { --contents-filter=... }
+    FAutoSort: string;              { --contents-sort=... }
+    FAutoDisplay: string;           { --contents-display=title,type,id,count }
+    FAutoSelect: string;            { --contents-select=SLOT,SLOT,... }
+    FAutoBatch: string;             { --contents-batch=delete|move:PARENT|template:NAME }
+    FAutoExport: string;            { --contents-export=txt|html|list|all }
+    FNote: string;                  { 状态行"最近一次操作"的说明，保持到下一次操作或用户点树 }
     procedure RunAutoOp;
     { --- 构造与数据 --- }
     procedure EnsureTree;
@@ -423,6 +450,52 @@ type
       const ATitle: string; out ANewSlot: Integer; out AMsg: string): Boolean;
     function RenameElement(ASlot: Integer; const ANewTitle: string;
       out AMsg: string): Boolean;
+    procedure EnsureFeatureMenu;
+    procedure SyncFeatureChecks;
+    function FilterName: string;
+    function SortName: string;
+    function FilterByName(const S: string): TContentsFilter;
+    function SortByName(const S: string): TContentsSort;
+    procedure SlotRaw6(ASlot, AOffset: Integer; out ARaw: TBytes);
+    function SlotReps(ASlot: Integer): Integer;
+    function SlotInterval(ASlot: Integer): Double;
+    function SlotOrdinal(ASlot: Integer): Double;
+    function SlotDepth(ASlot: Integer): Integer;
+    function SlotPassesFilter(ASlot: Integer): Boolean;
+    function SlotCompare(A, B: Integer): Integer;
+    function BuildDisplayOrder: TIntArray;
+    function SelectedSlots: TIntArray;
+    procedure SelectSlots(const ASlots: TIntArray);
+    procedure ApplyFilter(AFilter: TContentsFilter; const AWhy: string);
+    procedure ApplySort(ASort: TContentsSort; const AWhy: string);
+    procedure ApplyDisplay(const AWhy: string);
+    procedure SetFontSize(ASize: Integer; const AWhy: string);
+    procedure MenuFilterClick(Sender: TObject);
+    procedure MenuSortClick(Sender: TObject);
+    procedure MenuSelectAllClick(Sender: TObject);
+    procedure MenuInvertSelectionClick(Sender: TObject);
+    procedure MenuBatchDeleteClick(Sender: TObject);
+    procedure MenuBatchMoveClick(Sender: TObject);
+    procedure MenuBatchTemplateClick(Sender: TObject);
+    procedure MenuExportTextClick(Sender: TObject);
+    procedure MenuExportHtmlClick(Sender: TObject);
+    procedure MenuExportListClick(Sender: TObject);
+    procedure MenuFontUpClick(Sender: TObject);
+    procedure MenuFontDownClick(Sender: TObject);
+    procedure MenuExpandLevelClick(Sender: TObject);
+    procedure MenuDisplayToggleClick(Sender: TObject);
+    function DoBatchDelete(const ASlots: TIntArray): Integer;
+    function DoBatchMove(const ASlots: TIntArray; AParent: Integer): Integer;
+    function DoBatchTemplate(const ASlots: TIntArray; const AName: string): Integer;
+    function ExportTreeText(const APath: string): Boolean;
+    function ExportTreeHtml(const APath: string): Boolean;
+    function ExportElementList(const APath: string): Boolean;
+    function WriteUtf8File(const APath, AText: string; AWithBom: Boolean): Boolean;
+    function ReportsPath(const AName: string): string;
+    function TemplateIndexOf(const AName: string): Integer;
+    procedure RunFeatureAutoOp;
+    procedure TreeMouseMove(Sender: TObject; AShift: TShiftState; X, AY: Integer);
+    procedure TreeUserClick(Sender: TObject);
   public
     { 打开集合目录 ARoot 并把树建出来（只读，不改磁盘内容）。 }
     procedure OpenCollection(const ARoot: string);
@@ -447,6 +520,7 @@ implementation
 
 uses
   uElWind, smnav, smwrite, smtextreg, smextract, smsettings, smelementops,
+  smsched, smnumcodec, smtemplate,
   LazUTF8, LConvEncoding, IniFiles;
 
 {$R *.lfm}
@@ -648,6 +722,73 @@ begin
     Result := 'Type' + IntToStr(AType);
   end;
 end;
+function FilterNameOf(A: TContentsFilter): string;
+begin
+  case A of
+    cfAll: Result := 'all';
+    cfTopics: Result := 'topics';
+    cfItems: Result := 'items';
+    cfConcepts: Result := 'concepts';
+    cfMemorized: Result := 'memorized';
+    cfUnmemorized: Result := 'unmemorized';
+    cfWithChildren: Result := 'with children';
+    cfLeaves: Result := 'leaves';
+  else
+    Result := 'all';
+  end;
+end;
+
+function FilterCaption(A: TContentsFilter): string;
+begin
+  case A of
+    cfAll: Result := '&All elements';
+    cfTopics: Result := 'Only &topics';
+    cfItems: Result := 'Only &items';
+    cfConcepts: Result := 'Only &concepts';
+    cfMemorized: Result := '&Memorized (reps > 0)';
+    cfUnmemorized: Result := '&Not memorized (reps = 0)';
+    cfWithChildren: Result := 'With &children';
+    cfLeaves: Result := '&Leaves only';
+  else
+    Result := '&All elements';
+  end;
+end;
+
+function SortNameOf(A: TContentsSort): string;
+begin
+  case A of
+    csTree: Result := 'tree order';
+    csTitle: Result := 'title';
+    csOrdinal: Result := 'ordinal';
+    csReps: Result := 'reps';
+    csInterval: Result := 'interval';
+  else
+    Result := 'tree order';
+  end;
+end;
+
+function SortCaption(A: TContentsSort): string;
+begin
+  case A of
+    csTree: Result := '&Tree order (contents.dat)';
+    csTitle: Result := 'By &title';
+    csOrdinal: Result := 'By &ordinal';
+    csReps: Result := 'By &reps (high first)';
+    csInterval: Result := 'By &interval (long first)';
+  else
+    Result := '&Tree order (contents.dat)';
+  end;
+end;
+
+{ HTML 导出用：标题里可能有 & < > "，全转义掉。 }
+function HtmlOf(const S: string): string;
+begin
+  Result := StringReplace(S, '&', '&amp;', [rfReplaceAll]);
+  Result := StringReplace(Result, '<', '&lt;', [rfReplaceAll]);
+  Result := StringReplace(Result, '>', '&gt;', [rfReplaceAll]);
+  Result := StringReplace(Result, '"', '&quot;', [rfReplaceAll]);
+end;
+
 
 { 把 S 的第一个逗号字段取到 AField，其余留在 S 里 }
 procedure SplitFirst(var S: string; out AField: string);
@@ -763,6 +904,14 @@ begin
   FTree.PopupMenu := PopupMenu1;
   FTree.OnChange := @TreeChanged;
   FTree.OnDblClick := @TreeDblClick;
+  FTree.MultiSelect := True;
+  FTree.MultiSelectStyle := [msControlSelect, msShiftSelect];
+  FTree.OnMouseMove := @TreeMouseMove;
+  FTree.OnClick := @TreeUserClick;
+  if FFontSize >= 7 then
+    FTree.Font.Size := FFontSize;
+  if ScrollTimer <> nil then
+    ScrollTimer.Interval := 60;
 
   FWatch := TTimer.Create(Self);
   FWatch.Interval := WATCH_INTERVAL;
@@ -818,6 +967,8 @@ begin
   AddItem('&Delete selected element...').OnClick := @MenuDeleteClick;
   AddItem('&Undo last delete').OnClick := @UndoDeleteClick;
   AddItem('&Move to parent slot...').OnClick := @MenuMoveClick;
+  { 第 3 轮：筛选 / 排序 / 多选批量 / 导出 / 显示（全部运行时菜单项） }
+  EnsureFeatureMenu;
 end;
 
 { ---------------------------------------------------------------- 数据层 }
@@ -920,12 +1071,13 @@ end;
 
 function TContents.NodeTextFor(ASlot: Integer): string;
 var
-  typ, id: Integer;
-  t: string;
+  typ, id, cnt: Integer;
+  t, head: string;
 begin
   typ := 0;
   id := 0;
   t := '';
+  cnt := 0;
   if (ASlot >= 1) and (ASlot <= Length(FElems)) then
   begin
     typ := FElems[ASlot - 1].ElementType;
@@ -936,15 +1088,38 @@ begin
     t := '(no title)'
   else if UTF8Length(t) > 40 then
     t := UTF8Copy(t, 1, 40) + '...';
-  Result := Format('%s #%d  %s', [TypeNameOf(Byte(typ)), id, t]);
+  { 显示选项：类型 / ID / 标题 / 子元素计数，缺省仍然是原格式
+    "Type #id  title"（默认三项都开、计数关，与之前完全一致）。 }
+  head := '';
+  if FShowType then
+    head := TypeNameOf(Byte(typ));
+  if FShowID then
+  begin
+    if head <> '' then
+      head := head + ' ';
+    head := head + '#' + IntToStr(id);
+  end;
+  if head <> '' then
+    head := head + '  ';
+  if FShowTitle or (head = '') then
+    Result := head + t
+  else
+    Result := head;
+  if FShowCount then
+  begin
+    cnt := ChildCountOfSlot(ASlot);
+    Result := Result + Format(' (%d)', [cnt]);
+  end;
+  if Trim(Result) = '' then
+    Result := 'slot ' + IntToStr(ASlot);
 end;
 
 procedure TContents.LoadTree;
 var
-  i, slot, parentSlot: Integer;
+  i, slot, parentSlot, guard, cap: Integer;
+  order: TIntArray;
   node, parentNode: TTreeNode;
   nodes: array of TTreeNode;
-  cap: Integer;
 begin
   if FTree = nil then
     Exit;
@@ -952,18 +1127,24 @@ begin
   FTree.Items.BeginUpdate;
   try
     FTree.Items.Clear;
+    FFilteredOut := 0;
     if FCollection = nil then
     begin
       FTree.Items.Add(nil, '(no collection loaded - right-click > Tree > Open collection...)');
       Exit;
     end;
-    cap := Length(FOrder);
-    if Length(FConts) > cap then
-      cap := Length(FConts);
-    SetLength(nodes, cap + 1);
-    for i := 0 to High(FOrder) do
+    { 显示顺序：树序来自 FlattenTree（= contents.dat 的权威顺序）；排序模式
+      只在同一层里重排，父子关系不动。 }
+    order := BuildDisplayOrder;
+    cap := Length(FConts);
+    if Length(FOrder) > cap then
+      cap := Length(FOrder);
+    if Length(order) > cap then
+      cap := Length(order);
+    SetLength(nodes, cap + 2);
+    for i := 0 to High(order) do
     begin
-      slot := FOrder[i];
+      slot := order[i];
       if (slot < 1) or (slot > Length(FConts)) then
         Continue;
       if slot > Length(FElems) then
@@ -971,10 +1152,26 @@ begin
       { 过滤空槽：TitleId = -1 }
       if FElems[slot - 1].TitleId = -1 then
         Continue;
+      if not SlotPassesFilter(slot) then
+      begin
+        Inc(FFilteredOut);
+        Continue;
+      end;
+      { 父节点可能被筛掉了：挂到"最近的可见祖先"上，树才不会散成一堆根。
+        过滤掉的分支里留下的后代仍然看得到，只是层级被提升。 }
       parentSlot := FConts[slot - 1].Parent;
       parentNode := nil;
-      if (parentSlot >= 1) and (parentSlot <= High(nodes)) then
-        parentNode := nodes[parentSlot];
+      guard := 0;
+      while (parentSlot >= 1) and (parentSlot <= High(nodes)) and (guard <= cap) do
+      begin
+        if nodes[parentSlot] <> nil then
+        begin
+          parentNode := nodes[parentSlot];
+          Break;
+        end;
+        parentSlot := FConts[parentSlot - 1].Parent;
+        Inc(guard);
+      end;
       node := FTree.Items.AddChild(parentNode, NodeTextFor(slot));
       node.Data := Pointer(PtrInt(slot));
       nodes[slot] := node;
@@ -1006,6 +1203,7 @@ end;
 
 procedure TContents.OpenCollection(const ARoot: string);
 begin
+  FNote := '';
   if not IsCollectionDir(ARoot) then
   begin
     LogTree('OpenCollection: not a collection dir: ' + ARoot);
@@ -1089,6 +1287,8 @@ begin
       if n.Parent <> nil then
         n.Parent.Expand(True);
     end;
+    { 树开了多选：程序化换选中时先把旧的多选清掉，否则会残留 "2 selected" }
+    FTree.ClearSelection;
     FTree.Selected := n;
     n.MakeVisible;
   finally
@@ -1116,8 +1316,22 @@ begin
   selslot := SelectedSlot;
   if selslot >= 1 then
     s := s + Format(' : selected slot %d', [selslot]);
+  { 状态行顺带把当前筛选/排序状态说出来，截图里能直接看到效果。
+    （"selected slot N" 上面已经拼过一次，这里不再重复。） }
+  if FFilter <> cfAll then
+    s := s + ' : filter ' + FilterNameOf(FFilter) + Format(' (%d hidden)', [FFilteredOut]);
+  if FSort <> csTree then
+    s := s + ' : sort ' + SortNameOf(FSort);
+  if (FTree <> nil) and FTree.MultiSelect and (FTree.SelectionCount > 1) then
+    s := s + Format(' : %d selected', [FTree.SelectionCount]);
   if AExtra <> '' then
-    s := s + ' : ' + AExtra;
+  begin
+    { 记成"最近一次操作"：树每 700ms 会同步一次 Element 窗口并 UpdateStatus('')，
+      不记住的话批量操作的结果在屏幕上活不过一个 tick。用户点树时清掉。 }
+    FNote := AExtra;
+  end;
+  if FNote <> '' then
+    s := s + ' : ' + FNote;
   FStatus.Caption := s;
 end;
 
@@ -1228,6 +1442,16 @@ begin
     end
     else
       LogTree('auto-click slot ' + IntToStr(slot) + ': no such node');
+  end;
+
+  { 4) 第 3 轮的自动化钩子：筛选 / 排序 / 显示 / 多选 / 批量 / 导出。
+    只在树已经建好之后跑一次，走的是菜单完全相同的代码路径。 }
+  if (not FFeatDone) and ((FAutoFilter <> '') or (FAutoSort <> '')
+    or (FAutoDisplay <> '') or (FAutoSelect <> '') or (FAutoBatch <> '')
+    or (FAutoExport <> '')) then
+  begin
+    FFeatDone := True;
+    RunFeatureAutoOp;
   end;
 end;
 
@@ -2160,6 +2384,16 @@ end;
 
 procedure TContents.FormCreate(Sender: TObject);
 begin
+  { --- 第 3 轮：筛选 / 排序 / 显示 / 批量 / 导出的默认值 ----------------
+    默认状态 = 与之前完全一样：显示全部元素、树序、Type #id 标题。 }
+  FFilter := cfAll;
+  FSort := csTree;
+  FShowTitle := True;
+  FShowType := True;
+  FShowID := True;
+  FShowCount := False;
+  FFilteredOut := 0;
+
   try
     EnsureTree;
     EnsureTreeMenu;
@@ -2193,6 +2427,17 @@ begin
   else
     FAutoUndo := '';
   FAutoMove := CmdValue('contents-move', '');
+  { --- 第 3 轮开关：与菜单项走同一段代码（不弹对话框），便于截图与回归 --- }
+  FAutoFilter := CmdValue('contents-filter', '');
+  FAutoSort := CmdValue('contents-sort', '');
+  FAutoDisplay := CmdValue('contents-display', '');
+  FAutoSelect := CmdValue('contents-select', '');
+  FAutoBatch := CmdValue('contents-batch', '');
+  FAutoExport := CmdValue('contents-export', '');
+  FFontSize := StrToIntDef(CmdValue('contents-font', ''), 0);
+  if (FTree <> nil) and (FFontSize >= 7) then
+    FTree.Font.Size := FFontSize;
+  FUiReady := True;
 end;
 
 procedure TContents.LogTreeNodes;
@@ -2249,6 +2494,11 @@ procedure TContents.FormDestroy(Sender: TObject);
 begin
   if FWatch <> nil then
     FWatch.Enabled := False;
+  if ScrollTimer <> nil then
+    ScrollTimer.Enabled := False;
+
+  if FWatch <> nil then
+    FWatch.Enabled := False;
   DropCollection;
   if FTree <> nil then
     FTree.OnChange := nil;
@@ -2261,8 +2511,41 @@ end;
 
 procedure TContents.FormKeyDown(Sender: TObject; var AKey: Word; AShift: TShiftState);
 begin
-  DispatchAction(Sender, 'FormKeyDown');
+  { 这里以前是 DispatchAction(Sender, 'FormKeyDown')。Sender 是窗体本身，
+    CaptionOf 返回窗体名 "Contents"，正好命中 smactions 的 'contents' 映射，
+    结果是"在 Contents 窗口里随便按一个键 → OpenRebuiltForm('TContents')
+    弹一个模态副本"。现在按树窗口该有的行为接：F2 改名、Delete 删除、
+    F5 刷新、* 展开、Ctrl+A 全选；其它键原样交给聚焦的控件。 }
+  case AKey of
+    VK_F2:
+      begin
+        RenameDialog;
+        AKey := 0;
+      end;
+    VK_DELETE:
+      begin
+        DeleteDialog;
+        AKey := 0;
+      end;
+    VK_F5:
+      begin
+        Refresh;
+        AKey := 0;
+      end;
+    VK_MULTIPLY:
+      begin
+        ExpandAll;
+        AKey := 0;
+      end;
+  else
+    if (ssCtrl in AShift) and (AKey = Ord('A')) then
+    begin
+      MenuSelectAllClick(nil);
+      AKey := 0;
+    end;
+  end;
 end;
+
 
 procedure TContents.FormResize(Sender: TObject);
 begin
@@ -2406,9 +2689,51 @@ begin
 end;
 
 procedure TContents.MIApplyTemplateClick(Sender: TObject);
+var
+  slots: TIntArray;
+  tpls: TSMTemplates;
+  i, n: Integer;
+  hintText, s, defName: string;
 begin
-  DispatchAction(Sender, 'MIApplyTemplateClick');
+  { ProcessMenu > Template > Apply template（Hint：Apply template to all
+    selected elements）。选中一个或多个元素后，把模板注册表里的模板应用到
+    它们身上（smtemplate.ApplyTemplate：只写元素 +61 与 Template.mem/.lst）。 }
+  if FCollection = nil then
+  begin
+    MessageDlg('Apply template', 'No collection open.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  slots := SelectedSlots;
+  if Length(slots) = 0 then
+  begin
+    MessageDlg('Apply template', 'Select one or more elements in the tree first.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  tpls := ReadTemplates(FCollection);
+  hintText := '';
+  for i := 0 to High(tpls) do
+    hintText := hintText + '  ' + IntToStr(tpls[i].Member) + ' = ' +
+      PoolToUi(tpls[i].Name) + LineEnding;
+  if hintText = '' then
+    hintText := '  (this collection has no templates)' + LineEnding;
+  defName := '';
+  if Length(tpls) > 0 then
+    defName := PoolToUi(tpls[0].Name);
+  s := defName;
+  if not InputQuery('Apply template',
+    Format('Apply a template to %d selected element(s).' + LineEnding + LineEnding +
+    'Templates:' + LineEnding + '%s' + LineEnding +
+    'Template name or member number:', [Length(slots), hintText]), s) then
+    Exit;
+  if Trim(s) = '' then
+    Exit;
+  n := DoBatchTemplate(slots, s);
+  MessageDlg('Apply template',
+    Format('%d of %d element(s) now use template [%s].', [n, Length(slots), s]),
+    mtInformation, [mbOK], 0);
 end;
+
 
 procedure TContents.MIArrangeFoldersClick(Sender: TObject);
 begin
@@ -2417,8 +2742,23 @@ end;
 
 procedure TContents.MIAutoScrollClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAutoScrollClick');
+  { Tools > Auto-scroll：鼠标靠近树的上/下边缘时自动滚动（ScrollTimer 实现）。 }
+  FAutoScrollOn := not FAutoScrollOn;
+  FScrollDir := 0;
+  if ScrollTimer <> nil then
+  begin
+    ScrollTimer.Interval := 60;
+    ScrollTimer.Enabled := FAutoScrollOn;
+  end;
+  if MIAutoScroll <> nil then
+    MIAutoScroll.Checked := FAutoScrollOn;
+  if FAutoScrollOn then
+    UpdateStatus('auto-scroll: on (move the mouse to the tree edges)')
+  else
+    UpdateStatus('auto-scroll: off');
+  LogTree('MIAutoScrollClick: ' + BoolToStr(FAutoScrollOn, True));
 end;
+
 
 procedure TContents.MIBlendOrdinalsClick(Sender: TObject);
 begin
@@ -2432,8 +2772,16 @@ end;
 
 procedure TContents.MICloseClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICloseClick');
+  { Close（右键菜单最后一项 / Ctrl+F4）：Contents 是主窗口的辅助窗口，
+    原版只是把它藏起来，不销毁（Element 窗口还要继续用）。 }
+  if FWatch <> nil then
+    FWatch.Enabled := False;
+  if ScrollTimer <> nil then
+    ScrollTimer.Enabled := False;
+  Hide;
+  LogTree('MICloseClick: contents window hidden');
 end;
+
 
 procedure TContents.MICollapseClick(Sender: TObject);
 begin
@@ -2498,9 +2846,23 @@ begin
 end;
 
 procedure TContents.MIExportDocument1Click(Sender: TObject);
+var
+  p: string;
 begin
-  DispatchAction(Sender, 'MIExportDocument1Click');
+  { 右键 Export > Document（Hint：Export the branch as a single document）。
+    导成纯文本大纲：每行 "slot  level  缩进 节点文字"。 }
+  p := ReportsPath('contents_tree.txt');
+  if ExportTreeText(p) then
+  begin
+    UpdateStatus('exported text: ' + p);
+    MessageDlg('Export document', 'Tree written to' + LineEnding + p,
+      mtInformation, [mbOK], 0);
+  end
+  else
+    MessageDlg('Export document', 'Nothing exported (open a collection first).',
+      mtError, [mbOK], 0);
 end;
+
 
 procedure TContents.MIExportDocumentClick(Sender: TObject);
 begin
@@ -2508,9 +2870,24 @@ begin
 end;
 
 procedure TContents.MIExportHTMLClick(Sender: TObject);
+var
+  p: string;
 begin
-  DispatchAction(Sender, 'MIExportHTMLClick');
+  { 右键 Export > HTML（Hint：Export the branch as a set of HTML pages）。
+    这里把当前树视图（= 选中分支所在的可见内容）导成单页 HTML，写到
+    <collection>\reports\contents_tree.html，UTF-8 + meta charset。 }
+  p := ReportsPath('contents_tree.html');
+  if ExportTreeHtml(p) then
+  begin
+    UpdateStatus('exported HTML: ' + p);
+    MessageDlg('Export HTML', 'Tree written to' + LineEnding + p, mtInformation,
+      [mbOK], 0);
+  end
+  else
+    MessageDlg('Export HTML', 'Nothing exported (open a collection first).',
+      mtError, [mbOK], 0);
 end;
+
 
 procedure TContents.MIExportLearningClick(Sender: TObject);
 begin
@@ -2539,8 +2916,19 @@ end;
 
 procedure TContents.MIFontClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFontClick');
+  { Tools > Font / Display > Font...：用 .lfm 里现成的 FontDialog1 改树字体。 }
+  if FTree = nil then
+    Exit;
+  FontDialog1.Font.Assign(FTree.Font);
+  if FontDialog1.Execute then
+  begin
+    FTree.Font.Assign(FontDialog1.Font);
+    FFontSize := FTree.Font.Size;
+    UpdateStatus(Format('font: %s %dpt', [FTree.Font.Name, FTree.Font.Size]));
+    LogTree(Format('MIFontClick: %s %dpt', [FTree.Font.Name, FTree.Font.Size]));
+  end;
 end;
+
 
 procedure TContents.MIForceClick(Sender: TObject);
 begin
@@ -2732,8 +3120,21 @@ end;
 
 procedure TContents.MISortedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortedClick');
+  { Tools > Sorted（原版 Hint：Keep branches always sorted alphabetically）。
+    这里做成显示排序开关：勾上 = 同层按标题排序；再点一次回到 tree order。
+    只改显示顺序，contents.dat 的兄弟链一个字节都不动。 }
+  if FSort = csTitle then
+  begin
+    ApplySort(csTree, 'Tools > Sorted off');
+    UpdateStatus('Tools > Sorted: off (contents.dat tree order)');
+  end
+  else
+  begin
+    ApplySort(csTitle, 'Tools > Sorted on');
+    UpdateStatus('Tools > Sorted: on (display sorted by title)');
+  end;
 end;
+
 
 procedure TContents.MISpreadOrdinalsClick(Sender: TObject);
 begin
@@ -2782,7 +3183,28 @@ end;
 
 procedure TContents.PopupMenu1Popup(Sender: TObject);
 begin
-  DispatchAction(Sender, 'PopupMenu1Popup');
+  { .lfm 把 PopupMenu1.OnPopup 也接到了这里。老版本走 DispatchAction，右键
+    一次就弹一次 "Not implemented yet"。现在只做状态同步：勾上当前筛选 /
+    排序 / 显示项，并让依赖选中项的命令在有选中时可用。 }
+  try
+    SyncFeatureChecks;
+    if FTree <> nil then
+    begin
+      if MICollapse <> nil then
+        MICollapse.Enabled := FTree.Selected <> nil;
+      if MIDelete <> nil then
+        MIDelete.Enabled := SelectedSlot >= 1;
+      if MIRename <> nil then
+        MIRename.Enabled := SelectedSlot >= 1;
+      if MIMoveElement <> nil then
+        MIMoveElement.Enabled := SelectedSlot >= 1;
+      if MIApplyTemplate <> nil then
+        MIApplyTemplate.Enabled := SelectedSlot >= 1;
+    end;
+  except
+    on E: Exception do
+      LogTree('PopupMenu1Popup: ' + E.ClassName + ': ' + E.Message);
+  end;
 end;
 
 procedure TContents.PostponeBtnClick(Sender: TObject);
@@ -2820,7 +3242,28 @@ begin
 end;
 
 procedure TContents.ScrollTimerTimer(Sender: TObject);
+var
+  n, m: TTreeNode;
 begin
+  { Tools > Auto-scroll 的实现：鼠标贴住树的上下边缘时，用 .lfm 里现成的
+    ScrollTimer（1ms 的计时器，这里改成 60ms）一行一行滚。 }
+  if (FTree = nil) or (not FAutoScrollOn) or (FScrollDir = 0) then
+    Exit;
+  n := FTree.TopItem;
+  if n = nil then
+    Exit;
+  if FScrollDir < 0 then
+  begin
+    m := n.GetPrevVisible;
+    if m <> nil then
+      FTree.TopItem := m;
+  end
+  else
+  begin
+    m := n.GetNextVisible;
+    if m <> nil then
+      FTree.TopItem := m;
+  end;
 end;
 
 procedure TContents.SelectTheElementClick(Sender: TObject);
@@ -2865,8 +3308,18 @@ end;
 
 procedure TContents.TypeComboChange(Sender: TObject);
 begin
-  DispatchAction(Sender, 'TypeComboChange');
+  { .lfm 里的 TypeCombo（Hint 是"新增元素的默认类型"）在运行时被扩成筛选下拉：
+    条目顺序与 TContentsFilter 一一对应，所以 ItemIndex 直接就是筛选值。
+    All elements = 0 是默认值，打开集合时树仍然显示全部。 }
+  if (not FUiReady) or (TypeCombo = nil) or (FCollection = nil) then
+    Exit;
+  if (TypeCombo.ItemIndex < 0) or (TypeCombo.ItemIndex > Ord(High(TContentsFilter))) then
+    Exit;
+  if TContentsFilter(TypeCombo.ItemIndex) = FFilter then
+    Exit;
+  ApplyFilter(TContentsFilter(TypeCombo.ItemIndex), 'TypeCombo');
 end;
+
 
 procedure TContents.UndismissClick(Sender: TObject);
 begin
@@ -2886,6 +3339,1391 @@ end;
 procedure TContents.Webimport1Click(Sender: TObject);
 begin
   DispatchAction(Sender, 'Webimport1Click');
+end;
+
+{ ================================================= 第 3 轮：功能子菜单 ====
+  任务要求"只改 uContents.pas、不动 .lfm"，而 .lfm 里没有筛选/排序/批量/
+  导出/显示这些菜单项（原版把它们放在别处或根本没有）。所以全部入口都在
+  运行时挂到前一轮建的 T&ree 子菜单下面：
+
+      T&ree > Fi&lter     8 项（类型 / 记忆状态 / 有子元素 / 叶子 / 清除）
+      T&ree > S&ort       5 项（树序 / 标题 / ordinal / reps / interval）
+      T&ree > Se&lection  5 项（全选 / 反选 / 批量删除 / 批量移动 / 批量模板）
+      T&ree > E&xport tree 3 项（文本大纲 / HTML / 元素列表 TSV）
+      T&ree > &Display    9 项（标题/类型/ID/计数 / 字号 +- / Font... / 展开层级）
+
+  所有实现都走同一套状态（FFilter / FSort / FShow*），菜单项和 --contents-*
+  自动化开关调用的是同一个方法，所以截图里看到的就是用户点出来的效果。 }
+procedure TContents.EnsureFeatureMenu;
+
+  function NewItem(AParent: TMenuItem; const ACaption: string): TMenuItem;
+  begin
+    Result := TMenuItem.Create(PopupMenu1);
+    Result.Caption := ACaption;
+    AParent.Add(Result);
+  end;
+
+  function NewLeaf(AParent: TMenuItem; const ACaption: string;
+    AHandler: TNotifyEvent; ATag: Integer; AChecked: Boolean): TMenuItem;
+  begin
+    Result := NewItem(AParent, ACaption);
+    Result.OnClick := AHandler;
+    Result.Tag := ATag;
+    Result.AutoCheck := False;
+    Result.Checked := AChecked;
+  end;
+
+  procedure NewSep(AParent: TMenuItem);
+  begin
+    NewItem(AParent, '-');
+  end;
+
+var
+  i: Integer;
+begin
+  if FMenuFilter <> nil then
+    Exit;
+  if FTreeMenu = nil then
+    Exit;
+
+  FMenuFilter := NewItem(FTreeMenu, 'Fi&lter');
+  FMenuSort := NewItem(FTreeMenu, 'S&ort');
+  FMenuSelect := NewItem(FTreeMenu, 'Se&lection');
+  FMenuExport := NewItem(FTreeMenu, 'E&xport tree');
+  FMenuDisplay := NewItem(FTreeMenu, '&Display');
+
+  { --- 筛选：8 项 --- }
+  for i := Ord(cfAll) to Ord(High(TContentsFilter)) do
+  begin
+    if (i = Ord(cfTopics)) or (i = Ord(cfMemorized)) or (i = Ord(cfWithChildren)) then
+      NewSep(FMenuFilter);
+    NewLeaf(FMenuFilter, FilterCaption(TContentsFilter(i)), @MenuFilterClick, i,
+      i = Ord(FFilter));
+  end;
+
+  { --- 排序：5 项 --- }
+  for i := Ord(csTree) to Ord(High(TContentsSort)) do
+  begin
+    if i = Ord(csTitle) then
+      NewSep(FMenuSort);
+    NewLeaf(FMenuSort, SortCaption(TContentsSort(i)), @MenuSortClick, i,
+      i = Ord(FSort));
+  end;
+
+  { --- 多选 / 批量：5 项 --- }
+  NewLeaf(FMenuSelect, 'Select &all', @MenuSelectAllClick, 0, False);
+  NewLeaf(FMenuSelect, '&Invert selection', @MenuInvertSelectionClick, 0, False);
+  NewSep(FMenuSelect);
+  NewLeaf(FMenuSelect, 'Batch &delete...', @MenuBatchDeleteClick, 0, False);
+  NewLeaf(FMenuSelect, 'Batch &move to parent...', @MenuBatchMoveClick, 0, False);
+  NewLeaf(FMenuSelect, 'Batch apply &template...', @MenuBatchTemplateClick, 0, False);
+
+  { --- 导出：3 项 --- }
+  NewLeaf(FMenuExport, 'Tree as &text...', @MenuExportTextClick, 0, False);
+  NewLeaf(FMenuExport, 'Tree as &HTML...', @MenuExportHtmlClick, 0, False);
+  NewLeaf(FMenuExport, '&Element list (TSV)...', @MenuExportListClick, 0, False);
+
+  { --- 显示：9 项 --- }
+  NewLeaf(FMenuDisplay, 'Show &title', @MenuDisplayToggleClick, 0, FShowTitle);
+  NewLeaf(FMenuDisplay, 'Show t&ype', @MenuDisplayToggleClick, 1, FShowType);
+  NewLeaf(FMenuDisplay, 'Show &ID', @MenuDisplayToggleClick, 2, FShowID);
+  NewLeaf(FMenuDisplay, 'Show &count (N)', @MenuDisplayToggleClick, 3, FShowCount);
+  NewSep(FMenuDisplay);
+  NewLeaf(FMenuDisplay, 'Font size +', @MenuFontUpClick, -1, False);
+  NewLeaf(FMenuDisplay, 'Font size -', @MenuFontDownClick, -1, False);
+  NewLeaf(FMenuDisplay, '&Font...', @MIFontClick, -1, False);
+  NewSep(FMenuDisplay);
+  NewLeaf(FMenuDisplay, 'Expand &all', @MenuExpandAllClick, -1, False);
+  NewLeaf(FMenuDisplay, 'Expand &one level', @MenuExpandLevelClick, -1, False);
+  NewLeaf(FMenuDisplay, '&Collapse all', @MenuCollapseAllClick, -1, False);
+
+  { TypeCombo 作为筛选下拉：.lfm 里只有 Topics / Items 两条（原本是"新增元素
+    的默认类型"），运行时扩成 8 条，顺序与 TContentsFilter 一致。默认
+    All elements，保证打开集合时树还是显示全部。 }
+  if TypeCombo <> nil then
+  begin
+    TypeCombo.Items.BeginUpdate;
+    try
+      TypeCombo.Items.Clear;
+      for i := Ord(cfAll) to Ord(High(TContentsFilter)) do
+        TypeCombo.Items.Add(FilterNameOf(TContentsFilter(i)));
+      TypeCombo.ItemIndex := Ord(FFilter);
+    finally
+      TypeCombo.Items.EndUpdate;
+    end;
+  end;
+
+  SyncFeatureChecks;
+  LogTree(Format('EnsureFeatureMenu: filter=%s sort=%s display=%s/%s/%s/%s',
+    [FilterNameOf(FFilter), SortNameOf(FSort), BoolToStr(FShowTitle, True),
+     BoolToStr(FShowType, True), BoolToStr(FShowID, True),
+     BoolToStr(FShowCount, True)]));
+end;
+
+procedure TContents.SyncFeatureChecks;
+
+  procedure SyncGroup(AMenu: TMenuItem; AIndex: Integer);
+  var
+    i: Integer;
+    it: TMenuItem;
+  begin
+    if AMenu = nil then
+      Exit;
+    for i := 0 to AMenu.Count - 1 do
+    begin
+      it := AMenu.Items[i];
+      if it.Caption = '-' then
+        Continue;
+      it.Checked := it.Tag = AIndex;
+    end;
+  end;
+
+var
+  i: Integer;
+  it: TMenuItem;
+begin
+  SyncGroup(FMenuFilter, Ord(FFilter));
+  SyncGroup(FMenuSort, Ord(FSort));
+  if FMenuDisplay <> nil then
+    for i := 0 to FMenuDisplay.Count - 1 do
+    begin
+      it := FMenuDisplay.Items[i];
+      case it.Tag of
+        0: it.Checked := FShowTitle;
+        1: it.Checked := FShowType;
+        2: it.Checked := FShowID;
+        3: it.Checked := FShowCount;
+      end;
+    end;
+  if MISorted <> nil then
+    MISorted.Checked := FSort = csTitle;
+  if MIAutoScroll <> nil then
+    MIAutoScroll.Checked := FAutoScrollOn;
+end;
+
+function TContents.FilterName: string;
+begin
+  Result := FilterNameOf(FFilter);
+end;
+
+function TContents.SortName: string;
+begin
+  Result := SortNameOf(FSort);
+end;
+
+function TContents.FilterByName(const S: string): TContentsFilter;
+var
+  t: string;
+begin
+  t := LowerCase(Trim(S));
+  if (t = '') or (t = 'all') or (t = 'none') or (t = 'clear')
+    or (Pos('all types', t) > 0) then
+    Exit(cfAll);
+  { unmemorized 里也含 "memor"，先判它 }
+  if (Pos('unmemor', t) > 0) or (Pos('not memor', t) > 0) then
+    Exit(cfUnmemorized);
+  if Pos('memor', t) > 0 then
+    Exit(cfMemorized);
+  if Pos('concept', t) > 0 then
+    Exit(cfConcepts);
+  if Pos('topic', t) > 0 then
+    Exit(cfTopics);
+  if Pos('item', t) > 0 then
+    Exit(cfItems);
+  if (Pos('child', t) > 0) or (Pos('branch', t) > 0) then
+    Exit(cfWithChildren);
+  if (Pos('leaf', t) > 0) or (Pos('leaves', t) > 0) then
+    Exit(cfLeaves);
+  Result := cfAll;
+end;
+
+function TContents.SortByName(const S: string): TContentsSort;
+var
+  t: string;
+begin
+  t := LowerCase(Trim(S));
+  if (t = '') or (t = 'tree') or (t = 'order') or (t = 'default')
+    or (t = 'none') then
+    Exit(csTree);
+  if Pos('title', t) > 0 then
+    Exit(csTitle);
+  if (Pos('ordinal', t) > 0) or (Pos('ord', t) > 0) then
+    Exit(csOrdinal);
+  if Pos('rep', t) > 0 then
+    Exit(csReps);
+  if Pos('interval', t) > 0 then
+    Exit(csInterval);
+  Result := csTree;
+end;
+
+{ 元素记录里 +Offset 的 6 字节 -> 解码用的小数组 }
+procedure TContents.SlotRaw6(ASlot, AOffset: Integer; out ARaw: TBytes);
+begin
+  SetLength(ARaw, SM_NUM_SIZE);
+  if (ASlot < 1) or (ASlot > Length(FElems)) then
+    Exit;
+  Move(FElems[ASlot - 1].Raw[AOffset], ARaw[0], SM_NUM_SIZE);
+end;
+
+{ reps：info\ElementInfo.dat +16 的 Word（smsched.SM_REPS_OFFSET） }
+function TContents.SlotReps(ASlot: Integer): Integer;
+begin
+  Result := 0;
+  if (ASlot < 1) or (ASlot > Length(FElems)) then
+    Exit;
+  if FElems[ASlot - 1].TitleId = -1 then
+    Exit;
+  Result := Integer(FElems[ASlot - 1].Raw[SM_REPS_OFFSET])
+    or (Integer(FElems[ASlot - 1].Raw[SM_REPS_OFFSET + 1]) shl 8);
+end;
+
+{ interval：+34 的 6 字节，与 A-Factor 同一套 Real48 编码（smsched 已验证） }
+function TContents.SlotInterval(ASlot: Integer): Double;
+var
+  b: TBytes;
+begin
+  Result := 0;
+  if (ASlot < 1) or (ASlot > Length(FElems)) then
+    Exit;
+  SlotRaw6(ASlot, SM_INTERVAL_OFFSET, b);
+  Result := DecodeAF(b);
+end;
+
+{ ordinal：+103 的 6 字节（指数在前 + 40 位尾数） }
+function TContents.SlotOrdinal(ASlot: Integer): Double;
+var
+  b: TBytes;
+begin
+  Result := 0;
+  if (ASlot < 1) or (ASlot > Length(FElems)) then
+    Exit;
+  SlotRaw6(ASlot, SM_ORDINAL_OFFSET, b);
+  Result := DecodeOrdinal(b);
+end;
+
+function TContents.SlotDepth(ASlot: Integer): Integer;
+var
+  p, guard: Integer;
+begin
+  Result := 0;
+  if (FConts = nil) or (ASlot < 1) or (ASlot > Length(FConts)) then
+    Exit;
+  p := ASlot;
+  guard := 0;
+  while (guard <= Length(FConts)) do
+  begin
+    p := FConts[p - 1].Parent;
+    if p < 1 then
+      Break;
+    Inc(Result);
+    Inc(guard);
+  end;
+end;
+
+function TContents.SlotPassesFilter(ASlot: Integer): Boolean;
+begin
+  Result := False;
+  if (ASlot < 1) or (ASlot > Length(FElems)) then
+    Exit;
+  if FElems[ASlot - 1].TitleId = -1 then
+    Exit;
+  case FFilter of
+    cfAll: Result := True;
+    cfTopics: Result := FElems[ASlot - 1].ElementType = SM_TYPE_TOPIC;
+    cfItems: Result := FElems[ASlot - 1].ElementType = SM_TYPE_ITEM;
+    cfConcepts: Result := FElems[ASlot - 1].ElementType = SM_TYPE_CONCEPT;
+    cfMemorized: Result := SlotReps(ASlot) > 0;
+    cfUnmemorized: Result := SlotReps(ASlot) = 0;
+    cfWithChildren: Result := ChildCountOfSlot(ASlot) > 0;
+    cfLeaves: Result := ChildCountOfSlot(ASlot) = 0;
+  end;
+end;
+
+function TContents.SlotCompare(A, B: Integer): Integer;
+var
+  ra, rb: Double;
+  c: PtrInt;
+begin
+  case FSort of
+    csTitle:
+      begin
+        c := UTF8CompareText(TitleForSlot(A), TitleForSlot(B));
+        if c < 0 then
+          Result := -1
+        else if c > 0 then
+          Result := 1
+        else
+          Result := A - B;
+      end;
+    csOrdinal:
+      begin
+        ra := SlotOrdinal(A);
+        rb := SlotOrdinal(B);
+        if ra < rb then
+          Result := -1
+        else if ra > rb then
+          Result := 1
+        else
+          Result := A - B;
+      end;
+    csReps:
+      begin
+        { 复习次数多的排前面 }
+        if SlotReps(A) > SlotReps(B) then
+          Result := -1
+        else if SlotReps(A) < SlotReps(B) then
+          Result := 1
+        else
+          Result := A - B;
+      end;
+    csInterval:
+      begin
+        { 间隔长的排前面 }
+        ra := SlotInterval(A);
+        rb := SlotInterval(B);
+        if ra > rb then
+          Result := -1
+        else if ra < rb then
+          Result := 1
+        else
+          Result := A - B;
+      end;
+  else
+    Result := A - B;
+  end;
+end;
+
+{ 显示顺序。csTree 直接返回 FlattenTree 的顺序（contents.dat 的权威 DFS）；
+  其余模式只在"同一层内"重排：先按 parent 指针分组，再对每组排序，最后做一次
+  先序遍历。绝不写盘。 }
+function TContents.BuildDisplayOrder: TIntArray;
+var
+  rows, slot, p, n, i, j, k: Integer;
+  kids: array of TIntArray;
+  roots, stack: TIntArray;
+  visited: array of Boolean;
+
+  procedure SortRange(var A: TIntArray; L, R: Integer);
+  var
+    lo, hi, pivot, tmp: Integer;
+  begin
+    if L >= R then
+      Exit;
+    lo := L;
+    hi := R;
+    pivot := A[(L + R) div 2];
+    repeat
+      while SlotCompare(A[lo], pivot) < 0 do
+        Inc(lo);
+      while SlotCompare(A[hi], pivot) > 0 do
+        Dec(hi);
+      if lo <= hi then
+      begin
+        tmp := A[lo];
+        A[lo] := A[hi];
+        A[hi] := tmp;
+        Inc(lo);
+        Dec(hi);
+      end;
+    until lo > hi;
+    if L < hi then
+      SortRange(A, L, hi);
+    if lo < R then
+      SortRange(A, lo, R);
+  end;
+
+begin
+  Result := nil;
+  if FConts = nil then
+    Exit;
+  if Length(FConts) = 0 then
+    Exit;
+  if FSort = csTree then
+    Exit(Copy(FOrder, 0, Length(FOrder)));
+  rows := Length(FConts);
+  SetLength(visited, rows + 1);
+  SetLength(kids, rows + 1);
+  roots := nil;
+  for slot := 1 to rows do
+  begin
+    if not SlotAlive(slot) then
+      Continue;
+    p := FConts[slot - 1].Parent;
+    if (p >= 1) and (p <= rows) and SlotAlive(p) then
+    begin
+      n := Length(kids[p]);
+      SetLength(kids[p], n + 1);
+      kids[p][n] := slot;
+    end
+    else
+    begin
+      n := Length(roots);
+      SetLength(roots, n + 1);
+      roots[n] := slot;
+    end;
+  end;
+  SortRange(roots, 0, High(roots));
+  for slot := 0 to High(kids) do
+    if Length(kids[slot]) > 1 then
+      SortRange(kids[slot], 0, High(kids[slot]));
+  { 迭代式先序遍历：压栈时逆序，出栈顺序就是排好的顺序 }
+  stack := nil;
+  for i := High(roots) downto 0 do
+  begin
+    n := Length(stack);
+    SetLength(stack, n + 1);
+    stack[n] := roots[i];
+  end;
+  while Length(stack) > 0 do
+  begin
+    slot := stack[High(stack)];
+    SetLength(stack, Length(stack) - 1);
+    if visited[slot] then
+      Continue;
+    visited[slot] := True;
+    n := Length(Result);
+    SetLength(Result, n + 1);
+    Result[n] := slot;
+    for j := High(kids[slot]) downto 0 do
+    begin
+      k := kids[slot][j];
+      if not visited[k] then
+      begin
+        n := Length(stack);
+        SetLength(stack, n + 1);
+        stack[n] := k;
+      end;
+    end;
+  end;
+  { 兜底：环里的元素按 FOrder 补在末尾，保证活元素一个都不丢 }
+  for i := 0 to High(FOrder) do
+  begin
+    slot := FOrder[i];
+    if (slot >= 1) and (slot <= rows) and (not visited[slot]) and SlotAlive(slot) then
+    begin
+      visited[slot] := True;
+      n := Length(Result);
+      SetLength(Result, n + 1);
+      Result[n] := slot;
+    end;
+  end;
+  LogTree(Format('BuildDisplayOrder: sort=%s roots=%d nodes=%d',
+    [SortNameOf(FSort), Length(roots), Length(Result)]));
+end;
+
+procedure TContents.ApplyFilter(AFilter: TContentsFilter; const AWhy: string);
+begin
+  FFilter := AFilter;
+  FNote := '';
+  if (TypeCombo <> nil) and (TypeCombo.ItemIndex <> Ord(AFilter))
+    and (Ord(AFilter) < TypeCombo.Items.Count) then
+  begin
+    { 程序化改 ItemIndex 会回调 OnChange，用 FUiReady 挡一下避免重入 }
+    FUiReady := False;
+    try
+      TypeCombo.ItemIndex := Ord(AFilter);
+    finally
+      FUiReady := True;
+    end;
+  end;
+  SyncFeatureChecks;
+  Refresh;
+  LogTree(Format('ApplyFilter: %s (%s) hidden=%d', [FilterNameOf(FFilter), AWhy,
+    FFilteredOut]));
+  { 空 AExtra：状态行本身已经会拼 "filter x (N hidden)"，不要再重复一遍 }
+  UpdateStatus('');
+end;
+
+procedure TContents.ApplySort(ASort: TContentsSort; const AWhy: string);
+begin
+  FSort := ASort;
+  FNote := '';
+  SyncFeatureChecks;
+  Refresh;
+  LogTree(Format('ApplySort: %s (%s)', [SortNameOf(FSort), AWhy]));
+  { 同上：状态行已经有 "sort x" 了 }
+  UpdateStatus('');
+end;
+
+procedure TContents.ApplyDisplay(const AWhy: string);
+begin
+  SyncFeatureChecks;
+  Refresh;
+  LogTree(Format('ApplyDisplay: title=%s type=%s id=%s count=%s (%s)',
+    [BoolToStr(FShowTitle, True), BoolToStr(FShowType, True),
+     BoolToStr(FShowID, True), BoolToStr(FShowCount, True), AWhy]));
+  UpdateStatus(Format('display: title=%s type=%s id=%s count=%s',
+    [BoolToStr(FShowTitle, True), BoolToStr(FShowType, True),
+     BoolToStr(FShowID, True), BoolToStr(FShowCount, True)]));
+end;
+
+procedure TContents.SetFontSize(ASize: Integer; const AWhy: string);
+begin
+  if FTree = nil then
+    Exit;
+  if ASize < 7 then
+    ASize := 7;
+  if ASize > 24 then
+    ASize := 24;
+  FFontSize := ASize;
+  FTree.Font.Size := ASize;
+  UpdateStatus(Format('font size %dpt (%s)', [ASize, AWhy]));
+  LogTree(Format('SetFontSize: %d (%s)', [ASize, AWhy]));
+end;
+
+procedure TContents.MenuFilterClick(Sender: TObject);
+begin
+  if not (Sender is TMenuItem) then
+    Exit;
+  ApplyFilter(TContentsFilter(TMenuItem(Sender).Tag), 'menu');
+end;
+
+procedure TContents.MenuSortClick(Sender: TObject);
+begin
+  if not (Sender is TMenuItem) then
+    Exit;
+  ApplySort(TContentsSort(TMenuItem(Sender).Tag), 'menu');
+end;
+
+procedure TContents.MenuDisplayToggleClick(Sender: TObject);
+begin
+  if not (Sender is TMenuItem) then
+    Exit;
+  case TMenuItem(Sender).Tag of
+    0: FShowTitle := not FShowTitle;
+    1: FShowType := not FShowType;
+    2: FShowID := not FShowID;
+    3: FShowCount := not FShowCount;
+  end;
+  ApplyDisplay('menu');
+end;
+
+procedure TContents.MenuFontUpClick(Sender: TObject);
+begin
+  SetFontSize(FFontSize + 1, 'Display > Font size +');
+end;
+
+procedure TContents.MenuFontDownClick(Sender: TObject);
+begin
+  SetFontSize(FFontSize - 1, 'Display > Font size -');
+end;
+
+procedure TContents.MenuExpandLevelClick(Sender: TObject);
+var
+  n: TTreeNode;
+begin
+  if FTree = nil then
+    Exit;
+  FTree.Items.BeginUpdate;
+  try
+    FTree.FullCollapse;
+    n := FTree.Items.GetFirstNode;
+    while n <> nil do
+    begin
+      if n.Level = 0 then
+        n.Expand(False);
+      n := n.GetNext;
+    end;
+  finally
+    FTree.Items.EndUpdate;
+  end;
+  UpdateStatus('expanded one level');
+end;
+
+function TContents.SelectedSlots: TIntArray;
+var
+  arr: TIntArray;
+  i, slot: Integer;
+  node: TTreeNode;
+
+  procedure AddSlot(ASlot: Integer);
+  var
+    k: Integer;
+  begin
+    for k := 0 to High(arr) do
+      if arr[k] = ASlot then
+        Exit;
+    SetLength(arr, Length(arr) + 1);
+    arr[High(arr)] := ASlot;
+  end;
+
+begin
+  arr := nil;
+  if FTree = nil then
+    Exit(nil);
+  if FTree.MultiSelect then
+    for i := 0 to Integer(FTree.SelectionCount) - 1 do
+    begin
+      node := FTree.Selections[i];
+      if node = nil then
+        Continue;
+      slot := PtrInt(node.Data);
+      if slot >= 1 then
+        AddSlot(slot);
+    end;
+  if Length(arr) = 0 then
+  begin
+    slot := SelectedSlot;
+    if slot >= 1 then
+      AddSlot(slot);
+  end;
+  Result := arr;
+end;
+
+procedure TContents.SelectSlots(const ASlots: TIntArray);
+var
+  nodes: array of TTreeNode;
+  i: Integer;
+  node: TTreeNode;
+begin
+  if FTree = nil then
+    Exit;
+  SetLength(nodes, 0);
+  for i := 0 to High(ASlots) do
+  begin
+    node := NodeForSlot(ASlots[i]);
+    if node = nil then
+      Continue;
+    SetLength(nodes, Length(nodes) + 1);
+    nodes[High(nodes)] := node;
+    if node.Parent <> nil then
+      node.Parent.Expand(True);
+  end;
+  if Length(nodes) = 0 then
+    Exit;
+  FSyncing := True;
+  try
+    FTree.Select(nodes);
+    nodes[0].MakeVisible;
+  finally
+    FSyncing := False;
+  end;
+  UpdateStatus(Format('selected %d node(s)', [Length(nodes)]));
+end;
+
+procedure TContents.MenuSelectAllClick(Sender: TObject);
+var
+  nodes: array of TTreeNode;
+  n: TTreeNode;
+  i: Integer;
+begin
+  if FTree = nil then
+    Exit;
+  SetLength(nodes, FTree.Items.Count);
+  i := 0;
+  n := FTree.Items.GetFirstNode;
+  while n <> nil do
+  begin
+    nodes[i] := n;
+    Inc(i);
+    n := n.GetNext;
+  end;
+  SetLength(nodes, i);
+  if i = 0 then
+    Exit;
+  FSyncing := True;
+  try
+    FTree.Select(nodes);
+    nodes[0].MakeVisible;
+  finally
+    FSyncing := False;
+  end;
+  UpdateStatus(Format('selected all %d node(s)', [i]));
+  LogTree(Format('MenuSelectAll: %d node(s)', [i]));
+end;
+
+procedure TContents.MenuInvertSelectionClick(Sender: TObject);
+var
+  nodes: array of TTreeNode;
+  n: TTreeNode;
+  i: Integer;
+begin
+  if FTree = nil then
+    Exit;
+  SetLength(nodes, FTree.Items.Count);
+  i := 0;
+  n := FTree.Items.GetFirstNode;
+  while n <> nil do
+  begin
+    if not n.Selected then
+    begin
+      nodes[i] := n;
+      Inc(i);
+    end;
+    n := n.GetNext;
+  end;
+  SetLength(nodes, i);
+  FSyncing := True;
+  try
+    if i > 0 then
+    begin
+      FTree.Select(nodes);
+      nodes[0].MakeVisible;
+    end
+    else
+      FTree.ClearSelection;
+  finally
+    FSyncing := False;
+  end;
+  UpdateStatus(Format('inverted selection: %d node(s) selected', [i]));
+  LogTree(Format('MenuInvertSelection: %d node(s)', [i]));
+end;
+
+{ ---------------------------------------------------------- 批量操作 ------ }
+
+{ 批量删除：深者优先。先删后代，父元素随后就成了叶子，DeleteElement 才肯删；
+  顺序反了的话父元素会被"有子元素"拒掉。有未选中子元素的父元素走
+  DeleteSubtree（整条分支一起删），撤销日志会把它们都记下来，Tree > Undo
+  last delete 能恢复。 }
+function TContents.DoBatchDelete(const ASlots: TIntArray): Integer;
+var
+  order: TIntArray;
+  i, j, slot, parentOf: Integer;
+  res: TSMDeleteResult;
+  ok: Boolean;
+begin
+  Result := 0;
+  if (FCollection = nil) or (Length(ASlots) = 0) then
+    Exit;
+  order := Copy(ASlots, 0, Length(ASlots));
+  for i := 1 to High(order) do
+  begin
+    j := i;
+    while (j > 0) and (SlotDepth(order[j - 1]) < SlotDepth(order[j])) do
+    begin
+      slot := order[j - 1];
+      order[j - 1] := order[j];
+      order[j] := slot;
+      Dec(j);
+    end;
+  end;
+  parentOf := 0;
+  for i := 0 to High(order) do
+  begin
+    slot := order[i];
+    if not SlotAlive(slot) then
+      Continue;
+    if FConts[slot - 1].Parent > 0 then
+      parentOf := FConts[slot - 1].Parent;
+    if ChildCountOfSlot(slot) > 0 then
+      ok := DeleteSubtree(FCollection, slot, res)
+    else
+      ok := DeleteElement(FCollection, slot, res);
+    if ok then
+    begin
+      Inc(Result);
+      LogTree(Format('DoBatchDelete: slot=%d -> %s', [slot, res.Message]));
+    end
+    else
+      LogTree(Format('DoBatchDelete: slot=%d FAILED: %s', [slot, res.Message]));
+  end;
+  Refresh;
+  if (parentOf >= 1) and SlotAlive(parentOf) then
+  begin
+    SelectSlotInTree(parentOf, False);
+    if ElWind <> nil then
+    begin
+      try
+        ElWind.ShowElement(parentOf);
+      except
+        on E: Exception do
+          LogTree('DoBatchDelete: ShowElement raised: ' + E.Message);
+      end;
+      { 把"看过"的槽位记下来，下一 tick 的同步就不会再把状态行刷掉 }
+      FLastSlot := parentOf;
+    end;
+  end;
+  UpdateStatus(Format('batch delete: %d of %d selected element(s) removed',
+    [Result, Length(ASlots)]));
+  LogTree(Format('DoBatchDelete: %d/%d, undoDepth=%d',
+    [Result, Length(ASlots), UndoDepth(FCollection)]));
+end;
+
+{ 批量移动：全部挂成目标父元素的最后一个子元素。跳过目标自己、以及
+  "目标在它自己子树里"的那些（MoveElement 也会拒绝，这里先算出来好记日志）。 }
+function TContents.DoBatchMove(const ASlots: TIntArray; AParent: Integer): Integer;
+var
+  i, slot, cur, guard: Integer;
+  msg: string;
+  badParent: Boolean;
+begin
+  Result := 0;
+  if FCollection = nil then
+    Exit;
+  if (AParent < 1) or (AParent > Length(FConts)) or (not SlotAlive(AParent)) then
+  begin
+    LogTree('DoBatchMove: invalid parent slot ' + IntToStr(AParent));
+    UpdateStatus('batch move: invalid parent slot');
+    Exit;
+  end;
+  for i := 0 to High(ASlots) do
+  begin
+    slot := ASlots[i];
+    if (slot < 1) or (not SlotAlive(slot)) or (slot = AParent) then
+      Continue;
+    badParent := False;
+    cur := AParent;
+    guard := 0;
+    while (cur >= 1) and (cur <= Length(FConts)) and (guard <= Length(FConts)) do
+    begin
+      if cur = slot then
+      begin
+        badParent := True;
+        Break;
+      end;
+      cur := FConts[cur - 1].Parent;
+      Inc(guard);
+    end;
+    if badParent then
+    begin
+      LogTree(Format('DoBatchMove: skip slot %d (parent %d is inside its subtree)',
+        [slot, AParent]));
+      Continue;
+    end;
+    if MoveElement(FCollection, slot, AParent, 0, msg) then
+      Inc(Result)
+    else
+      LogTree(Format('DoBatchMove: slot=%d parent=%d FAILED: %s',
+        [slot, AParent, msg]));
+  end;
+  Refresh;
+  if SlotAlive(AParent) then
+  begin
+    SelectSlotInTree(AParent, True);
+    if ElWind <> nil then
+    begin
+      try
+        ElWind.ShowElement(AParent);
+      except
+        on E: Exception do
+          LogTree('DoBatchMove: ShowElement raised: ' + E.Message);
+      end;
+      FLastSlot := AParent;
+    end;
+  end;
+  UpdateStatus(Format('batch move: %d element(s) moved under slot %d',
+    [Result, AParent]));
+  LogTree(Format('DoBatchMove: %d/%d -> parent %d', [Result, Length(ASlots), AParent]));
+end;
+
+{ 模板名 -> 0 基下标。先认成员号，再按名字（不区分大小写），最后按子串。 }
+function TContents.TemplateIndexOf(const AName: string): Integer;
+var
+  tpls: TSMTemplates;
+  i, n: Integer;
+  t: string;
+begin
+  Result := -1;
+  if FCollection = nil then
+    Exit;
+  tpls := ReadTemplates(FCollection);
+  if Length(tpls) = 0 then
+    Exit;
+  t := Trim(AName);
+  if t = '' then
+    Exit;
+  n := StrToIntDef(t, -1);
+  for i := 0 to High(tpls) do
+    if (n >= 1) and (tpls[i].Member = n) then
+      Exit(i);
+  for i := 0 to High(tpls) do
+    if SameText(PoolToUi(tpls[i].Name), t) then
+      Exit(i);
+  for i := 0 to High(tpls) do
+    if Pos(LowerCase(t), LowerCase(PoolToUi(tpls[i].Name))) > 0 then
+      Exit(i);
+end;
+
+function TContents.DoBatchTemplate(const ASlots: TIntArray; const AName: string): Integer;
+var
+  idx, i: Integer;
+  msg: string;
+begin
+  Result := 0;
+  if FCollection = nil then
+    Exit;
+  idx := TemplateIndexOf(AName);
+  if idx < 0 then
+  begin
+    LogTree('DoBatchTemplate: template not found: [' + AName + ']');
+    UpdateStatus('batch template: template not found');
+    Exit;
+  end;
+  for i := 0 to High(ASlots) do
+  begin
+    if not SlotAlive(ASlots[i]) then
+      Continue;
+    if ApplyTemplate(FCollection, ASlots[i], idx, msg) then
+      Inc(Result)
+    else
+      LogTree(Format('DoBatchTemplate: slot=%d FAILED: %s', [ASlots[i], msg]));
+  end;
+  Refresh;
+  { Refresh 会重建树、丢掉多选：这里把选中的元素重新选上，截图/日志里
+    能直接看到"这批元素被应用了模板"。 }
+  SelectSlots(ASlots);
+  if ElWind <> nil then
+    FLastSlot := ElWind.CurrentSlot;
+  UpdateStatus(Format('batch template [%s]: %d of %d element(s)', [AName,
+    Result, Length(ASlots)]));
+  LogTree(Format('DoBatchTemplate: %s idx=%d %d/%d', [AName, idx, Result,
+    Length(ASlots)]));
+end;
+
+procedure TContents.MenuBatchDeleteClick(Sender: TObject);
+var
+  slots: TIntArray;
+  n: Integer;
+begin
+  slots := SelectedSlots;
+  if Length(slots) = 0 then
+  begin
+    MessageDlg('Batch delete', 'Select one or more elements in the tree first.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if MessageDlg('Batch delete',
+    Format('Delete %d selected element(s)?', [Length(slots)]) + LineEnding +
+    LineEnding +
+    'Elements are removed deepest-first. A branch whose children are not selected ' +
+    'is removed as a whole (DeleteSubtree).' + LineEnding + LineEnding +
+    'Everything is recorded in info\' + SM_UNDO_FILE +
+    ' and can be restored with Tree > Undo last delete.',
+    mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
+    Exit;
+  n := DoBatchDelete(slots);
+  MessageDlg('Batch delete', Format('%d element(s) removed.', [n]),
+    mtInformation, [mbOK], 0);
+end;
+
+procedure TContents.MenuBatchMoveClick(Sender: TObject);
+var
+  slots: TIntArray;
+  s: string;
+  parentSlot: Integer;
+begin
+  slots := SelectedSlots;
+  if Length(slots) = 0 then
+  begin
+    MessageDlg('Batch move', 'Select one or more elements in the tree first.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  s := '';
+  if (SelectedSlot >= 1) and (FConts[SelectedSlot - 1].Parent > 0) then
+    s := IntToStr(FConts[SelectedSlot - 1].Parent);
+  if not InputQuery('Batch move',
+    Format('Move %d selected element(s) under parent slot:', [Length(slots)]), s) then
+    Exit;
+  parentSlot := StrToIntDef(Trim(s), 0);
+  if parentSlot < 1 then
+  begin
+    MessageDlg('Batch move', 'The parent slot must be >= 1.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  MessageDlg('Batch move',
+    Format('%d element(s) moved under slot %d.', [DoBatchMove(slots, parentSlot), parentSlot]),
+    mtInformation, [mbOK], 0);
+end;
+
+procedure TContents.MenuBatchTemplateClick(Sender: TObject);
+var
+  slots: TIntArray;
+  tpls: TSMTemplates;
+  i, n: Integer;
+  hintText, s, defName: string;
+begin
+  if FCollection = nil then
+  begin
+    MessageDlg('Apply template', 'No collection open.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  slots := SelectedSlots;
+  if Length(slots) = 0 then
+  begin
+    MessageDlg('Apply template', 'Select one or more elements in the tree first.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  tpls := ReadTemplates(FCollection);
+  hintText := '';
+  for i := 0 to High(tpls) do
+    hintText := hintText + '  ' + IntToStr(tpls[i].Member) + ' = ' +
+      PoolToUi(tpls[i].Name) + LineEnding;
+  if hintText = '' then
+    hintText := '  (this collection has no templates)' + LineEnding;
+  defName := '';
+  if Length(tpls) > 0 then
+    defName := PoolToUi(tpls[0].Name);
+  s := defName;
+  if not InputQuery('Batch apply template',
+    Format('Apply a template to %d selected element(s).' + LineEnding + LineEnding +
+    'Templates:' + LineEnding + '%s' + LineEnding +
+    'Template name or member number:', [Length(slots), hintText]), s) then
+    Exit;
+  if Trim(s) = '' then
+    Exit;
+  n := DoBatchTemplate(slots, s);
+  MessageDlg('Batch apply template',
+    Format('%d of %d element(s) now use template [%s].', [n, Length(slots), s]),
+    mtInformation, [mbOK], 0);
+end;
+
+{ ---------------------------------------------------------------- 导出 ---- }
+
+function TContents.ReportsPath(const AName: string): string;
+var
+  d: string;
+begin
+  d := RootFile('reports');
+  if not DirectoryExists(d) then
+    ForceDirectories(d);
+  Result := IncludeTrailingPathDelimiter(d) + AName;
+end;
+
+{ 直接写 UTF-8 字节：LCL 的 string 本身就是 UTF-8，不经 TStringList 的编码
+  猜测，中文才不会变成 "?"。文本文件带 BOM（记事本直接认），HTML 不带
+  BOM 但写了 <meta charset="utf-8">。 }
+function TContents.WriteUtf8File(const APath, AText: string; AWithBom: Boolean): Boolean;
+var
+  fs: TFileStream;
+  raw: RawByteString;
+  b: TBytes;
+  off, n: Integer;
+begin
+  Result := False;
+  try
+    raw := AText;
+    n := Length(raw);
+    off := 0;
+    if AWithBom then
+      off := 3;
+    SetLength(b, n + off);
+    if AWithBom then
+    begin
+      b[0] := $EF;
+      b[1] := $BB;
+      b[2] := $BF;
+    end;
+    if n > 0 then
+      Move(raw[1], b[off], n);
+    ForceDirectories(ExtractFileDir(APath));
+    fs := TFileStream.Create(APath, fmCreate);
+    try
+      if Length(b) > 0 then
+        fs.WriteBuffer(b[0], Length(b));
+    finally
+      fs.Free;
+    end;
+    Result := True;
+  except
+    on E: Exception do
+      LogTree('WriteUtf8File(' + APath + ') failed: ' + E.ClassName + ': ' + E.Message);
+  end;
+end;
+
+{ 树 -> 纯文本大纲。导出的是"当前看到的那棵树"（筛选/排序/展开无关的层级），
+  所以导出内容和屏幕一致。 }
+function TContents.ExportTreeText(const APath: string): Boolean;
+var
+  sl: TStringList;
+  n: TTreeNode;
+  i, slot: Integer;
+begin
+  Result := False;
+  if (FTree = nil) or (FCollection = nil) then
+    Exit;
+  sl := TStringList.Create;
+  try
+    sl.Add('Contents tree - ' + ExtractFileName(FRoot));
+    sl.Add(Format('slots=%d  nodes=%d  filter=%s  sort=%s',
+      [Length(FConts), FTree.Items.Count, FilterName, SortName]));
+    sl.Add('');
+    sl.Add('slot  level  text');
+    sl.Add('----  -----  ----');
+    i := 0;
+    n := FTree.Items.GetFirstNode;
+    while n <> nil do
+    begin
+      slot := PtrInt(n.Data);
+      sl.Add(Format('%4d  %5d  %s%s',
+        [slot, n.Level, StringOfChar(' ', n.Level * 2), n.Text]));
+      Inc(i);
+      n := n.GetNext;
+    end;
+    sl.Add('');
+    sl.Add(Format('total %d node(s)', [i]));
+    Result := WriteUtf8File(APath, sl.Text, True);
+  finally
+    sl.Free;
+  end;
+  LogTree(Format('ExportTreeText: %s ok=%s', [APath, BoolToStr(Result, True)]));
+end;
+
+function TContents.ExportTreeHtml(const APath: string): Boolean;
+var
+  sl: TStringList;
+  n: TTreeNode;
+  i, slot: Integer;
+begin
+  Result := False;
+  if (FTree = nil) or (FCollection = nil) then
+    Exit;
+  sl := TStringList.Create;
+  try
+    sl.Add('<!DOCTYPE html>');
+    sl.Add('<html><head><meta charset="utf-8">');
+    sl.Add('<title>Contents - ' + HtmlOf(ExtractFileName(FRoot)) + '</title>');
+    sl.Add('<style>');
+    sl.Add('body{font-family:"Segoe UI",Arial,sans-serif;font-size:13px;margin:16px;color:#222}');
+    sl.Add('h1{font-size:18px;margin:0 0 4px 0}');
+    sl.Add('.meta{color:#777;font-size:12px;margin-bottom:12px}');
+    sl.Add('.n{white-space:pre;line-height:1.55}');
+    sl.Add('.slot{color:#999;font-size:11px}');
+    sl.Add('</style></head><body>');
+    sl.Add('<h1>Contents tree - ' + HtmlOf(ExtractFileName(FRoot)) + '</h1>');
+    sl.Add('<div class="meta">slots=' + IntToStr(Length(FConts)) + ' nodes=' +
+      IntToStr(FTree.Items.Count) + ' filter=' + HtmlOf(FilterName) +
+      ' sort=' + HtmlOf(SortName) + '</div>');
+    i := 0;
+    n := FTree.Items.GetFirstNode;
+    while n <> nil do
+    begin
+      slot := PtrInt(n.Data);
+      sl.Add(Format('<div class="n" style="padding-left:%dpx">' +
+        '<span class="slot">[%d]</span> %s</div>',
+        [n.Level * 18, slot, HtmlOf(n.Text)]));
+      Inc(i);
+      n := n.GetNext;
+    end;
+    sl.Add('<div class="meta">total ' + IntToStr(i) + ' node(s)</div>');
+    sl.Add('</body></html>');
+    Result := WriteUtf8File(APath, sl.Text, False);
+  finally
+    sl.Free;
+  end;
+  LogTree(Format('ExportTreeHtml: %s ok=%s', [APath, BoolToStr(Result, True)]));
+end;
+
+{ 元素列表：一行一个可见元素，列与 Browser 的统计口径一致
+  （type / titleId / reps / interval / ordinal / 直接子数 / 子孙数）。 }
+function TContents.ExportElementList(const APath: string): Boolean;
+var
+  sl: TStringList;
+  n: TTreeNode;
+  slot, i: Integer;
+  title: string;
+begin
+  Result := False;
+  if (FTree = nil) or (FCollection = nil) then
+    Exit;
+  sl := TStringList.Create;
+  try
+    sl.Add('slot'#9'type'#9'titleId'#9'reps'#9'interval'#9'ordinal'#9'children'#9'descendants'#9'title');
+    i := 0;
+    n := FTree.Items.GetFirstNode;
+    while n <> nil do
+    begin
+      slot := PtrInt(n.Data);
+      if (slot >= 1) and (slot <= Length(FElems)) then
+      begin
+        title := TitleForSlot(slot);
+        title := StringReplace(title, #9, ' ', [rfReplaceAll]);
+        title := StringReplace(title, #13, ' ', [rfReplaceAll]);
+        title := StringReplace(title, #10, ' ', [rfReplaceAll]);
+        sl.Add(Format('%d'#9'%s'#9'%d'#9'%d'#9'%s'#9'%s'#9'%d'#9'%d'#9'%s',
+          [slot, TypeNameOf(FElems[slot - 1].ElementType),
+           FElems[slot - 1].TitleId, SlotReps(slot),
+           FormatFloat('0.##', SlotInterval(slot)),
+           FormatFloat('0.###', SlotOrdinal(slot)),
+           ChildCountOfSlot(slot), DescendantCountOf(FConts, slot), title]));
+      end;
+      Inc(i);
+      n := n.GetNext;
+    end;
+    sl.Insert(0, Format('# %s : %d element(s), filter=%s, sort=%s',
+      [ExtractFileName(FRoot), i, FilterName, SortName]));
+    Result := WriteUtf8File(APath, sl.Text, True);
+  finally
+    sl.Free;
+  end;
+  LogTree(Format('ExportElementList: %s ok=%s', [APath, BoolToStr(Result, True)]));
+end;
+
+procedure TContents.MenuExportTextClick(Sender: TObject);
+var
+  p: string;
+begin
+  p := ReportsPath('contents_tree.txt');
+  if ExportTreeText(p) then
+  begin
+    UpdateStatus('exported text: ' + p);
+    MessageDlg('Export tree as text', 'Tree written to' + LineEnding + p,
+      mtInformation, [mbOK], 0);
+  end
+  else
+    MessageDlg('Export tree as text', 'Nothing exported (open a collection first).',
+      mtError, [mbOK], 0);
+end;
+
+procedure TContents.MenuExportHtmlClick(Sender: TObject);
+var
+  p: string;
+begin
+  p := ReportsPath('contents_tree.html');
+  if ExportTreeHtml(p) then
+  begin
+    UpdateStatus('exported HTML: ' + p);
+    MessageDlg('Export tree as HTML', 'Tree written to' + LineEnding + p,
+      mtInformation, [mbOK], 0);
+  end
+  else
+    MessageDlg('Export tree as HTML', 'Nothing exported (open a collection first).',
+      mtError, [mbOK], 0);
+end;
+
+procedure TContents.MenuExportListClick(Sender: TObject);
+var
+  p: string;
+begin
+  p := ReportsPath('element_list.tsv');
+  if ExportElementList(p) then
+  begin
+    UpdateStatus('exported element list: ' + p);
+    MessageDlg('Export element list', 'Element list written to' + LineEnding + p,
+      mtInformation, [mbOK], 0);
+  end
+  else
+    MessageDlg('Export element list', 'Nothing exported (open a collection first).',
+      mtError, [mbOK], 0);
+end;
+
+{ ------------------------------------------------- 自动化（截图/回归用） --- }
+
+procedure TContents.TreeMouseMove(Sender: TObject; AShift: TShiftState; X, AY: Integer);
+begin
+  { Tools > Auto-scroll：鼠标离上/下边缘 20px 以内就定方向，ScrollTimer 滚。 }
+  FScrollDir := 0;
+  if (FTree = nil) or (not FAutoScrollOn) then
+    Exit;
+  if AY < 20 then
+    FScrollDir := -1
+  else if AY > FTree.ClientHeight - 20 then
+    FScrollDir := 1;
+end;
+
+procedure TContents.RunFeatureAutoOp;
+var
+  slots: TIntArray;
+  rest, s, verb: string;
+  n, parentSlot, i: Integer;
+begin
+  if FAutoFilter <> '' then
+    ApplyFilter(FilterByName(FAutoFilter), 'auto');
+  if FAutoSort <> '' then
+    ApplySort(SortByName(FAutoSort), 'auto');
+  if FAutoDisplay <> '' then
+  begin
+    rest := LowerCase(FAutoDisplay);
+    if (rest = 'all') or (rest = 'default') then
+    begin
+      FShowTitle := True;
+      FShowType := True;
+      FShowID := True;
+      FShowCount := False;
+    end
+    else
+    begin
+      FShowTitle := Pos('title', rest) > 0;
+      FShowType := Pos('type', rest) > 0;
+      FShowID := Pos('id', rest) > 0;
+      FShowCount := Pos('count', rest) > 0;
+    end;
+    ApplyDisplay('auto');
+  end;
+
+  { --contents-select=2,3,4：把树里的这些槽位选中（多选） }
+  if FAutoSelect <> '' then
+  begin
+    slots := nil;
+    rest := FAutoSelect;
+    while rest <> '' do
+    begin
+      SplitFirst(rest, s);
+      n := StrToIntDef(Trim(s), 0);
+      if (n >= 1) and (NodeForSlot(n) <> nil) then
+      begin
+        SetLength(slots, Length(slots) + 1);
+        slots[High(slots)] := n;
+      end
+      else if Trim(s) <> '' then
+        LogTree('auto-select: no node for slot ' + Trim(s));
+    end;
+    SelectSlots(slots);
+    LogTree(Format('auto-select: %d slot(s)', [Length(slots)]));
+  end;
+
+  { --contents-batch=delete：删掉当前选中的；move:PARENT；template:NAME }
+  if FAutoBatch <> '' then
+  begin
+    rest := FAutoBatch;
+    { --contents-batch=delete / move:PARENT / template:NAME —— 用冒号分隔，
+      没有冒号时整串当动词（delete） }
+    i := Pos(':', rest);
+    if i > 0 then
+    begin
+      verb := Copy(rest, 1, i - 1);
+      rest := Copy(rest, i + 1, MaxInt);
+    end
+    else
+    begin
+      verb := rest;
+      rest := '';
+    end;
+    verb := LowerCase(Trim(verb));
+    if verb = 'delete' then
+    begin
+      slots := SelectedSlots;
+      n := DoBatchDelete(slots);
+      LogTree(Format('auto-batch delete: %d/%d', [n, Length(slots)]));
+    end
+    else if verb = 'move' then
+    begin
+      parentSlot := StrToIntDef(Trim(rest), 0);
+      slots := SelectedSlots;
+      n := DoBatchMove(slots, parentSlot);
+      LogTree(Format('auto-batch move: %d/%d -> %d', [n, Length(slots), parentSlot]));
+    end
+    else if verb = 'template' then
+    begin
+      slots := SelectedSlots;
+      n := DoBatchTemplate(slots, Trim(rest));
+      LogTree(Format('auto-batch template [%s]: %d/%d', [Trim(rest), n, Length(slots)]));
+    end
+    else
+      LogTree('auto-batch: unknown verb [' + verb + ']');
+  end;
+
+  { --contents-export=txt|html|list|all }
+  if FAutoExport <> '' then
+  begin
+    s := LowerCase(Trim(FAutoExport));
+    if (s = 'txt') or (s = 'text') or (s = 'all') then
+      ExportTreeText(ReportsPath('contents_tree.txt'));
+    if (s = 'html') or (s = 'all') then
+      ExportTreeHtml(ReportsPath('contents_tree.html'));
+    if (s = 'list') or (s = 'tsv') or (s = 'all') then
+      ExportElementList(ReportsPath('element_list.tsv'));
+    UpdateStatus('export done: ' + s);
+  end;
+end;
+
+procedure TContents.TreeUserClick(Sender: TObject);
+begin
+  { 用户真的用鼠标点了树：上一次操作（批量删除/恢复/导出…）的说明到此为止。 }
+  FNote := '';
+  UpdateStatus('');
+  LogTree('TreeUserClick: note cleared');
 end;
 
 initialization
