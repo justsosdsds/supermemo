@@ -77,7 +77,10 @@ const
   SM_RATIO_OFFSET        = 34;   { 6B Real48：new/old }
   SM_CREATED_OFFSET      = 20;   { Double TDateTime：元素建立/最近重复时刻 }
   SM_FI_OFFSET           = 48;   { u32 Forgetting index，原版默认 10 }
-  SM_ELEMENT_ID_OFFSET   = 40;   { u32 元素 ID / 创建序号 }
+  SM_HISTORY_INDEX_OFFSET = 40;  { u32 该元素下一条 RepetitionHistory 记录下标（1-based）,
+                                    0 = 还没有历史。2026-12-02 由 REMEMBER_SCHEDULE_QUEUE.md
+                                    与 TOPIC_SCHEDULING_REPORT.md 双双确认：不是元素 ID。 }
+  SM_ELEMENT_ID_OFFSET   = 40;   { 名字留着兼容，语义见上：其实是 history 下标 }
 
   { AF ↔ difficulty 的值域 }
   AF_MIN = 1.2;

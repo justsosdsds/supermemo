@@ -17,8 +17,10 @@ unit smwrite;
     +26   2 字节   （未命名，实测 0x7D 0x26 之类的时间戳片段）
     +28   6 字节   AF             编码见 smnumcodec（Real48，指数在前）
     +34   6 字节   同编码，语义未定（实测 1.0 / 0.0），照抄模板
-    +40   u32      元素 ID / 创建序号（实测 EXTEST 为 4..13，ABC 为 3,7,8,9,10,13,14,15，
-                   与槽位解耦；Browser 的 ElNo 和元素标题都不显示它）
+    +40   u32      该元素下一条 RepetitionHistory 记录下标（1-based，0 = 无历史）。
+                  2026-12-02 纠正：不是元素 ID / 创建序号。
+                  实测 EXTEST slot2..11 = 4..13（= history 里各自的下一行），
+                  重复一次后 9 -> 16（追加了新记录）。
     +44   u32      恒 0
     +48   u32      Forgetting index（默认 10；原版 GUI 改 FI 后整条记录只有这个 u32 变）
     +52   u32      恒 0
@@ -70,7 +72,9 @@ const
 
   { ElementInfo.dat 字段偏移 }
   EI_TYPE       = 0;
-  EI_UNKNOWN1   = 1;
+  EI_UNKNOWN1   = 1;    { 状态字节：0 = pending / 1 = 已排程 / 3 = 空槽
+                          （2026-12-02 由 REMEMBER_SCHEDULE_QUEUE.md 实测；
+                           Remember / Queue extract 都会写它） }
   EI_TITLE_ID   = 2;
   EI_COMPON_POS = 6;
   EI_UNKNOWN_ID = 10;

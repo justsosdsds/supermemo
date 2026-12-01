@@ -47,7 +47,8 @@ type
       +1   Kind        -> Unknown1
       +2   Id(uint16)  -> TitleId(int32)
       +10  CompSize    -> UnknownId(int32)
-      +40  Ordinal     -> Unknown9（真正的 ordinal 在 +103，5 字节）
+      +40  HistoryIndex -> Unknown9（该元素下一条 RepetitionHistory 记录下标，1-based；
+                    0 = 无历史。2026-12-02 纠正：不是 Ordinal，也不是元素 ID）
       +32  Interval    -> 语义不明，保留原始字节不解释
   }
   TSMElement = record
