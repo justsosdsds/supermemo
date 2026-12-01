@@ -88,10 +88,15 @@ const
                                    语义仅知「被手工改过期」，其余未解 —— 不要主动写。 }
   SM_FLAG53_OFFSET       = 53;   { u8 另一个改期标志。原版 Reschedule 同时置 1。
                                    与 +49 同批出现，语义未解 —— 不要主动写。 }
-  SM_HISTORY_INDEX_OFFSET = 40;  { u32 该元素下一条 RepetitionHistory 记录下标（1-based）,
-                                    0 = 还没有历史。2026-12-02 由 REMEMBER_SCHEDULE_QUEUE.md
-                                    与 TOPIC_SCHEDULING_REPORT.md 双双确认：不是元素 ID。 }
-  SM_ELEMENT_ID_OFFSET   = 40;   { 名字留着兼容，语义见上：其实是 history 下标 }
+  SM_HISTORY_INDEX_OFFSET = 40;  { u32 **最后一条** RepetitionHistory 记录的 1-based 行号，
+                                    0 = 还没有历史。不是元素 ID。
+                                    2026-12-02 二次纠正（agent-31 用 base 字节证死）：
+                                      是「最后一行」不是「下一行」。
+                                      证据：EXTEST slot2 的历史行是 3、4 -> +40 = 4（最后一行）；
+                                            slot3 -> 5、slot7 -> 9、slot11 -> 13。
+                                      追加一条新记录后，「最后一行」正好等于新行号，
+                                      所以写入时 +40 = 新行号 这个做法不变。 }
+  SM_ELEMENT_ID_OFFSET   = 40;   { 名字留着兼容，语义见上：其实是 history 行号 }
 
   { AF ↔ difficulty 的值域 }
   AF_MIN = 1.2;

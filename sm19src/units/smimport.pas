@@ -6,7 +6,7 @@
   Formats (all verified against collections produced by the original binary):
 
     info/ElementInfo.dat  118-byte records  id@+2 comp_off@+6 comp_size@+10
-                                           created@+20 (TDateTime) historyIndex@+40（不是 ordinal；ordinal 在 +103）
+                                           created@+20 (TDateTime) lastHistoryRow@+40（最后一条历史行号；不是 ordinal，ordinal 在 +103）
     info/contents.dat      37-byte records  parent@+1 first@+5 last@+9
                                            prev@+13 next@+17 kids@+21
     info/compon.dat        fixed blocks cloned from an existing element
