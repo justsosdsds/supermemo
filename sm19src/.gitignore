@@ -24,3 +24,12 @@ sm19contents.ini
 exported_elements.tsv
 shots/_probe_*.png
 shots/orig_*_reference.png
+
+# 各 agent 的测试工作区（含编译产物，体积大）
+tools/findobj/
+tools/learnobj/
+tools/testobj/
+# 编译产物与测试输出
+*.obj
+tools/*_work.txt
+tools/*_vectors.txt
