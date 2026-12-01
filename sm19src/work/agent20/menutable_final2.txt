@@ -1,0 +1,453 @@
+# path|name|tag(1=wired 2=runtime-added 0=DispatchAction)|enabled
+TheMainMenu > File|MIFile|3|on
+TheMainMenu > File > Open collection|MIOpen|1|on
+TheMainMenu > File > Close collection|FMICloseCollection|2|off
+TheMainMenu > File > Favorites|MIFavorites|0|on
+TheMainMenu > File > New collection|MINew|0|on
+TheMainMenu > File > --|Break1|0|on
+TheMainMenu > File > Backup|MIBackup|1|off
+TheMainMenu > File > Copy collection|MICopy|1|off
+TheMainMenu > File > Delete collection|MIDelete|1|off
+TheMainMenu > File > Repair collection|MIRecover|1|off
+TheMainMenu > File > Merge collection|MIMerge|1|off
+TheMainMenu > File > --|N39|0|on
+TheMainMenu > File > Import|MIImport|0|on
+TheMainMenu > File > Import > Files and folders|MIFolders|0|on
+TheMainMenu > File > Import > --|N52|0|on
+TheMainMenu > File > Import > QA text|MIMCTText|1|off
+TheMainMenu > File > Import > --|N55|0|on
+TheMainMenu > File > Import > XML Import|ImportQA_XML|0|on
+TheMainMenu > File > Import > XML Synchronize|MIXMLSynchronization|0|on
+TheMainMenu > File > Import > --|N32|0|on
+TheMainMenu > File > Import > Repetition history|MIImportRepHistory|0|on
+TheMainMenu > File > Import > Learning process|MIImportLearning|0|on
+TheMainMenu > File > Import > Source code|MIImportText|4|on
+TheMainMenu > File > Import > Translation|MITranslationImport|0|on
+TheMainMenu > File > Export|MIExport|0|on
+TheMainMenu > File > Export > Document|MIExportDocument|0|on
+TheMainMenu > File > Export > QA text file|MIExportQA|1|off
+TheMainMenu > File > Export > XML|MIExportAsXML|1|off
+TheMainMenu > File > Export > --|N53|0|on
+TheMainMenu > File > Export > HTML|MIHTMLExport|0|on
+TheMainMenu > File > Export > Learning process|MIExportLearning|0|on
+TheMainMenu > File > Export > Repetition history|MIExportRepHistory|0|on
+TheMainMenu > File > Export > Source text|MIExportText|1|off
+TheMainMenu > File > Export > Transfer subset|MITransferSubset|0|on
+TheMainMenu > File > Export > --|N41|0|on
+TheMainMenu > File > Export > Lexicon|Lexicon1|0|on
+TheMainMenu > File > --|Break3|0|on
+TheMainMenu > File > Tools|MIFileTools|0|on
+TheMainMenu > File > Tools > Collection size|MICollectionSize|1|off
+TheMainMenu > File > Tools > --|N57|0|on
+TheMainMenu > File > Tools > View as HTML|MIViewHTML|1|off
+TheMainMenu > File > Tools > View report|MIReport|4|on
+TheMainMenu > File > Tools > View FAQs|MIViewFAQ|1|on
+TheMainMenu > File > Tools > --|N34|0|on
+TheMainMenu > File > Tools > Reset collection|MIReset|0|on
+TheMainMenu > File > Tools > --|Break8|0|on
+TheMainMenu > File > Tools > Move collection|MIMove|0|on
+TheMainMenu > File > Tools > Rename collection|MIRename|0|on
+TheMainMenu > File > Tools > --|Break9|0|on
+TheMainMenu > File > Tools > Garbage|MIGarbage|0|on
+TheMainMenu > File > Properties|MIProperties|1|off
+TheMainMenu > File > --|Break2|0|on
+TheMainMenu > File > Installation|MIInstallation|3|on
+TheMainMenu > File > Installation > Input password|MIInputPassword|1|on
+TheMainMenu > File > Installation > Request password|MIRequestPassword|1|on
+TheMainMenu > File > Installation > --|BreakRegistration1|0|on
+TheMainMenu > File > Installation > Install icons|MIInstallIcons|0|on
+TheMainMenu > File > Installation > --|BreakRegistration2|0|on
+TheMainMenu > File > Installation > Lock|MIUnregister|1|on
+TheMainMenu > File > Installation > Publish|MIPublish|1|on
+TheMainMenu > File > Installation > --|N56|0|on
+TheMainMenu > File > Installation > Owner|MIOwner|1|on
+TheMainMenu > File > Installation > Author|MIAuthor|1|off
+TheMainMenu > File > --|Break4|0|on
+TheMainMenu > File > Level|MILevel|3|on
+TheMainMenu > File > Level > Beginner|MIBeginner|1|on
+TheMainMenu > File > Level > Basic|MIBasic|1|on
+TheMainMenu > File > Level > Middle|MIMiddle|1|on
+TheMainMenu > File > Level > Professional|MIProfessional|1|on
+TheMainMenu > File > Level > --|LevelBreak|0|on
+TheMainMenu > File > Level > Warrior layout|MIWarrior|0|on
+TheMainMenu > File > Level > --|N51|0|on
+TheMainMenu > File > Level > Next level|MINextLevel|1|on
+TheMainMenu > File > Level > Previous level|MIPreviousLevel|1|on
+TheMainMenu > File > Level > --|N50|0|on
+TheMainMenu > File > Level > Inv: Workload|MIInvisibleWorkload|0|on
+TheMainMenu > File > --|N25|0|on
+TheMainMenu > File > Process collection>|MIProcessCollection|0|on
+TheMainMenu > File > --|BreakLevel|0|on
+TheMainMenu > File > Exit|MIExit|1|on
+TheMainMenu > File > --|BreakExit|0|on
+TheMainMenu > File > 1|MI1|0|on
+TheMainMenu > File > 2|MI2|0|on
+TheMainMenu > File > 3|MI3|0|on
+TheMainMenu > File > 4|MI4|0|on
+TheMainMenu > File > 5|MI5|0|on
+TheMainMenu > File > 6|MI6|0|on
+TheMainMenu > File > 7|MI7|0|on
+TheMainMenu > File > 8|MI8|0|on
+TheMainMenu > File > 9|MI9|0|on
+TheMainMenu > File > 10|MI10|0|on
+TheMainMenu > File > 11 (dummy)|MI11|0|on
+TheMainMenu > Edit|MIEdit|3|on
+TheMainMenu > Edit > Cut|FMICutText|2|on
+TheMainMenu > Edit > Copy|FMICopyText|2|on
+TheMainMenu > Edit > Paste|FMIPasteText|2|on
+TheMainMenu > Edit > --|FMIClipboardSep|2|on
+TheMainMenu > Edit > Undo|FMUndo|2|on
+TheMainMenu > Edit > Redo|FMRedo|2|on
+TheMainMenu > Edit > Select all|FMSelectAll|2|on
+TheMainMenu > Edit > Add a new item|MIAddItem|0|on
+TheMainMenu > Edit > Add a new article|MIPasteArticle|0|on
+TheMainMenu > Edit > Add a new task|MIAddNewTask|0|on
+TheMainMenu > Edit > Add a note|MIAddNote|0|on
+TheMainMenu > Edit > --|N21|0|on
+TheMainMenu > Edit > Web import|MIWebImport|0|on
+TheMainMenu > Edit > Internet Explorer|MIIEImport|0|on
+TheMainMenu > Edit > Internet Explorer > Import|ImportWebPages|1|on
+TheMainMenu > Edit > Internet Explorer > Wikipedia|MIWikipedia|0|on
+TheMainMenu > Edit > Internet Explorer > YouTube|MIYouTube|1|on
+TheMainMenu > Edit > Internet Explorer > Pictures|MIImportPictures|0|on
+TheMainMenu > Edit > Mail import|MIImportMail|1|off
+TheMainMenu > Edit > Open web links|MIOpenWebLinks|1|on
+TheMainMenu > Edit > --|N36|0|on
+TheMainMenu > Edit > Add components|MIAddComponents|0|on
+TheMainMenu > Edit > Add components > Image|MIAddImage|1|off
+TheMainMenu > Edit > Add components > Sound|MIAddSound|1|off
+TheMainMenu > Edit > Add components > Video|MIAddVideoComponent|1|off
+TheMainMenu > Edit > Add components > HTML|MIAddHTML|1|off
+TheMainMenu > Edit > Add components > Text|MIAddText|1|off
+TheMainMenu > Edit > Add components > Spell|MIAddSpell|0|on
+TheMainMenu > Edit > Edit text|MIEditText|3|on
+TheMainMenu > Edit > Edit text > Edit title|Title1|1|off
+TheMainMenu > Edit > Edit text > --|N11|0|on
+TheMainMenu > Edit > Edit text > Edit first question|MIEditFirstQ|0|on
+TheMainMenu > Edit > Edit text > Edit first answer|MIEditFirstA|0|on
+TheMainMenu > Edit > Edit text > Edit all|MIEditTexts|0|on
+TheMainMenu > Edit > Edit text > --|N5|0|on
+TheMainMenu > Edit > Edit text > Add pronunciation|MIAddPronunciation|1|off
+TheMainMenu > Edit > Edit text > --|N4|0|on
+TheMainMenu > Edit > Edit text > Apply filter|MIApplyFilter|0|on
+TheMainMenu > Edit > --|N01|0|on
+TheMainMenu > Edit > Create a concept|MICreateConcept|1|off
+TheMainMenu > Edit > Create a tasklist|MICreateTasklist|1|off
+TheMainMenu > Edit > --|N19|0|on
+TheMainMenu > Edit > Delete element|MIDeleteElement|1|off
+TheMainMenu > Edit > Delete components|MIDeleteComponents|1|off
+TheMainMenu > Edit > Menus|MIMenus|0|on
+TheMainMenu > Edit > Menus > Element>|MIElementMenu|0|on
+TheMainMenu > Edit > Menus > Component>|MIComponentMenu|0|on
+TheMainMenu > Edit > Menus > Contents>|MIContentsMenu|0|on
+TheMainMenu > Edit > Menus > Browser>|MIBrowserMenu|0|on
+TheMainMenu > Edit > Menus > Registry>|MIRegistryMenu|0|on
+TheMainMenu > Edit > Del: Add to category|MIAddPage|3|off
+TheMainMenu > Edit > Del: Add to category > Item|MIAddNewItem|0|off
+TheMainMenu > Edit > Del: Add to category > HTML note|MIAddHTMLNote|0|off
+TheMainMenu > Edit > Del: Add to category > Article|MIAddArticle|0|off
+TheMainMenu > Edit > Del: Add to category > HTML file|MIHTMLFile|0|off
+TheMainMenu > Edit > Del: Add to category > E-mail|MIEMailCat|0|off
+TheMainMenu > Search|MISearch|3|on
+TheMainMenu > Search > Find elements|MIFindElements|1|off
+TheMainMenu > Search > Find texts|MIFindSubstring|1|off
+TheMainMenu > Search > Find in article|MIFindInText|1|off
+TheMainMenu > Search > Find selection|MIFindSelection|1|off
+TheMainMenu > Search > --|N23|0|on
+TheMainMenu > Search > Search and replace|MIFindAndReplace|1|off
+TheMainMenu > Search > Find next|FMIFindNext|2|off
+TheMainMenu > Search > Find previous|FMIFindPrev|2|off
+TheMainMenu > Search > --|N6|0|on
+TheMainMenu > Search > Web search|MIWebSearch|1|on
+TheMainMenu > Search > --|N1|0|on
+TheMainMenu > Search > Concepts|MiConceptRegistry|1|off
+TheMainMenu > Search > Links|MILinkRegistry|1|off
+TheMainMenu > Search > Texts|MIText|1|off
+TheMainMenu > Search > Lexicon|MILexicon|0|on
+TheMainMenu > Search > Images|MIImage|1|off
+TheMainMenu > Search > Sounds|MISound|1|off
+TheMainMenu > Search > --|N37|0|on
+TheMainMenu > Search > Templates|MITemplate|1|off
+TheMainMenu > Search > Tasklists|MITasklists|1|off
+TheMainMenu > Search > References|MIReference|1|off
+TheMainMenu > Search > Other registries|MIOtherRegistries|0|on
+TheMainMenu > Search > Other registries > Font|MIFont|0|on
+TheMainMenu > Search > Other registries > --|N13|0|on
+TheMainMenu > Search > Other registries > Translation|MITranslation|1|off
+TheMainMenu > Search > Other registries > Pronunciation by word|MIPronunciation|1|off
+TheMainMenu > Search > Other registries > Pronunciation by sound|MIPronunciationBySound|0|on
+TheMainMenu > Search > Other registries > Comment|MIComment|0|on
+TheMainMenu > Search > Other registries > --|N8|0|on
+TheMainMenu > Search > Other registries > Video|MIVideo|1|off
+TheMainMenu > Search > Other registries > Binary|MIBinary|0|on
+TheMainMenu > Search > Other registries > Style|MIStyle|1|off
+TheMainMenu > Search > Other registries > Script|MIScript|1|off
+TheMainMenu > Search > Other registries > OLE Object|MIOLE|0|on
+TheMainMenu > Search > --|N33|0|on
+TheMainMenu > Search > Go to element|MIGoTo|1|off
+TheMainMenu > Learn|MILearn|3|on
+TheMainMenu > Learn > Learn|MILearnAll|1|off
+TheMainMenu > Learn > Go neural|MIGoNeural|1|off
+TheMainMenu > Learn > Stages|MILearnStages|0|on
+TheMainMenu > Learn > Stages > 1. Outstanding material|MILearnOutstanding|1|off
+TheMainMenu > Learn > Stages > 2. New material|MILearnNew|1|off
+TheMainMenu > Learn > Stages > 3. Final drill|MILearnDrill|1|off
+TheMainMenu > Learn > Sorting|MISortOptions|3|on
+TheMainMenu > Learn > Sorting > Auto-sort repetitions|MIAutoSort|1|off
+TheMainMenu > Learn > Sorting > Sorting criteria|MISortingCriteria|1|off
+TheMainMenu > Learn > Sorting > Sort now|MISortReps|1|off
+TheMainMenu > Learn > Postpone|MIPostponeOptions|1|off
+TheMainMenu > Learn > Postpone > Auto-postpone|MIAutoPostpone|1|off
+TheMainMenu > Learn > Postpone > --|N18|0|on
+TheMainMenu > Learn > Postpone > Topics|MIPostponeTopics|1|off
+TheMainMenu > Learn > Postpone > Items|MIPostponeItems|1|off
+TheMainMenu > Learn > Postpone > All elements|MIPostponeAll|1|off
+TheMainMenu > Learn > --|N3|0|on
+TheMainMenu > Learn > Random|Random1|0|on
+TheMainMenu > Learn > Random > Randomize repetitions|MIRandomizeRepetitions|1|off
+TheMainMenu > Learn > Random > Random learning|MIRandomLearning|0|on
+TheMainMenu > Learn > Cut drills|MICutDrills|0|on
+TheMainMenu > View|MIView|3|on
+TheMainMenu > View > Outstanding|MIBrowseOutstanding|1|off
+TheMainMenu > View > Link list|MILinkList|0|on
+TheMainMenu > View > Neural queue|MINeuralQueue|0|on
+TheMainMenu > View > Priority queue|MIPriorityBrowser|1|off
+TheMainMenu > View > --|N14|0|on
+TheMainMenu > View > All|MIBrowseAll|1|off
+TheMainMenu > View > Memorized|MIBrowseMemorized|1|off
+TheMainMenu > View > Dismissed|MIBrowseDismissed|1|off
+TheMainMenu > View > --|N38|0|on
+TheMainMenu > View > Concepts|MIConcepts|1|off
+TheMainMenu > View > Topics|MIBrowseTopics|1|off
+TheMainMenu > View > Items|MIBrowseItems|1|off
+TheMainMenu > View > Tasks|MIAllTasks|1|off
+TheMainMenu > View > --|N12|0|on
+TheMainMenu > View > Last browser|MILast|1|off
+TheMainMenu > View > Search results|MIBrowseSearched|1|off
+TheMainMenu > View > Subset|MIBrowseSubset|1|off
+TheMainMenu > View > Filter|MIBrowseFilter|1|off
+TheMainMenu > View > --|N40|0|on
+TheMainMenu > View > Recent|MIRecentBrowser|0|on
+TheMainMenu > View > Recent > Learned|MILearned|1|off
+TheMainMenu > View > Recent > Reviewed|MIReview|1|off
+TheMainMenu > View > Recent > --|N44|0|on
+TheMainMenu > View > Recent > To postpone|MIElementsToPostpone|1|off
+TheMainMenu > View > Recent > Postponed|MIPostponedElements|1|off
+TheMainMenu > View > Recent > Not postponed|MIUnpostponed|1|off
+TheMainMenu > View > Recent > Advanced|Advanced1|1|off
+TheMainMenu > View > Recent > --|N43|0|on
+TheMainMenu > View > Recent > Previous|MIPreviousBrowser|1|off
+TheMainMenu > View > Other|MIOtherBrowsers|0|on
+TheMainMenu > View > Other > Leeches|MIBrowseLeeches|1|off
+TheMainMenu > View > Other > Semi-leeches|MISemiLeeches|1|off
+TheMainMenu > View > Other > Pending|MIBrowsePending|1|off
+TheMainMenu > View > Other > Drill|MIBrowseDrill|1|off
+TheMainMenu > View > Other > Range|MIBrowseRange|1|off
+TheMainMenu > View > Other > History|MIHistory|1|off
+TheMainMenu > View > Other > Branch|MIBrowseNode|1|off
+TheMainMenu > Toolkit|MITools|3|on
+TheMainMenu > Toolkit > Commander|MICommander|1|off
+TheMainMenu > Toolkit > Calendar|MIWorkload|1|off
+TheMainMenu > Toolkit > Sleep Chart|MISleepChart|1|off
+TheMainMenu > Toolkit > Plan|MIPlan|1|off
+TheMainMenu > Toolkit > Mercy|MIMercy|1|off
+TheMainMenu > Toolkit > Tasklist|MITasklist|1|off
+TheMainMenu > Toolkit > Statistics|MIStatisticsMenu|0|on
+TheMainMenu > Toolkit > Statistics > Statistics|MIStatistics|1|off
+TheMainMenu > Toolkit > Statistics > Element data|MIElementStatistics|1|off
+TheMainMenu > Toolkit > Statistics > Analysis|MIAnalysis|1|off
+TheMainMenu > Toolkit > Statistics > Simulation|MISimulation|1|off
+TheMainMenu > Toolkit > Statistics > Report|MIGenerateReport|1|off
+TheMainMenu > Toolkit > Statistics > Reset parameters|MIResetOptimization|0|on
+TheMainMenu > Toolkit > Statistics > Reset parameters > Forgetting index record|MIResetFI|0|on
+TheMainMenu > Toolkit > Statistics > Reset parameters > Forgetting index vs priority record|MIResetFIPriority|0|on
+TheMainMenu > Toolkit > Statistics > Reset parameters > First grade vs A-Factor record|MIResetFirstGradeVsAF|0|on
+TheMainMenu > Toolkit > Statistics > Reset parameters > Grade vs forgetting index|Gradevsforgettingindex1|0|on
+TheMainMenu > Toolkit > Statistics > Reset parameters > Average response time|MIResetAvgRepetitionTime|0|on
+TheMainMenu > Toolkit > Statistics > Reset parameters > Repetition history|MIResetRepetitionHistory|0|on
+TheMainMenu > Toolkit > Statistics > Reset parameters > Optimization matrices|MIResetMatrices|0|on
+TheMainMenu > Toolkit > Statistics > --|N54|0|on
+TheMainMenu > Toolkit > Memory|MIMemoryMenu|0|on
+TheMainMenu > Toolkit > Memory > 4D Graphs|Graphs4D|1|off
+TheMainMenu > Toolkit > Memory > Memory status|MIMemoryStatus|1|off
+TheMainMenu > Toolkit > Memory > Total knowledge|MITotalKnowledge|1|off
+TheMainMenu > Toolkit > Memory > Export data|MIExportData|1|off
+TheMainMenu > Toolkit > Memory > Compute memory stability matrix|MIMemoryStability|0|on
+TheMainMenu > Toolkit > Memory > Re-compute difficulties|MIRecomputeDifficulties|0|on
+TheMainMenu > Toolkit > Memory > Collect difficulty data|MICollectDifficultyData|0|on
+TheMainMenu > Toolkit > Memory > Save recall matrix|MISaveRecallMatrix|0|on
+TheMainMenu > Toolkit > Neural analysis|MINeuralAnalysis|1|off
+TheMainMenu > Toolkit > --|N22|0|on
+TheMainMenu > Toolkit > Randomize|MIRandomize|3|on
+TheMainMenu > Toolkit > Randomize > Drill|MIRandomizeDrill|0|on
+TheMainMenu > Toolkit > Randomize > Pending|MIRandomizePending|0|on
+TheMainMenu > Toolkit > Random test|MIRandomTests|3|on
+TheMainMenu > Toolkit > Random test > Resume test|MIResumeTest|1|off
+TheMainMenu > Toolkit > Random test > --|N26|0|on
+TheMainMenu > Toolkit > Random test > All|MIRandomAll|1|off
+TheMainMenu > Toolkit > Random test > Pending|MIRandomPending|1|off
+TheMainMenu > Toolkit > Random test > Memorized|MIRandomMemorized|1|off
+TheMainMenu > Toolkit > Random test > Dismissed|MIRandomDismissed|0|on
+TheMainMenu > Toolkit > Random test > --|N27|0|on
+TheMainMenu > Toolkit > Random test > Topics|MIRandomTopics|1|off
+TheMainMenu > Toolkit > Random test > Items|MIRandomItems|1|off
+TheMainMenu > Toolkit > Random test > --|N28|0|on
+TheMainMenu > Toolkit > Random test > Filter|MIRandomFilter|1|off
+TheMainMenu > Toolkit > Random test > Leeches|MIRandomLeeches|0|on
+TheMainMenu > Toolkit > Random test > --|N30|0|on
+TheMainMenu > Toolkit > Random test > Subset|MIRandomSubset|0|on
+TheMainMenu > Toolkit > Random test > --|N29|0|on
+TheMainMenu > Toolkit > Random test > Branch|MIRandomNode|0|on
+TheMainMenu > Toolkit > Random review|MIRandomReview|1|off
+TheMainMenu > Toolkit > --|BreakModifyInSubset|0|on
+TheMainMenu > Toolkit > Options|MIOptions|1|on
+TheMainMenu > Window|MIWindow|3|on
+TheMainMenu > Window > Themes|MIThemes|1|on
+TheMainMenu > Window > Layout|MILayout|0|on
+TheMainMenu > Window > Layout > Layout Manager|MILayouts|1|on
+TheMainMenu > Window > Layout > --|N2|0|on
+TheMainMenu > Window > Layout > Apply default layout|MIDefaultLayout|1|on
+TheMainMenu > Window > Layout > Warrior layout|MIWarriorLayout|1|on
+TheMainMenu > Window > Layout > Classic layout|MIClassicLayout|1|on
+TheMainMenu > Window > Layout > --|N16|0|on
+TheMainMenu > Window > Layout > Save custom layout|MISaveLayout|1|on
+TheMainMenu > Window > Layout > Save as default|MISaveDefaultLayout|1|on
+TheMainMenu > Window > Layout > --|N17|0|on
+TheMainMenu > Window > Layout > Background color|MIBackColor|1|on
+TheMainMenu > Window > Layout > Background picture|MIBackgroundPicture|0|on
+TheMainMenu > Window > Layout > About picture|MIAboutPicture|1|on
+TheMainMenu > Window > Hints|MIHints|1|off
+TheMainMenu > Window > --|N7|0|on
+TheMainMenu > Window > Contents|MIOpenContents|1|off
+TheMainMenu > Window > Element window|FMIElementWindow|2|off
+TheMainMenu > Window > Status bar|MIStatusBar|0|on
+TheMainMenu > Window > Background|MIBackground|0|on
+TheMainMenu > Window > Statistics|MIStatistics1|1|off
+TheMainMenu > Window > Element data|MIElementData1|1|off
+TheMainMenu > Window > Ancestors|MIAncestors|1|off
+TheMainMenu > Window > --|N15|0|on
+TheMainMenu > Window > Hide SuperMemo|MIHideSuperMemo|1|on
+TheMainMenu > Window > --|ApplyLayoutBreak1|0|on
+TheMainMenu > Window > 1|AL1|1|on
+TheMainMenu > Window > 2|AL2|1|on
+TheMainMenu > Window > 3|AL3|1|on
+TheMainMenu > Window > 4|AL4|1|on
+TheMainMenu > Window > 5|AL5|1|on
+TheMainMenu > Window > 6|AL6|1|on
+TheMainMenu > Window > 7|AL7|1|on
+TheMainMenu > Window > 8|AL8|1|on
+TheMainMenu > Window > 9|AL9|1|on
+TheMainMenu > Help|MIHelp|3|on
+TheMainMenu > Help > Welcome - ABC|MIFrontPage|1|on
+TheMainMenu > Help > Guide|MIHelpGuide|1|on
+TheMainMenu > Help > Contents|MIHelpContents|1|on
+TheMainMenu > Help > FAQ|MIFAQHelp|1|on
+TheMainMenu > Help > Hints and tips|MIHintsAndTips|1|on
+TheMainMenu > Help > Context (press F1)|MIHelpContext|1|on
+TheMainMenu > Help > --|N9|0|on
+TheMainMenu > Help > User survey|MIUserSurvey|0|on
+TheMainMenu > Help > Web|MIHelpWeb|0|on
+TheMainMenu > Help > Web > On-line help|MIInternetHelp|1|on
+TheMainMenu > Help > Web > YouTube|MIVideos|1|on
+TheMainMenu > Help > Web > --|N47|0|on
+TheMainMenu > Help > Web > Search Wiki Help|MISearchWiki|0|on
+TheMainMenu > Help > Web > Search HTML Help|MISearchHelp|0|on
+TheMainMenu > Help > Web > Search SuperMemopedia|MISearchSuperMemopedia|0|on
+TheMainMenu > Help > Web > Search Web|MIGoogleSearch|1|on
+TheMainMenu > Help > E-mail|MIHelpEMail|0|on
+TheMainMenu > Help > E-mail > Support|MIEmailSupport|0|on
+TheMainMenu > Help > E-mail > Bug report|MIBugReport|0|on
+TheMainMenu > Help > E-mail > Inv: Questionnaire|MIFeedback|0|on
+TheMainMenu > Help > --|BreakInternetUpdate|0|on
+TheMainMenu > Help > Question of the Day|MITipOfTheDay|1|on
+TheMainMenu > Help > --|N31|0|on
+TheMainMenu > Help > About|MIAbout|1|on
+TheMainMenu > ElementShortcuts|MIElementShortcuts|0|on
+TheMainMenu > ElementShortcuts > Link|Link1|0|on
+TheMainMenu > ElementShortcuts > Link > Registry member|Registrymember1|0|on
+TheMainMenu > ElementShortcuts > Link > Rename member|MIRenameMember|0|on
+TheMainMenu > ElementShortcuts > Link > External file|MILinkExternal|0|on
+TheMainMenu > ElementShortcuts > Link > Import file|MIImportFile|0|on
+TheMainMenu > ElementShortcuts > Link > Hyperlink|MIHyperlink|0|on
+TheMainMenu > ElementShortcuts > Component|Component1|0|on
+TheMainMenu > ElementShortcuts > Component > Delete current component|Deletecurrentcomponent1|1|off
+TheMainMenu > ElementShortcuts > Component > Component order|Componentorder1|1|off
+TheMainMenu > ElementShortcuts > Component > Hyperlink|Hyperlink1|0|on
+TheMainMenu > ElementShortcuts > Component > Set read-point|Setreadingpoint1|0|on
+TheMainMenu > ElementShortcuts > Component > Clear read-point|Clearreadpoint1|0|on
+TheMainMenu > ElementShortcuts > Component > Go to read-point|Gotoreadpoint1|0|on
+TheMainMenu > ElementShortcuts > Component > View source|Viewsource1|0|on
+TheMainMenu > ElementShortcuts > Component > Save locally|MISaveLocally|0|on
+TheMainMenu > ElementShortcuts > Component > Undo|Undo1|1|off
+TheMainMenu > ElementShortcuts > Component > Next component|Nextcomponent1|1|off
+TheMainMenu > ElementShortcuts > Dragging|Dragging1|0|on
+TheMainMenu > ElementShortcuts > Dragging > Drag up|Dragup1|0|on
+TheMainMenu > ElementShortcuts > Dragging > Drag down|Dragdown1|0|on
+TheMainMenu > ElementShortcuts > Dragging > Drag left|Dragleft1|0|on
+TheMainMenu > ElementShortcuts > Dragging > Drag right|Dragright1|0|on
+TheMainMenu > ElementShortcuts > Jump|Newelement1|0|on
+TheMainMenu > ElementShortcuts > Jump > Ahead|MIShortcutAhead|1|off
+TheMainMenu > ElementShortcuts > Jump > Back|Back1|1|off
+TheMainMenu > ElementShortcuts > Jump > --|N46|0|on
+TheMainMenu > ElementShortcuts > Jump > First Element|FirstElement1|1|off
+TheMainMenu > ElementShortcuts > Jump > Last Element|LastElement1|1|off
+TheMainMenu > ElementShortcuts > Jump > Next element|Nextelement1|1|off
+TheMainMenu > ElementShortcuts > Jump > Previous element|Previouselement1|1|off
+TheMainMenu > ElementShortcuts > Jump > Parent element|Parentelement1|1|off
+TheMainMenu > ElementShortcuts > Postpone|MIPostpone1|1|off
+TheMainMenu > ElementShortcuts > Learn|MILearnBranch|1|off
+TheMainMenu > ElementShortcuts > Extract|Extract1|0|on
+TheMainMenu > ElementShortcuts > Schedule Extract|ScheduleExtract1|0|on
+TheMainMenu > ElementShortcuts > Cloze|Cloze1|0|on
+TheMainMenu > ElementShortcuts > Reference|Reference1|0|on
+TheMainMenu > ElementShortcuts > Capitalize|MICapitalize|0|on
+TheMainMenu > ElementShortcuts > EMail|EMail1|0|on
+TheMainMenu > ElementShortcuts > Delete before cursor|Deletebeforecursor1|0|on
+TheMainMenu > ElementShortcuts > Delete after cursor|Deleteaftercursor1|0|on
+TheMainMenu > GlobalShortcuts|MIGlobalShortcuts|0|on
+TheMainMenu > GlobalShortcuts > Edit|Edit2|0|on
+TheMainMenu > GlobalShortcuts > Edit > Next component|MINextComponent|0|on
+TheMainMenu > GlobalShortcuts > Edit > Element parameters|MIElementParameters|1|off
+TheMainMenu > GlobalShortcuts > Edit > Priority dialog|Prioritydialog1|1|off
+TheMainMenu > GlobalShortcuts > Edit > Duplicate|MIDuplicate|0|on
+TheMainMenu > GlobalShortcuts > Edit > Swap|Swap1|0|on
+TheMainMenu > GlobalShortcuts > Edit > Transliterate all|Transliterateall1|0|on
+TheMainMenu > GlobalShortcuts > Edit > Editing mode|MIEditingMode|0|on
+TheMainMenu > GlobalShortcuts > Edit > View file|Viewfile1|0|on
+TheMainMenu > GlobalShortcuts > Edit > Edit file|MIEditFile|0|on
+TheMainMenu > GlobalShortcuts > Edit > View source|Viewsource2|0|on
+TheMainMenu > GlobalShortcuts > Edit > Switch image stretch|Switchimagestretch1|0|on
+TheMainMenu > GlobalShortcuts > Edit > Filter RTF|FilterRTF1|0|on
+TheMainMenu > GlobalShortcuts > Edit > Plain text|Plaintext1|1|off
+TheMainMenu > GlobalShortcuts > Edit > Insert HR|MIInsertHR|1|off
+TheMainMenu > GlobalShortcuts > Learning|Classify1|0|on
+TheMainMenu > GlobalShortcuts > Learning > Memorize|Memorize1|1|off
+TheMainMenu > GlobalShortcuts > Learning > Dismiss|Dismiss1|1|off
+TheMainMenu > GlobalShortcuts > Learning > Drill|Drill1|0|on
+TheMainMenu > GlobalShortcuts > Learning > Jump interval|Jumpinterval1|0|on
+TheMainMenu > GlobalShortcuts > Learning > Shift to later|Shifttolater1|0|on
+TheMainMenu > GlobalShortcuts > Learning > Force repetition|Forcerepetition1|0|on
+TheMainMenu > GlobalShortcuts > Learning > Done|Done1|0|on
+TheMainMenu > GlobalShortcuts > Learning > Repetition history|Repetitionhistory2|1|off
+TheMainMenu > GlobalShortcuts > Font|Font1|0|on
+TheMainMenu > GlobalShortcuts > Font > Link registry font|MINewFont|1|off
+TheMainMenu > GlobalShortcuts > Font > Bold font|MIBoldFont|1|off
+TheMainMenu > GlobalShortcuts > Font > Italic font|Italicfont1|1|off
+TheMainMenu > GlobalShortcuts > Font > Underline font|Underlinefont1|1|off
+TheMainMenu > GlobalShortcuts > Font > Increase font size|Increasefontsize1|1|off
+TheMainMenu > GlobalShortcuts > Font > Decrease font size|Decreasefontsize1|1|off
+TheMainMenu > GlobalShortcuts > Template|Template1|0|on
+TheMainMenu > GlobalShortcuts > Template > Merge with template|ElWindApplyTemplate|0|on
+TheMainMenu > GlobalShortcuts > Template > Save as default template|MISaveDefaultTemplate|0|on
+TheMainMenu > GlobalShortcuts > Template > Impose Template|ImposeTemplate1|0|on
+TheMainMenu > GlobalShortcuts > Escape|MIEscape|0|on
+TheMainMenu > GlobalShortcuts > Repeat autoplay|Repeatautoplay1|0|on
+TheMainMenu > GlobalShortcuts > Test repetition cycle|MITestRepetition|0|on
+TheMainMenu > GlobalShortcuts > Popup menu|Popupmenu1|0|on
+TheMainMenu > GlobalShortcuts > Show reference|MIShowReference|0|on
+TheMainMenu > GlobalShortcuts > Remove formatting|MIRemoveFormattingGlobal|1|off
+TheMainMenu > GlobalShortcuts > --|N49|0|on
+TheMainMenu > GlobalShortcuts > Download images|Downloadimages1|0|on
+TheMainMenu > GlobalShortcuts > Spellcheck|Spellcheck1|0|on
+TheMainMenu > GlobalShortcuts > Zooming options|MIProcessImageOptions|0|on
+TheMainMenu > GlobalShortcuts > Web Search|WebSearch1|0|on

@@ -609,6 +609,8 @@ type
     { --menuclick= 用的调度器：定时器每次点一个真实的 TMenuItem }
     FMenuClickItems: TStringList;
     FMenuClickTimer: TTimer;
+    { agent-20: UI level of the current collection (collection.ini [Access] Level) }
+    FMenuLevel: Integer;
   public
     { 打开集合以后由 sm19.lpr（--open）或 File > Open collection 调用 }
     procedure CollectionOpened(const ARoot: string);
@@ -1057,6 +1059,29 @@ type
     procedure OpenMenuForm(const AKey, ATitle: string; ANeedsCollection: Boolean);
     function NewRuntimeItem(const AName, ACaption: string;
       AHandler: TNotifyEvent): TMenuItem;
+    { --- agent-20: remaining main-menu entries (100 handlers) --------------
+      Every new handler is a two-line forwarder to DoMenuExtra / DoElementOp.
+      Both first check SuppressActions, so --menuselftest can click them
+      silently and never blocks on a modal dialog. }
+    procedure DoMenuExtra(const AOp, ATitle: string);
+    procedure DoElementOp(const AOp, ATitle: string);
+    procedure DoCollectionSize;
+    procedure DoCollectionProperties;
+    procedure DoSetAuthor;
+    procedure DoExportElements(const AMode, ATitle: string);
+    procedure DoDeleteElementFromMenu;
+    procedure DoRenameElementFromMenu;
+    procedure DoGoToElement;
+    procedure DoOpenRegistry(const ARotate: Integer; const ATitle: string);
+    procedure DoRandomPick(const AKind, ATitle: string);
+    procedure DoWebSearch(const AEngine: string);
+    procedure SetMenuLevel(ALevel: Integer);
+    procedure SetMenuLevelFromCollection;
+    procedure ApplyLayoutSection(const ASection: string);
+    procedure ApplyLayoutPreset(const AName: string);
+    procedure SaveLayoutSection(const ASection: string);
+    procedure SetMenuBackColor;
+    procedure DoToggleHints;
   end;
 
 var
@@ -1064,7 +1089,258 @@ var
 
 implementation
 
+uses
+  IniFiles, smelwindlearn, smelwindfmt, smelwindcomp, smelementops,
+  uRegistryForm;
+
 {$R *.lfm}
+
+{ ------------------------------------------------------------------
+  agent-20: shared helpers for the remaining main-window menu entries.
+  Everything below is ASCII on purpose (the .pas file itself is UTF-8). }
+
+function MenuIniPath: string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'sm19mainmenu.ini';
+end;
+
+function MenuIniGet(const ASec, AKey, ADef: string): string;
+var
+  ini: TIniFile;
+begin
+  ini := TIniFile.Create(MenuIniPath);
+  try
+    Result := ini.ReadString(ASec, AKey, ADef);
+  finally
+    ini.Free;
+  end;
+end;
+
+procedure MenuIniSet(const ASec, AKey, AValue: string);
+var
+  ini: TIniFile;
+begin
+  ini := TIniFile.Create(MenuIniPath);
+  try
+    ini.WriteString(ASec, AKey, AValue);
+  finally
+    ini.Free;
+  end;
+end;
+
+{ collection.ini is the original per-collection settings file.  Author,
+  Level, Hints and Background live there, so the wired File menu entries
+  read and write exactly the keys the original stores. }
+function CollectionIniPath(const ARoot: string): string;
+begin
+  Result := IncludeTrailingPathDelimiter(ExcludeTrailingPathDelimiter(ARoot))
+    + 'collection.ini';
+end;
+
+procedure DirStats(const ADir: string; var AFiles: Integer; var ABytes: Int64);
+var
+  sr: TSearchRec;
+  p: string;
+begin
+  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile, sr) <> 0 then
+    Exit;
+  try
+    repeat
+      if (sr.Name = '.') or (sr.Name = '..') then
+        Continue;
+      p := IncludeTrailingPathDelimiter(ADir) + sr.Name;
+      if (sr.Attr and faDirectory) <> 0 then
+        DirStats(p, AFiles, ABytes)
+      else
+      begin
+        Inc(AFiles);
+        Inc(ABytes, sr.Size);
+      end;
+    until FindNext(sr) <> 0;
+  finally
+    FindClose(sr);
+  end;
+end;
+
+function ElemTypeName(AValue: Byte): string;
+begin
+  case AValue of
+    0: Result := 'Topic';
+    1: Result := 'Item';
+    4: Result := 'Concept';
+  else
+    Result := 'Type' + IntToStr(AValue);
+  end;
+end;
+
+procedure ApplyBounds(AForm: TForm; ALeft, ATop, AWidth, AHeight: Integer);
+begin
+  if AForm = nil then
+    Exit;
+  if AWidth > 100 then
+    AForm.Width := AWidth;
+  if AHeight > 100 then
+    AForm.Height := AHeight;
+  if ALeft > -10000 then
+    AForm.Left := ALeft;
+  if ATop > -10000 then
+    AForm.Top := ATop;
+end;
+
+function MenuHelpBody(const AName: string): string;
+begin
+  if AName = 'welcome' then
+    Result :=
+      'SuperMemo 19 reconstruction - main window' + LineEnding +
+      LineEnding +
+      '1. File > Open collection opens a folder that contains info\, elements\' +
+      LineEnding +
+      '   and registry\.  Every menu entry that needs collection data is greyed' +
+      LineEnding +
+      '   out until a collection is open.' + LineEnding +
+      LineEnding +
+      '2. Learn opens the rebuilt learning window on the outstanding queue.' +
+      LineEnding +
+      '   Learn > Stages allows outstanding material, new material and final' +
+      LineEnding +
+      '   drill to be started separately.' + LineEnding +
+      LineEnding +
+      '3. Window > Contents shows the element tree; View > ... opens the element' +
+      LineEnding +
+      '   browser with the reconstructed filters.' + LineEnding +
+      LineEnding +
+      '4. Toolkit > Statistics / Memory / Analysis open the rebuilt statistics' +
+      LineEnding +
+      '   windows.  File > Tools > Collection size reports the on-disk size.'
+  else if AName = 'guide' then
+    Result :=
+      'A short guide to the reconstructed SuperMemo 19 workflows' + LineEnding +
+      LineEnding +
+      'Reading:' + LineEnding +
+      '  * Open a collection (File > Open collection).' + LineEnding +
+      '  * Pick an element in Window > Contents or in a View browser.' + LineEnding +
+      '  * Edit text with the element window (double click the body).' + LineEnding +
+      LineEnding +
+      'Learning:' + LineEnding +
+      '  * Learn begins with the outstanding queue.' + LineEnding +
+      '  * Grade with the 5 buttons (or keys 1..5).' + LineEnding +
+      '  * Learn > Postpone reschedules topics, items or all elements.' + LineEnding +
+      '  * Learn > Sorting controls auto-sort and the repetition sort order.' +
+      LineEnding +
+      LineEnding +
+      'Editing:' + LineEnding +
+      '  * Edit > Add components adds image / sound / video / HTML / text.' +
+      LineEnding +
+      '  * Edit > Delete element removes one leaf element (parent elements with' +
+      LineEnding +
+      '    children are refused).' + LineEnding +
+      '  * Component > Delete current component removes one component.' +
+      LineEnding +
+      LineEnding +
+      'Tools:' + LineEnding +
+      '  * Toolkit > Statistics summarises the collection.' + LineEnding +
+      '  * Toolkit > Random test jumps to a random element that matches a filter.'
+  else if AName = 'contents' then
+    Result :=
+      'Help contents - what the reconstructed menus cover' + LineEnding +
+      LineEnding +
+      'File    Open / Close / Backup / Copy / Delete / Repair / Merge collection,' +
+      LineEnding +
+      '        XML export, TXT import, collection size and properties, author,' +
+      LineEnding +
+      '        UI level, QA / source-text export, registration dialogs.' +
+      LineEnding +
+      'Edit    Cut / Copy / Paste, Undo / Redo / Select all, add components,' +
+      LineEnding +
+      '        delete element / component, rename title, web and mail import,' +
+      LineEnding +
+      '        pronunciation, element parameters and priority.' +
+      LineEnding +
+      'Search  Find elements / texts / in article / selection, replace, concept,' +
+      LineEnding +
+      '        link, template, tasklist and reference registries, go to element.' +
+      LineEnding +
+      'Learn   Learn, outstanding / new / drill stages, sorting, postpone,' +
+      LineEnding +
+      '        auto-sort, auto-postpone, learned, random learning, branch learning.' +
+      LineEnding +
+      'View    Outstanding / all / memorized / dismissed / topics / items,' +
+      LineEnding +
+      '        tasks, last browser, search results, subset, filter, recent,' +
+      LineEnding +
+      '        other browsers, advanced filter.' +
+      LineEnding +
+      'Toolkit Commander, Calendar, Sleep chart, Plan, Mercy, Tasklist,' +
+      LineEnding +
+      '        Statistics, element data, analysis, simulation, 4D graphs,' +
+      LineEnding +
+      '        memory status, neural analysis, random tests, options.' +
+      LineEnding +
+      'Window  Contents, element window, statistics, element data, ancestors,' +
+      LineEnding +
+      '        themes, layouts, background colour, hide.' +
+      LineEnding +
+      'Help    Welcome, guide, contents, FAQ, hints and tips, context help,' +
+      LineEnding +
+      '        on-line help, videos, web search, question of the day.'
+  else if AName = 'tips' then
+    Result :=
+      'Hints and tips' + LineEnding +
+      LineEnding +
+      '* Every entry that needs a collection is greyed out until File > Open' +
+      LineEnding +
+      '  collection succeeds.  The status of the menu follows the open collection.' +
+      LineEnding +
+      '* Window > Layout > Save custom layout stores the geometry of the main' +
+      LineEnding +
+      '  window and of the element window in sm19mainmenu.ini.  Window > 1..5' +
+      LineEnding +
+      '  restore those saved positions.' + LineEnding +
+      '* File > Level writes collection.ini [Access] Level, the same key the' +
+      LineEnding +
+      '  original SuperMemo 19 uses for the Beginner / Basic / Middle /' +
+      LineEnding +
+      '  Professional UI level.' + LineEnding +
+      '* Toolkit > Random test - memorized / pending use the reconstructed' +
+      LineEnding +
+      '  scheduler (reps > 0 means memorized).' + LineEnding +
+      '* ElementShortcuts and GlobalShortcuts are hidden top-level menus in the' +
+      LineEnding +
+      '  original form; their entries are wired as well (navigation, formatting,' +
+      LineEnding +
+      '  learning commands).' + LineEnding +
+      '* --menuselftest exercises every still-unwired entry with SuppressActions' +
+      LineEnding +
+      '  so a missing implementation never blocks the regression check.'
+  else if AName = 'context' then
+    Result :=
+      'Context help (F1)' + LineEnding +
+      LineEnding +
+      'The original SuperMemo 19 opens the help topic for the focused window.' +
+      LineEnding +
+      'The reconstructed build has no compiled help file yet, so this entry' +
+      LineEnding +
+      'shows the fixed context summary:' + LineEnding +
+      LineEnding +
+      '  Element window      body viewer, selection, Extract / Cloze, format bar.' +
+      LineEnding +
+      '  Contents            element tree, add / delete / move, template apply.' +
+      LineEnding +
+      '  Browser             grid over elements, filters, sorting, export.' +
+      LineEnding +
+      '  Registry            template / text / image / sound / video members.' +
+      LineEnding +
+      '  Learn               outstanding queue, grading, learnbar panels.' +
+      LineEnding +
+      '  Plan / Tasklist     plan and tasklist editors.' + LineEnding +
+      '  Statistics          summary, element data, analysis, simulation.' +
+      LineEnding +
+      LineEnding +
+      'Use Help > Contents for the full menu map of this reconstruction.'
+  else
+    Result := 'No help text is registered for: ' + AName;
+end;
+
 
 procedure TSMMain.ActAddTaskExecute(Sender: TObject);
 begin
@@ -1078,42 +1354,42 @@ end;
 
 procedure TSMMain.ActBasicExecute(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ActBasicExecute');
+  DoMenuExtra('level-2', 'Level: Basic');
 end;
 
 procedure TSMMain.ActBeginnerExecute(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ActBeginnerExecute');
+  DoMenuExtra('level-1', 'Level: Beginner');
 end;
 
 procedure TSMMain.ActMiddleExecute(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ActMiddleExecute');
+  DoMenuExtra('level-3', 'Level: Middle');
 end;
 
 procedure TSMMain.ActNextLevelExecute(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ActNextLevelExecute');
+  DoMenuExtra('level-next', 'Next level');
 end;
 
 procedure TSMMain.ActPrevLevelExecute(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ActPrevLevelExecute');
+  DoMenuExtra('level-prev', 'Previous level');
 end;
 
 procedure TSMMain.ActProfessionalExecute(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ActProfessionalExecute');
+  DoMenuExtra('level-4', 'Level: Professional');
 end;
 
 procedure TSMMain.ActTextRegistryExecute(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ActTextRegistryExecute');
+  DoMenuExtra('registry-text', 'Text registry');
 end;
 
 procedure TSMMain.Advanced1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Advanced1Click');
+  OpenMenuForm('TElementFilter', 'Advanced', True);
 end;
 
 procedure TSMMain.AlarmDisplayClick(Sender: TObject);
@@ -1147,7 +1423,14 @@ end;
 
 procedure TSMMain.ApplyCustomLayout(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ApplyCustomLayout');
+  if SuppressActions > 0 then
+    Exit;
+  if Sender is TMenuItem then
+    DoMenuExtra('lay-' + Copy(TMenuItem(Sender).Name, 3, MaxInt),
+      'Layout ' + Copy(TMenuItem(Sender).Name, 3, MaxInt))
+  else
+    MessageDlg('Layout', 'This layout command needs a menu item.',
+      mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.ApplyHighlighterClick(Sender: TObject);
@@ -1157,7 +1440,7 @@ end;
 
 procedure TSMMain.Back1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Back1Click');
+  DoElementOp('nav-prev', 'Back');
 end;
 
 procedure TSMMain.BackupBtnClick(Sender: TObject);
@@ -1187,7 +1470,7 @@ end;
 
 procedure TSMMain.ClassicLayout(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ClassicLayout');
+  DoMenuExtra('lay-classic', 'Classic layout');
 end;
 
 procedure TSMMain.ClearReadPointClick(Sender: TObject);
@@ -1217,7 +1500,7 @@ end;
 
 procedure TSMMain.Componentorder1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Componentorder1Click');
+  OpenMenuForm('TOrderEditor', 'Component order', True);
 end;
 
 procedure TSMMain.CopyElementButtonClick(Sender: TObject);
@@ -1232,7 +1515,7 @@ end;
 
 procedure TSMMain.Decreasefontsize1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Decreasefontsize1Click');
+  DoElementOp('fmt-size-down', 'Decrease font size');
 end;
 
 procedure TSMMain.DelAfterCursorBtnClick(Sender: TObject);
@@ -1262,12 +1545,12 @@ end;
 
 procedure TSMMain.Deletecurrentcomponent1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Deletecurrentcomponent1Click');
+  DoElementOp('comp-delete', 'Delete current component');
 end;
 
 procedure TSMMain.Dismiss1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Dismiss1Click');
+  DoElementOp('learn-dismiss', 'Dismiss');
 end;
 
 procedure TSMMain.DisplayButtonClick(Sender: TObject);
@@ -1347,7 +1630,7 @@ end;
 
 procedure TSMMain.FirstElement1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'FirstElement1Click');
+  DoElementOp('nav-first', 'First Element');
 end;
 
 procedure TSMMain.FontButtonClick(Sender: TObject);
@@ -1446,7 +1729,7 @@ end;
 
 procedure TSMMain.ImportWebPagesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ImportWebPagesClick');
+  OpenMenuForm('TURLOpenDlg', 'Import', False);
 end;
 
 procedure TSMMain.ImposeTemplate1Click(Sender: TObject);
@@ -1456,7 +1739,7 @@ end;
 
 procedure TSMMain.Increasefontsize1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Increasefontsize1Click');
+  DoElementOp('fmt-size-up', 'Increase font size');
 end;
 
 procedure TSMMain.IndentClick(Sender: TObject);
@@ -1471,7 +1754,7 @@ end;
 
 procedure TSMMain.Italicfont1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Italicfont1Click');
+  DoElementOp('fmt-italic', 'Italic font');
 end;
 
 procedure TSMMain.Jumpinterval1Click(Sender: TObject);
@@ -1481,7 +1764,7 @@ end;
 
 procedure TSMMain.LastElement1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'LastElement1Click');
+  DoElementOp('nav-last', 'Last Element');
 end;
 
 procedure TSMMain.Lexicon1Click(Sender: TObject);
@@ -1501,7 +1784,7 @@ end;
 
 procedure TSMMain.MIAboutPictureClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAboutPictureClick');
+  OpenMenuForm('TAboutBox', 'About picture', False);
 end;
 
 procedure TSMMain.MIAddArticleClick(Sender: TObject);
@@ -1511,7 +1794,7 @@ end;
 
 procedure TSMMain.MIAddHTMLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddHTMLClick');
+  DoElementOp('comp-html', 'HTML');
 end;
 
 procedure TSMMain.MIAddHTMLNoteClick(Sender: TObject);
@@ -1521,7 +1804,7 @@ end;
 
 procedure TSMMain.MIAddImageClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddImageClick');
+  DoElementOp('comp-image', 'Image');
 end;
 
 procedure TSMMain.MIAddItemClick(Sender: TObject);
@@ -1541,12 +1824,12 @@ end;
 
 procedure TSMMain.MIAddPronunciationClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddPronunciationClick');
+  OpenMenuForm('TAddTranscription', 'Add pronunciation', True);
 end;
 
 procedure TSMMain.MIAddSoundClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddSoundClick');
+  DoElementOp('comp-sound', 'Sound');
 end;
 
 procedure TSMMain.MIAddSpellClick(Sender: TObject);
@@ -1556,12 +1839,12 @@ end;
 
 procedure TSMMain.MIAddTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddTextClick');
+  DoElementOp('comp-text', 'Text');
 end;
 
 procedure TSMMain.MIAddVideoComponentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddVideoComponentClick');
+  DoElementOp('comp-video', 'Video');
 end;
 
 procedure TSMMain.MIAllTasksClick(Sender: TObject);
@@ -1581,7 +1864,7 @@ end;
 
 procedure TSMMain.MIApplyDefaultlayoutClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIApplyDefaultlayoutClick');
+  DoMenuExtra('lay-def', 'Apply default layout');
 end;
 
 procedure TSMMain.MIApplyFilterClick(Sender: TObject);
@@ -1591,7 +1874,7 @@ end;
 
 procedure TSMMain.MIAuthorClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAuthorClick');
+  DoMenuExtra('author', 'Collection author');
 end;
 
 procedure TSMMain.MIAutoPostponeClick(Sender: TObject);
@@ -1618,7 +1901,7 @@ end;
 
 procedure TSMMain.MIBackColorClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBackColorClick');
+  DoMenuExtra('bg-color', 'Background color');
 end;
 
 procedure TSMMain.MIBackgroundPictureClick(Sender: TObject);
@@ -1638,7 +1921,7 @@ end;
 
 procedure TSMMain.MIBoldFontClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBoldFontClick');
+  DoElementOp('fmt-bold', 'Bold font');
 end;
 
 procedure TSMMain.MIBrowseAllClick(Sender: TObject);
@@ -1733,7 +2016,7 @@ end;
 
 procedure TSMMain.MICollectionSizeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICollectionSizeClick');
+  DoMenuExtra('size', 'Collection size');
 end;
 
 procedure TSMMain.MICommanderClick(Sender: TObject);
@@ -1788,12 +2071,12 @@ end;
 
 procedure TSMMain.MIDeleteComponentsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteComponentsClick');
+  DoElementOp('comp-delete', 'Delete components');
 end;
 
 procedure TSMMain.MIDeleteElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteElementClick');
+  DoMenuExtra('delete-element', 'Delete element');
 end;
 
 procedure TSMMain.MIDuplicateClick(Sender: TObject);
@@ -1899,7 +2182,7 @@ end;
 
 procedure TSMMain.MIExportQAClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIExportQAClick');
+  DoMenuExtra('export-qa', 'Export QA text');
 end;
 
 procedure TSMMain.MIExportRepHistoryClick(Sender: TObject);
@@ -1909,12 +2192,12 @@ end;
 
 procedure TSMMain.MIExportTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIExportTextClick');
+  DoMenuExtra('export-text', 'Export source text');
 end;
 
 procedure TSMMain.MIFAQHelpClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFAQHelpClick');
+  OpenMenuForm('TFAQDlg', 'FAQ', False);
 end;
 
 procedure TSMMain.MIFavoritesClick(Sender: TObject);
@@ -1974,7 +2257,7 @@ end;
 
 procedure TSMMain.MIFrontPageClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFrontPageClick');
+  DoMenuExtra('help-welcome', 'Welcome to SuperMemo');
 end;
 
 procedure TSMMain.MIGarbageClick(Sender: TObject);
@@ -1984,22 +2267,22 @@ end;
 
 procedure TSMMain.MIGenerateReportClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIGenerateReportClick');
+  OpenMenuForm('TStats', 'Report', True);
 end;
 
 procedure TSMMain.MIGoNeuralClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIGoNeuralClick');
+  OpenMenuForm('TAnalysisDlg', 'Go neural', True);
 end;
 
 procedure TSMMain.MIGoToClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIGoToClick');
+  DoMenuExtra('goto', 'Go to element');
 end;
 
 procedure TSMMain.MIGoogleSearchClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIGoogleSearchClick');
+  DoMenuExtra('web-google', 'Search the web');
 end;
 
 procedure TSMMain.MIHTMLExportClick(Sender: TObject);
@@ -2019,32 +2302,32 @@ end;
 
 procedure TSMMain.MIHelpContentsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHelpContentsClick');
+  DoMenuExtra('help-contents', 'Help contents');
 end;
 
 procedure TSMMain.MIHelpContextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHelpContextClick');
+  DoMenuExtra('help-context', 'Context help');
 end;
 
 procedure TSMMain.MIHelpGuideClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHelpGuideClick');
+  DoMenuExtra('help-guide', 'SuperMemo guide');
 end;
 
 procedure TSMMain.MIHideSuperMemoClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHideSuperMemoClick');
+  DoMenuExtra('hide', 'Hide SuperMemo');
 end;
 
 procedure TSMMain.MIHintsAndTipsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHintsAndTipsClick');
+  DoMenuExtra('help-tips', 'Hints and tips');
 end;
 
 procedure TSMMain.MIHintsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHintsClick');
+  DoMenuExtra('hints-toggle', 'Hints');
 end;
 
 procedure TSMMain.MIHistoryClick(Sender: TObject);
@@ -2074,7 +2357,7 @@ end;
 
 procedure TSMMain.MIImportMailClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImportMailClick');
+  OpenMenuForm('TImportMailDlg', 'Mail import', True);
 end;
 
 procedure TSMMain.MIImportPicturesClick(Sender: TObject);
@@ -2094,12 +2377,12 @@ end;
 
 procedure TSMMain.MIInputPasswordClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIInputPasswordClick');
+  OpenMenuForm('TPasswordDialog', 'Input password', False);
 end;
 
 procedure TSMMain.MIInsertHRClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIInsertHRClick');
+  DoElementOp('fmt-hr', 'Insert HR');
 end;
 
 procedure TSMMain.MIInstallIconsClick(Sender: TObject);
@@ -2114,7 +2397,7 @@ end;
 
 procedure TSMMain.MIInternetHelpClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIInternetHelpClick');
+  DoMenuExtra('url-help', 'On-line help');
 end;
 
 procedure TSMMain.MIInvisibleWorkloadClick(Sender: TObject);
@@ -2129,12 +2412,12 @@ end;
 
 procedure TSMMain.MILayoutsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILayoutsClick');
+  OpenMenuForm('TLayoutDlg', 'Layout Manager', False);
 end;
 
 procedure TSMMain.MILearnBranchClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILearnBranchClick');
+  DoElementOp('learn-branch', 'Learn');
 end;
 
 procedure TSMMain.MILearnClick(Sender: TObject);
@@ -2224,7 +2507,7 @@ end;
 
 procedure TSMMain.MINewFontClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MINewFontClick');
+  DoElementOp('fmt-font', 'Link registry font');
 end;
 
 procedure TSMMain.MINextComponentClick(Sender: TObject);
@@ -2266,7 +2549,7 @@ end;
 
 procedure TSMMain.MIOpenWebLinksClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIOpenWebLinksClick');
+  OpenMenuForm('TURLOpenDlg', 'Open web links', False);
 end;
 
 procedure TSMMain.MIOptionsClick(Sender: TObject);
@@ -2276,7 +2559,7 @@ end;
 
 procedure TSMMain.MIOwnerClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIOwnerClick');
+  OpenMenuForm('TInputDlg', 'Owner', False);
 end;
 
 procedure TSMMain.MIPlanClick(Sender: TObject);
@@ -2301,7 +2584,7 @@ end;
 
 procedure TSMMain.MIPostponeOptionsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPostponeOptionsClick');
+  OpenMenuForm('TPostponeDlg', 'Postpone', True);
 end;
 
 procedure TSMMain.MIPostponeTopicsClick(Sender: TObject);
@@ -2341,22 +2624,22 @@ end;
 
 procedure TSMMain.MIPronunciationClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPronunciationClick');
+  OpenMenuForm('TAddTranscription', 'Pronunciation by word', True);
 end;
 
 procedure TSMMain.MIPropertiesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPropertiesClick');
+  DoMenuExtra('props', 'Collection properties');
 end;
 
 procedure TSMMain.MIPublishClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPublishClick');
+  OpenMenuForm('TRegistrationForm', 'Publish', False);
 end;
 
 procedure TSMMain.MIRandomAllClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRandomAllClick');
+  DoMenuExtra('random-all', 'Random test - all');
 end;
 
 procedure TSMMain.MIRandomDismissedClick(Sender: TObject);
@@ -2366,12 +2649,12 @@ end;
 
 procedure TSMMain.MIRandomFilterClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRandomFilterClick');
+  OpenMenuForm('TElementFilter', 'Filter', True);
 end;
 
 procedure TSMMain.MIRandomItemsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRandomItemsClick');
+  DoMenuExtra('random-items', 'Random test - items');
 end;
 
 procedure TSMMain.MIRandomLearningClick(Sender: TObject);
@@ -2386,7 +2669,7 @@ end;
 
 procedure TSMMain.MIRandomMemorizedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRandomMemorizedClick');
+  DoMenuExtra('random-memorized', 'Random test - memorized');
 end;
 
 procedure TSMMain.MIRandomNodeClick(Sender: TObject);
@@ -2396,12 +2679,12 @@ end;
 
 procedure TSMMain.MIRandomPendingClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRandomPendingClick');
+  DoMenuExtra('random-pending', 'Random test - pending');
 end;
 
 procedure TSMMain.MIRandomReviewClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRandomReviewClick');
+  DoMenuExtra('random-review', 'Random review');
 end;
 
 procedure TSMMain.MIRandomSubsetClick(Sender: TObject);
@@ -2416,7 +2699,7 @@ end;
 
 procedure TSMMain.MIRandomTopicsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRandomTopicsClick');
+  DoMenuExtra('random-topics', 'Random test - topics');
 end;
 
 procedure TSMMain.MIRandomizeClick(Sender: TObject);
@@ -2461,7 +2744,7 @@ end;
 
 procedure TSMMain.MIRemoveFormattingGlobalClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRemoveFormattingGlobalClick');
+  DoElementOp('fmt-clear', 'Remove formatting');
 end;
 
 procedure TSMMain.MIRenameClick(Sender: TObject);
@@ -2481,7 +2764,7 @@ end;
 
 procedure TSMMain.MIRequestPasswordClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRequestPasswordClick');
+  OpenMenuForm('TLoginDialog', 'Request password', False);
 end;
 
 procedure TSMMain.MIResetAvgRepetitionTimeClick(Sender: TObject);
@@ -2521,7 +2804,7 @@ end;
 
 procedure TSMMain.MIResumeTestClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIResumeTestClick');
+  DoMenuExtra('resume-test', 'Resume test');
 end;
 
 procedure TSMMain.MIReviewClick(Sender: TObject);
@@ -2531,7 +2814,7 @@ end;
 
 procedure TSMMain.MISaveDefaultLayoutClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISaveDefaultLayoutClick');
+  DoMenuExtra('lay-savedef', 'Save as default layout');
 end;
 
 procedure TSMMain.MISaveDefaultTemplateClick(Sender: TObject);
@@ -2541,7 +2824,7 @@ end;
 
 procedure TSMMain.MISaveLayoutClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISaveLayoutClick');
+  DoMenuExtra('lay-save', 'Save custom layout');
 end;
 
 procedure TSMMain.MISaveLocallyClick(Sender: TObject);
@@ -2556,7 +2839,7 @@ end;
 
 procedure TSMMain.MIScriptClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIScriptClick');
+  OpenMenuForm('TScriptEditor', 'Script', True);
 end;
 
 procedure TSMMain.MISearchClick(Sender: TObject);
@@ -2586,7 +2869,7 @@ end;
 
 procedure TSMMain.MIShortcutAheadClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIShortcutAheadClick');
+  DoElementOp('nav-next', 'Ahead');
 end;
 
 procedure TSMMain.MISimulationClick(Sender: TObject);
@@ -2631,7 +2914,7 @@ end;
 
 procedure TSMMain.MIStyleClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIStyleClick');
+  OpenMenuForm('TStylesheetEditor', 'Style', True);
 end;
 
 procedure TSMMain.MITasklistClick(Sender: TObject);
@@ -2656,12 +2939,12 @@ end;
 
 procedure TSMMain.MIThemesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIThemesClick');
+  OpenMenuForm('TThemeTestDlg', 'Themes', False);
 end;
 
 procedure TSMMain.MITipOfTheDayClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITipOfTheDayClick');
+  OpenMenuForm('TQODDlg', 'Question of the Day', False);
 end;
 
 procedure TSMMain.MIToolsClick(Sender: TObject);
@@ -2681,7 +2964,7 @@ end;
 
 procedure TSMMain.MITranslationClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITranslationClick');
+  OpenMenuForm('TTranslationDlg', 'Translation', True);
 end;
 
 procedure TSMMain.MITranslationImportClick(Sender: TObject);
@@ -2696,7 +2979,7 @@ end;
 
 procedure TSMMain.MIUnregisterClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUnregisterClick');
+  OpenMenuForm('TRegistrationForm', 'Lock', False);
 end;
 
 procedure TSMMain.MIUserSurveyClick(Sender: TObject);
@@ -2706,12 +2989,12 @@ end;
 
 procedure TSMMain.MIVideoClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIVideoClick');
+  DoMenuExtra('registry-video', 'Video registry');
 end;
 
 procedure TSMMain.MIVideosClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIVideosClick');
+  DoMenuExtra('url-videos', 'SuperMemo videos');
 end;
 
 procedure TSMMain.MIViewClick(Sender: TObject);
@@ -2721,12 +3004,12 @@ end;
 
 procedure TSMMain.MIViewFAQClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIViewFAQClick');
+  OpenMenuForm('TFAQDlg', 'View FAQs', False);
 end;
 
 procedure TSMMain.MIViewHTMLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIViewHTMLClick');
+  OpenMenuForm('THTMLForm', 'View as HTML', True);
 end;
 
 procedure TSMMain.MIWarriorClick(Sender: TObject);
@@ -2736,7 +3019,7 @@ end;
 
 procedure TSMMain.MIWarriorLayoutClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIWarriorLayoutClick');
+  DoMenuExtra('lay-warrior', 'Warrior layout');
 end;
 
 procedure TSMMain.MIWebImportClick(Sender: TObject);
@@ -2746,7 +3029,7 @@ end;
 
 procedure TSMMain.MIWebSearchClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIWebSearchClick');
+  DoMenuExtra('web-google', 'Web search');
 end;
 
 procedure TSMMain.MIWikipediaClick(Sender: TObject);
@@ -2771,12 +3054,12 @@ end;
 
 procedure TSMMain.MIYouTubeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIYouTubeClick');
+  DoMenuExtra('web-youtube', 'YouTube');
 end;
 
 procedure TSMMain.Memorize1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Memorize1Click');
+  DoElementOp('learn-remember', 'Memorize');
 end;
 
 procedure TSMMain.MiConceptRegistryClick(Sender: TObject);
@@ -2786,12 +3069,12 @@ end;
 
 procedure TSMMain.Nextcomponent1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Nextcomponent1Click');
+  DoElementOp('comp-next', 'Next component');
 end;
 
 procedure TSMMain.Nextelement1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Nextelement1Click');
+  DoElementOp('nav-next', 'Next element');
 end;
 
 procedure TSMMain.NumberButtonClick(Sender: TObject);
@@ -2821,7 +3104,7 @@ end;
 
 procedure TSMMain.Parentelement1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Parentelement1Click');
+  DoElementOp('nav-parent', 'Parent element');
 end;
 
 procedure TSMMain.PasteArticleClick(Sender: TObject);
@@ -2841,7 +3124,7 @@ end;
 
 procedure TSMMain.Plaintext1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Plaintext1Click');
+  DoElementOp('fmt-plain', 'Plain text');
 end;
 
 procedure TSMMain.PlanAlarmNotify(Sender: TObject);
@@ -2859,7 +3142,7 @@ end;
 
 procedure TSMMain.Previouselement1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Previouselement1Click');
+  DoElementOp('nav-prev', 'Previous element');
 end;
 
 procedure TSMMain.Prioritydialog1Click(Sender: TObject);
@@ -2918,7 +3201,7 @@ end;
 
 procedure TSMMain.Repetitionhistory2Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Repetitionhistory2Click');
+  DoElementOp('learn-history', 'Repetition history');
 end;
 
 procedure TSMMain.ResetTimerClick(Sender: TObject);
@@ -3057,7 +3340,7 @@ end;
 
 procedure TSMMain.Title1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Title1Click');
+  DoMenuExtra('rename-element', 'Rename element');
 end;
 
 procedure TSMMain.Transliterateall1Click(Sender: TObject);
@@ -3077,7 +3360,7 @@ end;
 
 procedure TSMMain.Underlinefont1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Underlinefont1Click');
+  DoElementOp('fmt-underline', 'Underline font');
 end;
 
 procedure TSMMain.Undo1Click(Sender: TObject);
@@ -3256,6 +3539,49 @@ begin
   ClearContainer(MITools);
   ClearContainer(MIWindow);
   ClearContainer(MIHelp);
+
+  { agent-20: submenu parents are pure containers as well;
+    clearing OnClick lets the drop-down open instead of raising
+    "Not implemented yet" when the parent itself is clicked. }
+  ClearContainer(MIImport);
+  ClearContainer(MIExport);
+  ClearContainer(MIFileTools);
+  ClearContainer(MIInstallation);
+  ClearContainer(MILevel);
+  ClearContainer(MIIEImport);
+  ClearContainer(MIAddComponents);
+  ClearContainer(MIEditText);
+  ClearContainer(MIMenus);
+  ClearContainer(MIAddPage);
+  ClearContainer(MIOtherRegistries);
+  ClearContainer(MILearnStages);
+  ClearContainer(MISortOptions);
+  ClearContainer(Random1);
+  ClearContainer(MIRecentBrowser);
+  ClearContainer(MIOtherBrowsers);
+  ClearContainer(MIStatisticsMenu);
+  ClearContainer(MIResetOptimization);
+  ClearContainer(MIMemoryMenu);
+  ClearContainer(MIRandomize);
+  ClearContainer(MIRandomTests);
+  ClearContainer(MILayout);
+  ClearContainer(MIHelpWeb);
+  ClearContainer(MIHelpEMail);
+  ClearContainer(Link1);
+  ClearContainer(Component1);
+  ClearContainer(Dragging1);
+  ClearContainer(Newelement1);
+  ClearContainer(Edit2);
+  ClearContainer(Classify1);
+  ClearContainer(Font1);
+  ClearContainer(Template1);
+  ClearContainer(MIElementShortcuts);
+  ClearContainer(MIGlobalShortcuts);
+  FMenuLevel := 2;
+  SetMenuLevel(FMenuLevel);
+  i := StrToIntDef(MenuIniGet('MainMenu', 'BackColor', ''), -1);
+  if i <> -1 then
+    Self.Color := TColor(i);
   LogLine('menu: runtime items added (Close collection / Cut / Copy / Paste / '
     + 'Element window / Undo / Redo / Select all / Find next / Find previous)');
 end;
@@ -3310,6 +3636,34 @@ begin
     MIReport.Tag := MENU_TAG_REAL;
   if MIImportText <> nil then
     MIImportText.Tag := MENU_TAG_REAL;
+  { agent-20: 100 requested entries (104 menu items: AL1..AL9
+    share one ApplyCustomLayout handler) }
+  W('MICollectionSize'); W('MIViewHTML'); W('MIViewFAQ'); W('MIProperties');
+  W('MIInputPassword'); W('MIRequestPassword'); W('MIUnregister'); W('MIPublish');
+  W('MIOwner'); W('MIAuthor'); W('MIBeginner'); W('MIBasic');
+  W('MIMiddle'); W('MIProfessional'); W('MINextLevel'); W('MIPreviousLevel');
+  W('MIExportQA'); W('MIExportText'); W('MIAddImage'); W('MIAddSound');
+  W('MIAddVideoComponent'); W('MIAddHTML'); W('MIAddText'); W('MIDeleteComponents');
+  W('MIDeleteElement'); W('Title1'); W('MIAddPronunciation'); W('MIImportMail');
+  W('MIOpenWebLinks'); W('ImportWebPages'); W('MIYouTube'); W('MIWebSearch');
+  W('MIText'); W('MITranslation'); W('MIPronunciation'); W('MIVideo');
+  W('MIStyle'); W('MIScript'); W('MIGoTo'); W('MIGoNeural');
+  W('MIPostponeOptions'); W('MILearnBranch'); W('Advanced1'); W('MIGenerateReport');
+  W('MIRandomAll'); W('MIRandomTopics'); W('MIRandomItems'); W('MIRandomMemorized');
+  W('MIRandomPending'); W('MIRandomFilter'); W('MIResumeTest'); W('MIRandomReview');
+  W('MIThemes'); W('MILayouts'); W('MIDefaultLayout'); W('MIWarriorLayout');
+  W('MIClassicLayout'); W('MISaveLayout'); W('MISaveDefaultLayout'); W('MIBackColor');
+  W('MIAboutPicture'); W('MIHints'); W('MIHideSuperMemo'); W('AL1');
+  W('AL2'); W('AL3'); W('AL4'); W('AL5');
+  W('MIFrontPage'); W('MIHelpGuide'); W('MIHelpContents'); W('MIFAQHelp');
+  W('MIHintsAndTips'); W('MIHelpContext'); W('MIInternetHelp'); W('MIVideos');
+  W('MIGoogleSearch'); W('MITipOfTheDay'); W('MIShortcutAhead'); W('Back1');
+  W('FirstElement1'); W('LastElement1'); W('Nextelement1'); W('Previouselement1');
+  W('Parentelement1'); W('Deletecurrentcomponent1'); W('Nextcomponent1'); W('Componentorder1');
+  W('MIBoldFont'); W('Italicfont1'); W('Underlinefont1'); W('Increasefontsize1');
+  W('Decreasefontsize1'); W('MINewFont'); W('MIInsertHR'); W('Plaintext1');
+  W('MIRemoveFormattingGlobal'); W('Memorize1'); W('Dismiss1'); W('Repetitionhistory2');
+  W('AL6'); W('AL7'); W('AL8'); W('AL9');
 end;
 
 procedure TSMMain.SyncMenuState;
@@ -3413,6 +3767,22 @@ begin
   SetItem(MITotalKnowledge, open);
   SetItem(FMIFindNext, open);
   SetItem(FMIFindPrev, open);
+  { agent-20: wired entries that need an open collection }
+  SetItem(MICollectionSize, open); SetItem(MIViewHTML, open); SetItem(MIProperties, open); SetItem(MIAuthor, open);
+  SetItem(MIExportQA, open); SetItem(MIExportText, open); SetItem(MIAddImage, open); SetItem(MIAddSound, open);
+  SetItem(MIAddVideoComponent, open); SetItem(MIAddHTML, open); SetItem(MIAddText, open); SetItem(MIDeleteComponents, open);
+  SetItem(MIDeleteElement, open); SetItem(Title1, open); SetItem(MIAddPronunciation, open); SetItem(MIImportMail, open);
+  SetItem(MIText, open); SetItem(MITranslation, open); SetItem(MIPronunciation, open); SetItem(MIVideo, open);
+  SetItem(MIStyle, open); SetItem(MIScript, open); SetItem(MIGoTo, open); SetItem(MIGoNeural, open);
+  SetItem(MIPostponeOptions, open); SetItem(MILearnBranch, open); SetItem(Advanced1, open); SetItem(MIGenerateReport, open);
+  SetItem(MIRandomAll, open); SetItem(MIRandomTopics, open); SetItem(MIRandomItems, open); SetItem(MIRandomMemorized, open);
+  SetItem(MIRandomPending, open); SetItem(MIRandomFilter, open); SetItem(MIResumeTest, open); SetItem(MIRandomReview, open);
+  SetItem(MIHints, open); SetItem(MIShortcutAhead, open); SetItem(Back1, open); SetItem(FirstElement1, open);
+  SetItem(LastElement1, open); SetItem(Nextelement1, open); SetItem(Previouselement1, open); SetItem(Parentelement1, open);
+  SetItem(Deletecurrentcomponent1, open); SetItem(Nextcomponent1, open); SetItem(Componentorder1, open); SetItem(MIBoldFont, open);
+  SetItem(Italicfont1, open); SetItem(Underlinefont1, open); SetItem(Increasefontsize1, open); SetItem(Decreasefontsize1, open);
+  SetItem(MINewFont, open); SetItem(MIInsertHR, open); SetItem(Plaintext1, open); SetItem(MIRemoveFormattingGlobal, open);
+  SetItem(Memorize1, open); SetItem(Dismiss1, open); SetItem(Repetitionhistory2, open);
   { 不需要集合的入口始终可用 }
   SetItem(MIOpen, True);
   SetItem(MIOptions, True);
@@ -3424,6 +3794,18 @@ begin
   SetItem(FMUndo, True);
   SetItem(FMRedo, True);
   SetItem(FMSelectAll, True);
+  { agent-20: wired entries that work without a collection }
+  SetItem(MIViewFAQ, True); SetItem(MIInputPassword, True); SetItem(MIRequestPassword, True); SetItem(MIUnregister, True);
+  SetItem(MIPublish, True); SetItem(MIOwner, True); SetItem(MIBeginner, True); SetItem(MIBasic, True);
+  SetItem(MIMiddle, True); SetItem(MIProfessional, True); SetItem(MINextLevel, True); SetItem(MIPreviousLevel, True);
+  SetItem(MIOpenWebLinks, True); SetItem(ImportWebPages, True); SetItem(MIYouTube, True); SetItem(MIWebSearch, True);
+  SetItem(MIThemes, True); SetItem(MILayouts, True); SetItem(MIDefaultLayout, True); SetItem(MIWarriorLayout, True);
+  SetItem(MIClassicLayout, True); SetItem(MISaveLayout, True); SetItem(MISaveDefaultLayout, True); SetItem(MIBackColor, True);
+  SetItem(MIAboutPicture, True); SetItem(MIHideSuperMemo, True); SetItem(AL1, True); SetItem(AL2, True);
+  SetItem(AL3, True); SetItem(AL4, True); SetItem(AL5, True); SetItem(MIFrontPage, True);
+  SetItem(MIHelpGuide, True); SetItem(MIHelpContents, True); SetItem(MIFAQHelp, True); SetItem(MIHintsAndTips, True);
+  SetItem(MIHelpContext, True); SetItem(MIInternetHelp, True); SetItem(MIVideos, True); SetItem(MIGoogleSearch, True);
+  SetItem(MITipOfTheDay, True);
 end;
 
 function TSMMain.AskCollectionRoot(const ACaption: string): string;
@@ -3481,6 +3863,9 @@ begin
   if FMenuRoot = '' then
     Exit;
   SetDefaultCollection(FMenuRoot);
+  SetMenuLevelFromCollection;
+  if ElWind <> nil then
+    ElWind.Color := Self.Color;
   SyncMenuState;
   LogLine('menu: collection is now ' + FMenuRoot);
 end;
@@ -4187,13 +4572,13 @@ begin
       (MIEdit.IndexOf(FMICutText) = 0) and (MIEdit.IndexOf(FMICopyText) = 1)
       and (MIEdit.IndexOf(FMIPasteText) = 2),
       'Cut/Copy/Paste 在 Edit 菜单最前面');
-    Check('wired-tag-count', CountTag(TheMainMenu.Items, MENU_TAG_WIRED) >= 25,
+    Check('wired-tag-count', CountTag(TheMainMenu.Items, MENU_TAG_WIRED) >= 180,
       Format('tag=1 的项 %d 个（.lfm 里接好的）',
         [CountTag(TheMainMenu.Items, MENU_TAG_WIRED)]));
     Check('added-tag-count', CountTag(TheMainMenu.Items, MENU_TAG_ADDED) = 11,
       Format('tag=2 的项 %d 个（运行时补的：10 个入口 + 1 个分隔符）',
         [CountTag(TheMainMenu.Items, MENU_TAG_ADDED)]));
-    Check('containers-cleared', CountTag(TheMainMenu.Items, MENU_TAG_CONTAINER) = 8,
+    Check('containers-cleared', CountTag(TheMainMenu.Items, MENU_TAG_CONTAINER) >= 15,
       Format('tag=3 的项 %d 个（容器项 OnClick 已清空，下拉才能展开）',
         [CountTag(TheMainMenu.Items, MENU_TAG_CONTAINER)]));
 
@@ -4243,21 +4628,19 @@ begin
     end;
 
     { 6. 没接线的菜单项点下去不能崩（抽样 12 个，含带子菜单的父项） }
-    ClickQuiet('MIFavorites');
-    ClickQuiet('MIBackup');
-    ClickQuiet('MICopy');
-    ClickQuiet('MIRecover');
-    ClickQuiet('MIImport');
-    ClickQuiet('MIExport');
-    ClickQuiet('MIAddItem');
-    ClickQuiet('MIEditText');
-    ClickQuiet('MIDeleteElement');
-    ClickQuiet('MIWebSearch');
-    ClickQuiet('MIGoNeural');
-    ClickQuiet('MIThemes');
-    ClickQuiet('MIHelpGuide');
-    ClickQuiet('MIRandomize');
-    ClickQuiet('MISimulation');
+    ClickQuiet('MIFavorites'); ClickQuiet('MINew'); ClickQuiet('MIImportLearning'); ClickQuiet('MIExportLearning');
+    ClickQuiet('MIReset'); ClickQuiet('MIProcessCollection'); ClickQuiet('MIAddItem'); ClickQuiet('MIPasteArticle');
+    ClickQuiet('MIDuplicate'); ClickQuiet('Swap1'); ClickQuiet('MILexicon'); ClickQuiet('MIOLE');
+    ClickQuiet('MIShowReference'); ClickQuiet('MIEscape'); ClickQuiet('MIUserSurvey'); ClickQuiet('MIThemes');
+    ClickQuiet('MIBeginner'); ClickQuiet('MIBoldFont'); ClickQuiet('MIShortcutAhead'); ClickQuiet('MIAddImage');
+    ClickQuiet('MIGenerateReport'); ClickQuiet('MIFAQHelp'); ClickQuiet('MIProperties'); ClickQuiet('MIExportQA');
+    ClickQuiet('MIDeleteElement'); ClickQuiet('Title1'); ClickQuiet('Advanced1'); ClickQuiet('MIWebSearch');
+    ClickQuiet('MIGoTo');
+    { agent-20: regression sample of entries wired in the previous round }
+    ClickQuiet('MIBackup'); ClickQuiet('MICopy'); ClickQuiet('MIRecover'); ClickQuiet('MIMerge');
+    ClickQuiet('MIDelete'); ClickQuiet('MIBrowseAll'); ClickQuiet('MIPlan'); ClickQuiet('MIAnalysis');
+    ClickQuiet('MICommander'); ClickQuiet('MIMercy'); ClickQuiet('MITasklist'); ClickQuiet('MIFindElements');
+    ClickQuiet('MIPostponeAll'); ClickQuiet('MIRandomizeRepetitions'); ClickQuiet('MIAutoSort'); ClickQuiet('MIMemoryStatus');
 
     { 7. 剩下没接线的项（tag=0）全量点一遍：一个都不能崩 }
     swept := 0;
@@ -4285,6 +4668,902 @@ begin
   end;
 end;
 
+
+{ ================== agent-20: remaining main-menu handlers ================== }
+
+procedure TSMMain.DoCollectionSize;
+var
+  coll: TSMCollection;
+  els: TSMElements;
+  files, slots, live, i: Integer;
+  bytes: Int64;
+  s: string;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Collection size', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  files := 0;
+  bytes := 0;
+  DirStats(FMenuRoot, files, bytes);
+  slots := 0;
+  live := 0;
+  coll := TSMCollection.Create(FMenuRoot);
+  try
+    coll.Load;
+    els := coll.Elements;
+    slots := Length(els);
+    for i := 0 to slots - 1 do
+      if els[i].TitleId >= 0 then
+        Inc(live);
+  finally
+    coll.Free;
+  end;
+  s := 'Collection: ' + FMenuRoot + LineEnding +
+    Format('Elements: %d live / %d slots', [live, slots]) + LineEnding +
+    Format('Files on disk: %d', [files]) + LineEnding +
+    Format('Total size: %.1f KB (%.2f MB)', [bytes / 1024.0, bytes / 1048576.0]);
+  ShowTextDialog('Collection size', s);
+  LogLine(Format('menu: File > Collection size files=%d bytes=%d', [files, bytes]));
+end;
+
+procedure TSMMain.DoCollectionProperties;
+var
+  coll: TSMCollection;
+  els: TSMElements;
+  ini: TIniFile;
+  files, live, i: Integer;
+  bytes: Int64;
+  s, author: string;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Collection properties', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  files := 0;
+  bytes := 0;
+  DirStats(FMenuRoot, files, bytes);
+  author := '';
+  ini := TIniFile.Create(CollectionIniPath(FMenuRoot));
+  try
+    author := ini.ReadString('Defaults', 'Author', '');
+  finally
+    ini.Free;
+  end;
+  coll := TSMCollection.Create(FMenuRoot);
+  try
+    coll.Load;
+    els := coll.Elements;
+    live := Length(els);
+    for i := 0 to Length(els) - 1 do
+      if els[i].TitleId < 0 then
+        Dec(live);
+    s := 'Root: ' + FMenuRoot + LineEnding +
+      'Collection name: ' + ExtractFileName(ExcludeTrailingPathDelimiter(FMenuRoot)) +
+      LineEnding +
+      Format('Element slots: %d', [Length(els)]) + LineEnding +
+      Format('Live elements: %d', [live]) + LineEnding +
+      Format('Contents records: %d', [Length(coll.Contents)]) + LineEnding +
+      Format('Files on disk: %d', [files]) + LineEnding +
+      Format('Total size: %.2f MB', [bytes / 1048576.0]) + LineEnding +
+      'Author: ' + author + LineEnding +
+      LineEnding +
+      'Storage layout: info/ + elements/ + registry/ (SuperMemo 19).';
+  finally
+    coll.Free;
+  end;
+  LogLine('menu: File > Properties ' + FMenuRoot);
+  ShowTextDialog('Collection properties', s);
+end;
+
+procedure TSMMain.DoSetAuthor;
+var
+  ini: TIniFile;
+  s: string;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Collection author', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  s := '';
+  ini := TIniFile.Create(CollectionIniPath(FMenuRoot));
+  try
+    s := ini.ReadString('Defaults', 'Author', '');
+  finally
+    ini.Free;
+  end;
+  if not InputQuery('Collection author', 'Author of this collection:', s) then
+    Exit;
+  ini := TIniFile.Create(CollectionIniPath(FMenuRoot));
+  try
+    ini.WriteString('Defaults', 'Author', Trim(s));
+  finally
+    ini.Free;
+  end;
+  MessageDlg('Collection author', 'Author is now:' + LineEnding + Trim(s),
+    mtInformation, [mbOK], 0);
+  LogLine('menu: File > Author = ' + Trim(s));
+end;
+
+procedure TSMMain.DoExportElements(const AMode, ATitle: string);
+var
+  coll: TSMCollection;
+  els: TSMElements;
+  sl: TStringList;
+  i, n: Integer;
+  body, fn: string;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg(ATitle, 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SaveDialog.Title := ATitle;
+  SaveDialog.DefaultExt := 'txt';
+  SaveDialog.Filter := 'Text files (*.txt)|*.txt|All files (*.*)|*.*';
+  if AMode = 'export-qa' then
+    SaveDialog.FileName := 'qa-export.txt'
+  else
+    SaveDialog.FileName := 'source-text.txt';
+  if not SaveDialog.Execute then
+    Exit;
+  fn := SaveDialog.FileName;
+  if fn = '' then
+    Exit;
+  n := 0;
+  coll := TSMCollection.Create(FMenuRoot);
+  sl := TStringList.Create;
+  try
+    coll.Load;
+    els := coll.Elements;
+    sl.Add('# ' + ATitle + ' - ' + FMenuRoot);
+    sl.Add('# generated by the SuperMemo 19 reconstruction');
+    sl.Add('');
+    for i := 0 to Length(els) - 1 do
+    begin
+      if els[i].TitleId < 0 then
+        Continue;
+      if (AMode = 'export-qa') and (els[i].ElementType > 1) then
+        Continue;
+      body := coll.ElementBodyBySlot(els[i].Slot + 1);
+      sl.Add('--- element ' + IntToStr(els[i].Slot + 1) + ' [' +
+        ElemTypeName(els[i].ElementType) + '] ---');
+      sl.Add('Title: ' + Trim(coll.ElementText(els[i].TitleId)));
+      sl.Add(body);
+      sl.Add('');
+      Inc(n);
+    end;
+    try
+      sl.SaveToFile(fn);
+    except
+      on E: Exception do
+      begin
+        MessageDlg(ATitle, 'Could not write ' + fn + LineEnding +
+          E.ClassName + ': ' + E.Message, mtError, [mbOK], 0);
+        Exit;
+      end;
+    end;
+  finally
+    sl.Free;
+    coll.Free;
+  end;
+  MessageDlg(ATitle, Format('%d elements written to:%s%s', [n, LineEnding, fn]),
+    mtInformation, [mbOK], 0);
+  LogLine(Format('menu: %s -> %s (%d elements)', [ATitle, fn, n]));
+end;
+
+procedure TSMMain.DoDeleteElementFromMenu;
+var
+  coll: TSMCollection;
+  slot: Integer;
+  res: TSMDeleteResult;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  slot := 0;
+  if ElWind <> nil then
+    slot := ElWind.CurrentSlot;
+  if (FMenuRoot = '') or (slot < 1) then
+  begin
+    MessageDlg('Delete element', 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if MessageDlg('Delete element', Format(
+    'Delete element %d from this collection?' + LineEnding + LineEnding +
+    'The deletion is written to the contents undo log, so it can be restored.',
+    [slot]), mtWarning, [mbYes, mbNo], 0) <> mrYes then
+    Exit;
+  coll := TSMCollection.Create(FMenuRoot);
+  try
+    coll.Load;
+    if DeleteElement(coll, slot, res) then
+    begin
+      LogLine(Format('menu: Edit > Delete element %d', [slot]));
+      if ElWind <> nil then
+        ElWind.NavigateTo('parent');
+      MessageDlg('Delete element',
+        Format('Element %d deleted. The deletion was written to the undo log.',
+          [slot]), mtInformation, [mbOK], 0);
+    end
+    else
+      MessageDlg('Delete element', res.Message, mtInformation, [mbOK], 0);
+  finally
+    coll.Free;
+  end;
+end;
+
+procedure TSMMain.DoRenameElementFromMenu;
+var
+  coll: TSMCollection;
+  slot: Integer;
+  s, msg: string;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  slot := 0;
+  if ElWind <> nil then
+    slot := ElWind.CurrentSlot;
+  if (FMenuRoot = '') or (slot < 1) then
+  begin
+    MessageDlg('Rename element', 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  s := '';
+  if not InputQuery('Rename element',
+    Format('New title for element %d:', [slot]), s) then
+    Exit;
+  s := Trim(s);
+  if s = '' then
+    Exit;
+  coll := TSMCollection.Create(FMenuRoot);
+  try
+    coll.Load;
+    if RenameElement(coll, slot, s, msg) then
+    begin
+      LogLine(Format('menu: Edit > Rename element %d -> %s', [slot, s]));
+      if ElWind <> nil then
+        ElWind.ShowElement(slot);
+      MessageDlg('Rename element', msg, mtInformation, [mbOK], 0);
+    end
+    else
+      MessageDlg('Rename element', msg, mtError, [mbOK], 0);
+  finally
+    coll.Free;
+  end;
+end;
+
+procedure TSMMain.DoGoToElement;
+var
+  coll: TSMCollection;
+  n, slot: Integer;
+  s: string;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if (FMenuRoot = '') or (ElWind = nil) then
+  begin
+    MessageDlg('Go to element', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  n := 0;
+  coll := TSMCollection.Create(FMenuRoot);
+  try
+    coll.Load;
+    n := Length(coll.Elements);
+  finally
+    coll.Free;
+  end;
+  s := '';
+  if not InputQuery('Go to element',
+    Format('Element slot (1..%d):', [n]), s) then
+    Exit;
+  slot := StrToIntDef(Trim(s), 0);
+  if (slot < 1) or (slot > n) then
+  begin
+    MessageDlg('Go to element', Format('Slot %d is outside 1..%d.', [slot, n]),
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  ElWind.ShowElement(slot);
+  LogLine(Format('menu: Search > Go to element -> %d', [slot]));
+end;
+
+procedure TSMMain.DoOpenRegistry(const ARotate: Integer; const ATitle: string);
+var
+  f: TRegistryForm;
+  i: Integer;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg(ATitle, 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SetDefaultCollection(FMenuRoot);
+  f := TRegistryForm.Create(Application);
+  try
+    LoadFormFromIni(f, 'TRegistryForm');
+    WireOkButtons(f);
+    f.Position := poScreenCenter;
+    { uRegistryForm keeps the current family private; its Switch registry
+      button cycles Template -> Text -> Image -> Sound -> Video.  Fire the
+      same OnClick the user would, before the modal loop starts. }
+    for i := 1 to ARotate do
+      if Assigned(f.SwitchRegistry.OnClick) then
+        f.SwitchRegistry.OnClick(f.SwitchRegistry);
+    LogLine(Format('menu: %s -> TRegistryForm family rotation %d',
+      [ATitle, ARotate]));
+    f.ShowModal;
+    SaveFormToIni(f, 'TRegistryForm');
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TSMMain.DoRandomPick(const AKind, ATitle: string);
+var
+  coll: TSMCollection;
+  els: TSMElements;
+  slots: array of Integer;
+  i, n: Integer;
+  st: TLearnPanelState;
+  ok: Boolean;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg(ATitle, 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SetLength(slots, 0);
+  coll := TSMCollection.Create(FMenuRoot);
+  try
+    coll.Load;
+    els := coll.Elements;
+    for i := 0 to Length(els) - 1 do
+    begin
+      if els[i].TitleId < 0 then
+        Continue;
+      if (AKind = 'topics') and (els[i].ElementType <> 0) then
+        Continue;
+      if (AKind = 'items') and (els[i].ElementType <> 1) then
+        Continue;
+      if (AKind = 'memorized') or (AKind = 'pending') then
+      begin
+        FillChar(st, SizeOf(st), 0);
+        ok := LearnStateOf(coll, i + 1, st);
+        if not ok then
+          Continue;
+        if (AKind = 'memorized') and (st.Reps <= 0) then
+          Continue;
+        if (AKind = 'pending') and (st.Reps > 0) then
+          Continue;
+      end;
+      SetLength(slots, Length(slots) + 1);
+      slots[High(slots)] := i + 1;
+    end;
+  finally
+    coll.Free;
+  end;
+  n := Length(slots);
+  if n = 0 then
+  begin
+    MessageDlg(ATitle, 'No element in this collection matches that random '
+      + 'test.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  i := slots[Random(n)];
+  if ElWind <> nil then
+  begin
+    ElWind.Show;
+    ElWind.ShowElement(i);
+    ElWind.BringToFront;
+  end;
+  LogLine(Format('menu: %s -> random element %d of %d', [ATitle, i, n]));
+end;
+
+procedure TSMMain.DoWebSearch(const AEngine: string);
+var
+  sel: TSMSelection;
+  q, url: string;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  q := '';
+  if (ElWind <> nil) and (FMenuRoot <> '') and ElWind.CurrentSelection(sel) then
+    q := Trim(sel.Text);
+  if AEngine = 'youtube' then
+  begin
+    if q = '' then
+      url := 'https://www.youtube.com/'
+    else
+      url := 'https://www.youtube.com/results?search_query=' + q;
+  end
+  else if AEngine = 'wikipedia' then
+  begin
+    if q = '' then
+      url := 'https://en.wikipedia.org/'
+    else
+      url := 'https://en.wikipedia.org/wiki/Special:Search?search=' + q;
+  end
+  else
+  begin
+    if q = '' then
+      url := 'https://www.google.com/'
+    else
+      url := 'https://www.google.com/search?q=' + q;
+  end;
+  url := StringReplace(url, ' ', '+', [rfReplaceAll]);
+  LogLine('menu: web search ' + AEngine + ' -> ' + url);
+  OpenURL(url);
+end;
+
+procedure TSMMain.SetMenuLevel(ALevel: Integer);
+var
+  ini: TIniFile;
+  i: Integer;
+  m: array[1..4] of TMenuItem;
+begin
+  if ALevel < 1 then
+    ALevel := 1;
+  if ALevel > 4 then
+    ALevel := 4;
+  FMenuLevel := ALevel;
+  m[1] := MIBeginner;
+  m[2] := MIBasic;
+  m[3] := MIMiddle;
+  m[4] := MIProfessional;
+  for i := 1 to 4 do
+    if m[i] <> nil then
+      m[i].Checked := (i = ALevel);
+  if FMenuRoot <> '' then
+  begin
+    ini := TIniFile.Create(CollectionIniPath(FMenuRoot));
+    try
+      ini.WriteInteger('Access', 'Level', ALevel);
+    finally
+      ini.Free;
+    end;
+  end;
+  LogLine(Format('menu: UI level -> %d', [ALevel]));
+end;
+
+procedure TSMMain.SetMenuLevelFromCollection;
+var
+  ini: TIniFile;
+  v: Integer;
+begin
+  v := 2;
+  if FMenuRoot <> '' then
+  begin
+    ini := TIniFile.Create(CollectionIniPath(FMenuRoot));
+    try
+      v := ini.ReadInteger('Access', 'Level', 2);
+    finally
+      ini.Free;
+    end;
+  end;
+  SetMenuLevel(v);
+end;
+
+procedure TSMMain.ApplyLayoutSection(const ASection: string);
+var
+  ini: TIniFile;
+  L, T, W, H: Integer;
+begin
+  ini := TIniFile.Create(MenuIniPath);
+  try
+    L := ini.ReadInteger(ASection, 'MainLeft', 20);
+    T := ini.ReadInteger(ASection, 'MainTop', 20);
+    W := ini.ReadInteger(ASection, 'MainWidth', 1000);
+    H := ini.ReadInteger(ASection, 'MainHeight', 600);
+    ApplyBounds(Self, L, T, W, H);
+    if ElWind <> nil then
+    begin
+      L := ini.ReadInteger(ASection, 'ElLeft', 40);
+      T := ini.ReadInteger(ASection, 'ElTop', 80);
+      W := ini.ReadInteger(ASection, 'ElWidth', 960);
+      H := ini.ReadInteger(ASection, 'ElHeight', 600);
+      ApplyBounds(ElWind, L, T, W, H);
+      ElWind.Show;
+      ElWind.BringToFront;
+    end;
+  finally
+    ini.Free;
+  end;
+  LogLine('menu: layout <- ' + ASection);
+end;
+
+procedure TSMMain.ApplyLayoutPreset(const AName: string);
+begin
+  if AName = 'classic' then
+  begin
+    ApplyBounds(Self, 0, 0, 1024, 740);
+    if ElWind <> nil then
+    begin
+      ApplyBounds(ElWind, 10, 90, 980, 620);
+      ElWind.Show;
+    end;
+  end
+  else if AName = 'warrior' then
+  begin
+    ApplyBounds(Self, 0, 0, 1280, 800);
+    if ElWind <> nil then
+    begin
+      ApplyBounds(ElWind, 0, 80, 1260, 700);
+      ElWind.Show;
+    end;
+  end
+  else
+  begin
+    ApplyBounds(Self, 20, 20, 1000, 600);
+    if ElWind <> nil then
+    begin
+      ApplyBounds(ElWind, 40, 80, 960, 600);
+      ElWind.Show;
+    end;
+  end;
+  LogLine('menu: layout preset ' + AName);
+end;
+
+procedure TSMMain.SaveLayoutSection(const ASection: string);
+var
+  ini: TIniFile;
+begin
+  ini := TIniFile.Create(MenuIniPath);
+  try
+    ini.WriteInteger(ASection, 'MainLeft', Self.Left);
+    ini.WriteInteger(ASection, 'MainTop', Self.Top);
+    ini.WriteInteger(ASection, 'MainWidth', Self.Width);
+    ini.WriteInteger(ASection, 'MainHeight', Self.Height);
+    if ElWind <> nil then
+    begin
+      ini.WriteInteger(ASection, 'ElLeft', ElWind.Left);
+      ini.WriteInteger(ASection, 'ElTop', ElWind.Top);
+      ini.WriteInteger(ASection, 'ElWidth', ElWind.Width);
+      ini.WriteInteger(ASection, 'ElHeight', ElWind.Height);
+    end;
+  finally
+    ini.Free;
+  end;
+  LogLine('menu: layout -> ' + ASection);
+end;
+
+procedure TSMMain.SetMenuBackColor;
+var
+  dlg: TColorDialog;
+  v: Integer;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  dlg := TColorDialog.Create(Self);
+  try
+    v := StrToIntDef(MenuIniGet('MainMenu', 'BackColor', ''), -1);
+    if v <> -1 then
+      dlg.Color := TColor(v);
+    if not dlg.Execute then
+      Exit;
+    Self.Color := dlg.Color;
+    if ElWind <> nil then
+      ElWind.Color := dlg.Color;
+    MenuIniSet('MainMenu', 'BackColor', IntToStr(Integer(dlg.Color)));
+    LogLine('menu: Window > Background color');
+  finally
+    dlg.Free;
+  end;
+end;
+
+procedure TSMMain.DoToggleHints;
+var
+  ini: TIniFile;
+  v: Integer;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Hints', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  v := 1;
+  ini := TIniFile.Create(CollectionIniPath(FMenuRoot));
+  try
+    v := ini.ReadInteger('Defaults', 'Hints', 1);
+    if v = 0 then
+      v := 1
+    else
+      v := 0;
+    ini.WriteInteger('Defaults', 'Hints', v);
+  finally
+    ini.Free;
+  end;
+  LogLine(Format('menu: Window > Hints -> %d', [v]));
+  MessageDlg('Hints', Format('Collection hints are now %s.',
+    [BoolToStr(v <> 0, 'on', 'off')]), mtInformation, [mbOK], 0);
+end;
+
+procedure TSMMain.DoElementOp(const AOp, ATitle: string);
+var
+  coll: TSMCollection;
+  slot, nextSlot: Integer;
+  ok: Boolean;
+  cmd: string;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  slot := 0;
+  if ElWind <> nil then
+    slot := ElWind.CurrentSlot;
+  if (FMenuRoot = '') or (slot < 1) then
+  begin
+    if ATitle <> '' then
+      MessageDlg(ATitle, 'No element is open.' + LineEnding +
+        'Open a collection and show an element first.', mtInformation,
+        [mbOK], 0);
+    Exit;
+  end;
+
+  if AOp = 'nav-next' then
+  begin
+    ElWind.NavigateTo('next');
+    LogLine('menu: navigate next');
+    Exit;
+  end;
+  if AOp = 'nav-prev' then
+  begin
+    ElWind.NavigateTo('prev');
+    LogLine('menu: navigate prev');
+    Exit;
+  end;
+  if AOp = 'nav-first' then
+  begin
+    ElWind.NavigateTo('first');
+    LogLine('menu: navigate first');
+    Exit;
+  end;
+  if AOp = 'nav-last' then
+  begin
+    ElWind.NavigateTo('last');
+    LogLine('menu: navigate last');
+    Exit;
+  end;
+  if AOp = 'nav-parent' then
+  begin
+    ElWind.NavigateTo('parent');
+    LogLine('menu: navigate parent');
+    Exit;
+  end;
+
+  coll := TSMCollection.Create(FMenuRoot);
+  try
+    coll.Load;
+    ok := False;
+    if Copy(AOp, 1, 6) = 'learn-' then
+    begin
+      nextSlot := 0;
+      ok := LearnAction(ElWind, coll, slot, Copy(AOp, 7, MaxInt), nextSlot);
+      if nextSlot > 0 then
+        ElWind.ShowElement(nextSlot)
+      else
+        ElWind.ShowElement(slot);
+      LogLine(Format('menu: %s ok=%s', [AOp, BoolToStr(ok, True)]));
+      Exit;
+    end;
+
+    if AOp = 'comp-image' then
+    begin
+      ok := ElWindAddImageComponent(ElWind, coll, slot);
+      ElWind.ShowElement(slot);
+    end
+    else if AOp = 'comp-sound' then
+    begin
+      ok := ElWindAddSoundComponent(ElWind, coll, slot);
+      ElWind.ShowElement(slot);
+    end
+    else if AOp = 'comp-video' then
+    begin
+      ok := ElWindAddVideoComponent(ElWind, coll, slot);
+      ElWind.ShowElement(slot);
+    end
+    else if AOp = 'comp-html' then
+    begin
+      ok := ElWindAddHtmlComponent(ElWind, coll, slot);
+      ElWind.ShowElement(slot);
+    end
+    else if AOp = 'comp-text' then
+    begin
+      ok := ElWindAddTextComponent(ElWind, coll, slot);
+      ElWind.ShowElement(slot);
+    end
+    else if AOp = 'comp-delete' then
+    begin
+      ok := ElWindDeleteComponent(ElWind, coll, slot);
+      ElWind.ShowElement(slot);
+    end
+    else if AOp = 'comp-next' then
+    begin
+      ok := ElWindSelectNextComponent(ElWind, coll, slot, True);
+    end
+    else if Copy(AOp, 1, 4) = 'fmt-' then
+    begin
+      cmd := '';
+      if AOp = 'fmt-bold' then
+        cmd := 'bold'
+      else if AOp = 'fmt-italic' then
+        cmd := 'italic'
+      else if AOp = 'fmt-underline' then
+        cmd := 'underline'
+      else if AOp = 'fmt-size-up' then
+        cmd := 'size-up'
+      else if AOp = 'fmt-size-down' then
+        cmd := 'size-down'
+      else if AOp = 'fmt-font' then
+        cmd := 'font-dialog'
+      else if AOp = 'fmt-hr' then
+        cmd := 'hr'
+      else if AOp = 'fmt-plain' then
+        cmd := 'plain-text'
+      else if AOp = 'fmt-clear' then
+        cmd := 'clear-format';
+      if cmd = '' then
+        LogLine('menu: unknown format op ' + AOp)
+      else
+      begin
+        ok := ElWindFmtRun(ElWind, coll, slot, cmd);
+        if ok then
+          ElWind.ShowElement(slot);
+      end;
+    end
+    else
+      LogLine('menu: unknown element op ' + AOp);
+    LogLine(Format('menu: %s ok=%s', [AOp, BoolToStr(ok, True)]));
+  finally
+    coll.Free;
+  end;
+end;
+
+procedure TSMMain.DoMenuExtra(const AOp, ATitle: string);
+var
+  n, i: Integer;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if AOp = 'size' then
+    DoCollectionSize
+  else if AOp = 'props' then
+    DoCollectionProperties
+  else if AOp = 'author' then
+    DoSetAuthor
+  else if AOp = 'export-qa' then
+    DoExportElements('export-qa', ATitle)
+  else if AOp = 'export-text' then
+    DoExportElements('export-text', ATitle)
+  else if AOp = 'delete-element' then
+    DoDeleteElementFromMenu
+  else if AOp = 'rename-element' then
+    DoRenameElementFromMenu
+  else if AOp = 'level-next' then
+    SetMenuLevel(FMenuLevel + 1)
+  else if AOp = 'level-prev' then
+    SetMenuLevel(FMenuLevel - 1)
+  else if Copy(AOp, 1, 6) = 'level-' then
+    SetMenuLevel(StrToIntDef(Copy(AOp, 7, MaxInt), FMenuLevel))
+  else if AOp = 'lay-def' then
+  begin
+    if Trim(MenuIniGet('Default', 'MainWidth', '')) <> '' then
+      ApplyLayoutSection('Default')
+    else
+      ApplyLayoutPreset('default');
+  end
+  else if AOp = 'lay-warrior' then
+    ApplyLayoutPreset('warrior')
+  else if AOp = 'lay-classic' then
+    ApplyLayoutPreset('classic')
+  else if AOp = 'lay-save' then
+  begin
+    { Store into the first free Window > 1..9 slot, so the numbered menu
+      entries can actually apply the saved geometry. }
+    n := 0;
+    for i := 1 to 9 do
+      if Trim(MenuIniGet('Layout' + IntToStr(i), 'MainWidth', '')) = '' then
+      begin
+        n := i;
+        Break;
+      end;
+    if n = 0 then
+      n := 1;
+    SaveLayoutSection('Layout' + IntToStr(n));
+    MessageDlg(ATitle, 'Saved the current geometry as layout ' + IntToStr(n) +
+      '.' + LineEnding + 'Use Window > ' + IntToStr(n) + ' to apply it.' +
+      LineEnding + LineEnding +
+      'The original layout file also docks Contents and Browser panes; that '
+      + 'part is not reconstructed yet.', mtInformation, [mbOK], 0);
+  end
+  else if AOp = 'lay-savedef' then
+  begin
+    SaveLayoutSection('Default');
+    MessageDlg(ATitle, 'Saved as the default window layout.', mtInformation,
+      [mbOK], 0);
+  end
+  else if Copy(AOp, 1, 4) = 'lay-' then
+  begin
+    n := StrToIntDef(Copy(AOp, 5, MaxInt), 0);
+    if Trim(MenuIniGet('Layout' + IntToStr(n), 'MainWidth', '')) = '' then
+      MessageDlg(ATitle, 'Layout ' + IntToStr(n) + ' has not been saved yet.'
+        + LineEnding + 'Use Window > Layout > Save custom layout first.',
+        mtInformation, [mbOK], 0)
+    else
+      ApplyLayoutSection('Layout' + IntToStr(n));
+  end
+  else if AOp = 'bg-color' then
+    SetMenuBackColor
+  else if AOp = 'hints-toggle' then
+    DoToggleHints
+  else if AOp = 'hide' then
+  begin
+    LogLine('menu: Window > Hide SuperMemo');
+    Application.Minimize;
+  end
+  else if AOp = 'goto' then
+    DoGoToElement
+  else if AOp = 'random-review' then
+  begin
+    DoRandomPick('all', ATitle);
+    DoLearn;
+  end
+  else if AOp = 'resume-test' then
+    DoLearn
+  else if Copy(AOp, 1, 7) = 'random-' then
+    DoRandomPick(Copy(AOp, 8, MaxInt), ATitle)
+  else if AOp = 'registry-text' then
+    DoOpenRegistry(1, ATitle)
+  else if AOp = 'registry-video' then
+    DoOpenRegistry(4, ATitle)
+  else if AOp = 'web-google' then
+    DoWebSearch('google')
+  else if AOp = 'web-youtube' then
+    DoWebSearch('youtube')
+  else if AOp = 'url-help' then
+  begin
+    LogLine('menu: ' + ATitle + ' -> https://help.supermemo.org/');
+    OpenURL('https://help.supermemo.org/');
+  end
+  else if AOp = 'url-videos' then
+  begin
+    LogLine('menu: ' + ATitle + ' -> https://www.youtube.com/@SuperMemoWorld');
+    OpenURL('https://www.youtube.com/@SuperMemoWorld');
+  end
+  else if Copy(AOp, 1, 5) = 'help-' then
+  begin
+    ShowTextDialog(ATitle, MenuHelpBody(Copy(AOp, 6, MaxInt)));
+    LogLine('menu: help text ' + AOp);
+  end
+  else
+    LogLine('menu: unknown extra op ' + AOp);
+end;
 
 initialization
   if GetClass('TSMMain') = nil then
