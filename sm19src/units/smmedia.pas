@@ -78,7 +78,8 @@ const
   SM_MEDIA_LSTREC = 8;
   SM_MEDIA_PTRREC = 4;
   SM_MEDIA_RTX_TRAIL = 6;       { NUL + int32 成员号 + 0x01 }
-  SM_MEDIA_LINK_FILE = 2;       { 内容在 elements\ 里 }
+  SM_MEDIA_LINK_FILE = 2;       { 内容在 elements\ 里（粘贴图片用这个） }
+  SM_MEDIA_LINK_IMPORT = 5;     { 从磁盘导入的文件：成员文本是完整源路径 }
   SM_MEDIA_LINK_DEAD = 0;       { 墓碑 }
 
   SM_MM_USE_COUNT   = 0;
@@ -571,9 +572,13 @@ begin
   alloc := GetI32(data, 8);
   if (alloc < 0) or (alloc > 100000000) then
     Exit;
-  if NewSlot > alloc then
+  { 实测 EXTEST：文件槽位用到 8，Kno 里是 9，emptyslots = [9, 7]。
+    也就是说这个字段是“下一个可分配槽位”。占用了 slot 之后必须让它
+    严格大于 slot，否则原版认为该槽位还没分配，加载媒体时会当成空文件
+    （实测：slot 9 / alloc 9 时原版能找到文件却渲染成空白）。 }
+  if NewSlot >= alloc then
   begin
-    PutI32(data, 8, NewSlot);
+    PutI32(data, 8, NewSlot + 1);
     WriteAll(KnoPath(ACollection), data);
   end;
 end;
@@ -848,6 +853,10 @@ begin
     Exit;
   end;
   ext := LowerCase(Copy(ext, 2, MaxInt));
+  { AddMedia 把文件复制进 elements\<slot>.<ext>，所以按「粘贴图片」的语义写：
+    成员文本是短文件名、linkType=2（内容在 elements/ 里）。
+    原版「导入文件」是另一种语义：linkType=5，成员文本是完整源路径，
+    文件留在原位置不复制。本函数不做那种事。 }
   fname := ExtractFileName(SourceFile);
 
   ReadMediaRegistry(ACollection, Kind, mem, rtx, lst, ptr);
@@ -892,7 +901,7 @@ begin
     R.UseCount := 0;
     R.LstRelated := 0;
   end;
-  R.LinkType := SM_MEDIA_LINK_FILE;
+  R.LinkType := SM_MEDIA_LINK_FILE;   { 文件已复制进 elements/，用 linkType=2 }
   R.RtxOffset := off;
   R.RtxLength := blobLen;
   R.FileSlot := slot;

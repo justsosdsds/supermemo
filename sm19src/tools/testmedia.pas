@@ -469,7 +469,7 @@ begin
 
   ReadFileBytes(ExcludeTrailingPathDelimiter(AColl.Root) + '.Kno', kno);
   if Length(kno) >= 12 then
-    Check('Kno AllocatedFileSpaceSlots >= new slot', GetI32(kno, 8) >= slot,
+    Check('Kno AllocatedFileSpaceSlots > new slot (next-slot semantics)', GetI32(kno, 8) > slot,
       Format('alloc=%d slot=%d', [GetI32(kno, 8), slot]))
   else
     Check('Kno readable', False);
@@ -638,6 +638,21 @@ begin
         not MediaFilePath(coll, mkImage, 9999, msg));
       Check('ListMedia(mkSound) on an empty/missing family returns False',
         not ListMedia(coll, mkSound, soundItems));
+
+      { 可选第二步参数：把一张真实图片（png/jpg）也 AddMedia 进去并留着，
+        供“用原版打开、看元素窗口渲染”的端到端验证用。 }
+      if ParamCount >= 2 then
+      begin
+        GLog.Add('--- 6. leave a real image in the collection for the original');
+        if AddMedia(coll, mkImage, ParamStr(2), member, msg) then
+        begin
+          GLog.Add(Format('  added member %d from "%s"', [member, ParamStr(2)]));
+          GLog.Add('  (point a component at this member, then open the collection' +
+            ' with the original to see it rendered)');
+        end
+        else
+          Check('AddMedia(extra image for display test)', False, msg);
+      end;
     finally
       coll.Free;
     end;
