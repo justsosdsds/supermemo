@@ -28,6 +28,65 @@ $collectionFull = [System.IO.Path]::GetFullPath($Collection).TrimEnd('\')
 if (-not (Test-Path -LiteralPath $collectionFull -PathType Container)) {
   throw "SAFETY: collection folder does not exist: $collectionFull"
 }
+
+# ---------------------------------------------------------------------------
+# GUARD 3 (2026-12-01, second incident): NAME COLLISION
+#
+# SuperMemo resolves a collection by its NAME through its own registry
+# (the <name>.Kno file next to the folder), NOT by the path we pass on the
+# command line.  If our copy's basename matches a registered collection, the
+# original silently opens the REGISTERED one.
+#
+# The previous guard compared the element-window title against the folder
+# name.  That is wrong: the title is the collection's INTERNAL name from
+# collection.ini / the .Kno, so it never matches the folder and the guard
+# either false-positives or misses the real swap.
+#
+# Correct checks:
+#   a) refuse if the basename collides with any registered collection
+#   b) after launch, prove the original opened OUR copy by requiring
+#      <parent>\<basename>.Kno to appear next to it
+# ---------------------------------------------------------------------------
+$parentDir = Split-Path $collectionFull -Parent
+$leafName  = Split-Path $collectionFull -Leaf
+
+$registeredNames = @()
+$sysDir = 'C:\supermemo\systems'
+if (Test-Path -LiteralPath $sysDir) {
+  $registeredNames = @(Get-ChildItem -LiteralPath $sysDir -Filter '*.Kno' -File -ErrorAction SilentlyContinue |
+                       ForEach-Object { $_.BaseName })
+}
+# also honour collections named in the global ini
+$iniPath = 'C:\supermemo\bin\supermemo.ini'
+if (Test-Path -LiteralPath $iniPath) {
+  $txt = [System.IO.File]::ReadAllText($iniPath)
+  foreach ($m in [regex]::Matches($txt, '(?im)^\s*(?:Collection|System\d*)\s*=\s*(.+?)\s*$')) {
+    $v = [System.IO.Path]::GetFileNameWithoutExtension($m.Groups[1].Value.Trim())
+    if ($v) { $registeredNames += $v }
+  }
+}
+
+$collision = $registeredNames | Where-Object { $_ -and ($_ -ieq $leafName) } | Select-Object -First 1
+if ($collision) {
+  throw ("SAFETY: copy basename '$leafName' collides with the REGISTERED collection '$collision'. " +
+         "SuperMemo would open the registered one. Use a unique name, e.g. '${leafName}_run42'.")
+}
+
+# the skeleton of a collection must be there, otherwise the original shows a
+# "no such collection" path we do not want to automate
+if (-not (Test-Path -LiteralPath (Join-Path $collectionFull 'info\ElementInfo.dat'))) {
+  throw "SAFETY: '$collectionFull' does not look like a collection (info\ElementInfo.dat missing)"
+}
+
+# fingerprint the pristine originals so we can prove afterwards that nothing
+# under C:\supermemo\systems changed
+$sysFingerprint = @{}
+if (Test-Path -LiteralPath $sysDir) {
+  Get-ChildItem -LiteralPath $sysDir -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+    $sysFingerprint[$_.FullName] = @{ Len = $_.Length; MTime = $_.LastWriteTimeUtc }
+  }
+}
+
 $forbidden = [System.IO.Path]::GetFullPath('C:\supermemo\systems').TrimEnd('\')
 if ($collectionFull.StartsWith($forbidden, [System.StringComparison]::OrdinalIgnoreCase)) {
   throw "SAFETY: refusing to open an ORIGINAL collection ($collectionFull). Copy it somewhere else first."
@@ -179,15 +238,20 @@ for ($i = 0; $i -lt 40; $i++) {
   if ($el.Count -gt 0) { $elH = $el[0].H; "element window title: $($el[0].Txt)"; break }
 }
 
-# --- SAFETY: the original may ignore the argument and open its default
-# collection. Detect that immediately and kill the process before it writes.
+# --- SAFETY: prove the original opened OUR copy.
+# The element-window title is the collection's INTERNAL name, not the folder
+# name, so it cannot be used here. Instead require the registry marker
+# <parent>\<leaf>.Kno to exist next to our copy: the original creates it when
+# (and only when) it registers this very collection.
+$wantKno = Join-Path $parentDir ($leafName + '.Kno')
 if ($elH -ne [IntPtr]::Zero) {
-  $elTitle = (GetWinText $elH)
-  $wantLeaf = Split-Path $collectionFull -Leaf
-  if ($elTitle -notmatch [regex]::Escape($wantLeaf)) {
+  if (-not (Test-Path -LiteralPath $wantKno)) {
     if (-not $p.HasExited) { $p.Kill() }
-    throw "SAFETY: original opened the WRONG collection. wanted='$wantLeaf' element-window-title='$elTitle'. Process killed before it could write."
+    throw ("SAFETY: the original did NOT register our copy " +
+           "($wantKno is missing), so it opened something else. " +
+           "Process killed. Element-window title was: '$($elTitle)'.")
   }
+  "verified: original registered our copy via $wantKno"
 } elseif (-not $p.HasExited) {
   $p.Kill()
   throw "SAFETY: element window never appeared; killed the process."
@@ -218,3 +282,24 @@ if ($ct.Count -gt 0) {
 Start-Sleep -Milliseconds 300
 if (-not $p.HasExited) { $p.Kill() }
 "closed pid=$($p.Id)"
+
+# --- SAFETY: prove nothing under C:\supermemo\systems changed.
+if ($sysFingerprint.Count -gt 0) {
+  $changed = @()
+  Get-ChildItem -LiteralPath $sysDir -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+    $k = $_.FullName
+    if ($sysFingerprint.ContainsKey($k)) {
+      $old = $sysFingerprint[$k]
+      if ($old.Len -ne $_.Length -or $old.MTime -ne $_.LastWriteTimeUtc) { $changed += "modified: $k" }
+    } else {
+      $changed += "new: $k"
+    }
+  }
+  if ($changed.Count -gt 0) {
+    "!!! SAFETY VIOLATION: the pristine originals were touched:"
+    $changed | Select-Object -First 20 | ForEach-Object { "    $_" }
+    throw "SAFETY: C:\supermemo\systems was modified during this run ($($changed.Count) files). Investigate before continuing."
+  } else {
+    "verified: C:\supermemo\systems untouched"
+  }
+}
