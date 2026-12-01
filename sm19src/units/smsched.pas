@@ -88,13 +88,29 @@ const
   SM_TYPE_ITEM    = 1;
   SM_TYPE_CONCEPT = 4;
 
-  { RepetitionHistory.dat 记录长度与字段偏移 }
+  { RepetitionHistory.dat 记录长度与字段偏移
+    （2026-12-01 由 Item 调度逆向纠正：原版原生记录里评分在 +24，不是 +27）
+    原版原生记录（4 组评分实验的原始字节，见 ITEM_SCHEDULING_REPORT.md）：
+      +0  i32   元素 id
+      +4  u16   reps
+      +6  u16   lapses（Bad 那条为 1）
+      +8  u16   标记（1）
+      +10 f64   when
+      +18 6B    Real48（约 20.4，疑似 SM17 stability）
+      +24 u8    grade（Great/Good/Pass/Bad -> 05/04/03/01）
+      +25 u16   疑似新间隔 x1000（0x1454 / 0x2710）
+      +27 i32   类别字段（恒 9）
+      +34 / +38 未定
+    旧代码把 grade 写在 +27、marker 写在 +25，是 bug。 }
   SM_HISTORY_SIZE     = 39;
-  SM_HISTORY_ID       = 0;    { Int32 元素 id（= 槽位 + 1） }
-  SM_HISTORY_REP      = 4;    { Int32 第几次 }
-  SM_HISTORY_WHEN     = 10;   { Double TDateTime }
-  SM_HISTORY_MARKER   = 25;   { Word，0xFFFF = 首次 }
-  SM_HISTORY_GRADE    = 27;   { Int32 评分 }
+  SM_HISTORY_ID       = 0;    { i32 元素 id（= 槽位 + 1） }
+  SM_HISTORY_REP      = 4;    { u16 第几次 }
+  SM_HISTORY_LAPSES   = 6;    { u16 lapses }
+  SM_HISTORY_MARK8    = 8;    { u16 标记，正常记录为 1 }
+  SM_HISTORY_WHEN     = 10;   { f64 TDateTime }
+  SM_HISTORY_GRADE    = 24;   { u8 评分 1..5 }
+  SM_HISTORY_NEWIV    = 25;   { u16 新间隔 x1000（未完全确认） }
+  SM_HISTORY_CATEGORY = 27;   { i32 类别，实测恒 9 }
 
 type
   ESMSchedError = class(Exception);
@@ -425,10 +441,12 @@ begin
       [SM_HISTORY_SIZE, Length(Template)]);
   Result := Copy(Template, 0, SM_HISTORY_SIZE);
   SetInt32LE(Result, SM_HISTORY_ID, LongInt(ElementId));
-  SetInt32LE(Result, SM_HISTORY_REP, LongInt(RepNo));
+  SetWordLE(Result, SM_HISTORY_REP, Word(RepNo));      { +4 是 u16，不是 i32 }
+  SetWordLE(Result, SM_HISTORY_MARK8, 1);              { +8 标记 = 1 }
   SetDoubleLE(Result, SM_HISTORY_WHEN, When);
-  SetInt32LE(Result, SM_HISTORY_GRADE, LongInt(Grade));
-  { +18..+24 是还没解出来的稳定性/间隔快照，+31..+38 是保留字节：
+  Result[SM_HISTORY_GRADE] := Byte(Grade);             { +24 u8 评分 }
+  SetInt32LE(Result, SM_HISTORY_CATEGORY, 9);          { +27 类别，原版恒 9 }
+  { +18..+23 的 Real48 稳定性快照、+25 的缩放间隔、+31..+38 的保留字节
     一律保留模板里的原值，宁可少写也不猜。 }
 end;
 
