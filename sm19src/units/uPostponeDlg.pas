@@ -1,4 +1,4 @@
-unit uPostponeDlg;
+﻿unit uPostponeDlg;
 {$mode objfpc}{$H+}
 
 { 推迟复习对话框（对应原版的 Postpone Repetitions，TPostponeDlg）。
@@ -70,7 +70,9 @@ const
     smsched 里更正过的真值，并且在本单元写成显式常量，避免再被旧名带跑。 }
   PP_INTERVAL = 16;   { u16 interval（天）  = smsched.SM_INTERVAL_INT_OFFSET }
   PP_RATIO    = 34;   { 6B Real48 new/old   = smsched.SM_RATIO_OFFSET }
-  PP_FI       = 48;   { u32 forgetting index，原版默认 10 = smsched.SM_FI_OFFSET }
+  PP_FI       = 48;   { **u8** forgetting index，原版默认 10 = smsched.SM_FI_OFFSET
+                        2026-12-02 纠正：不是 u32。+49 是原版 Reschedule 的改期标志，
+                        按 u32 读会把它算进 FI（0x010A = 266）。 }
 
   { 编辑框允许的延迟百分比上限（防手滑输入），不是原版约束 }
   PP_MAX_DELAY_PCT = 100000.0;
@@ -405,7 +407,7 @@ begin
       Exit;
     end;
     { +48 u32 Forgeting index（原版默认 10）。字段没写过（0）时按默认 10 算。 }
-    fi := GetI32(Rec, PP_FI);
+    fi := Rec[PP_FI];   { 单字节 }
     if fi <= 0 then
       fi := 10;
     if fi < Settings.ItemSkipFI then

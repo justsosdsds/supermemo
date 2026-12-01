@@ -76,7 +76,18 @@ const
   SM_INTERVAL_INT_OFFSET = 16;   { u16 interval（天） }
   SM_RATIO_OFFSET        = 34;   { 6B Real48：new/old }
   SM_CREATED_OFFSET      = 20;   { Double TDateTime：元素建立/最近重复时刻 }
-  SM_FI_OFFSET           = 48;   { u32 Forgetting index，原版默认 10 }
+  SM_FI_OFFSET           = 48;   { **u8** Forgetting index，原版默认 10。
+                                   2026-12-02 纠正：不是 u32。
+                                   依据 REMEMBER_SCHEDULE_QUEUE.md §4.2/§4.6：
+                                     基线 +48 = 0x0A，+49..+51 = 0；
+                                     原版 Reschedule 会把 +49 置 1；
+                                     按 u32 读会得到 0x010A = 266（错）。
+                                   另据 UNKNOWN_FIELDS_REPORT.md：
+                                     GUI 把 FI 从 10 改成 15，整条记录只有 +48 一个字节变。 }
+  SM_FLAG_RESCHED_OFFSET = 49;   { u8 手工改期标志。原版 Reschedule 置 1。
+                                   语义仅知「被手工改过期」，其余未解 —— 不要主动写。 }
+  SM_FLAG53_OFFSET       = 53;   { u8 另一个改期标志。原版 Reschedule 同时置 1。
+                                   与 +49 同批出现，语义未解 —— 不要主动写。 }
   SM_HISTORY_INDEX_OFFSET = 40;  { u32 该元素下一条 RepetitionHistory 记录下标（1-based）,
                                     0 = 还没有历史。2026-12-02 由 REMEMBER_SCHEDULE_QUEUE.md
                                     与 TOPIC_SCHEDULING_REPORT.md 双双确认：不是元素 ID。 }
@@ -138,6 +149,11 @@ function ReadSchedInfo(const Rec: TBytes): TSMSchedInfo;
   只动 +16 / +28 / +34 这 10 个字节，其余原样复制。
   Interval 会被 clamp 到 [0, 36500]，AF 到 [1.2, 6.0]，Reps 到 [0, 65535]。 }
 function WriteSchedInfo(const Rec: TBytes; const Info: TSMSchedInfo): TBytes;
+
+{ 只改 +48 的单字节 Forgetting index，其余字节原样保留。
+  **这是唯一安全的 FI 写法**：+48 是 u8，+49/+53 是原版 Reschedule 的改期标志；
+  用 PutI32 会把 +49 抹成 0（或把 FI 读成 0x010A=266）。 }
+function SetFIInRecord(const Rec: TBytes; AFI: Integer): TBytes;
 
 { AF <-> FSRS difficulty（见单元头的映射） }
 function AFToDifficulty(AF: Double): Double;
@@ -266,8 +282,9 @@ begin
   { 记录里没有上下次复习日期，见单元头 }
   Result.LastReview := 0.0;
   Result.HasLastReview := False;
-  { +48 Forgetting index：原版默认 10，实测改 FI 后只有这个 u32 变 }
-  Result.ForgettingIndex := GetU32LE(Rec, SM_FI_OFFSET);
+  { +48 Forgetting index 是**单字节**（见常量声明处）。
+    不要用 GetU32LE —— +49 是改期标志，一个 Reschedule 就会让它变成 266。 }
+  Result.ForgettingIndex := Rec[SM_FI_OFFSET];
 end;
 
 function WriteSchedInfo(const Rec: TBytes; const Info: TSMSchedInfo): TBytes;
@@ -320,6 +337,24 @@ begin
     Put6(Result, SM_RATIO_OFFSET, EncodeAF(iv / oldIv))
   else
     Put6(Result, SM_RATIO_OFFSET, EncodeAF(1.0));
+  { 注意：WriteSchedInfo **不写** +48 FI。
+    FI 不是调度四件套（reps/interval/AF/ratio）之一，而且默认值 0 会把真实 FI 覆盖掉
+    （TSMSchedInfo.ForgettingIndex 没赋值的调用方会踩这个坑）。
+    要改 FI 请用 SetFIInRecord。 }
+end;
+
+{ 只改 +48 的单字节 FI，其余字节原样保留。
+  这是唯一安全的 FI 写法 —— 不能用 PutI32，+49 是改期标志。 }
+function SetFIInRecord(const Rec: TBytes; AFI: Integer): TBytes;
+begin
+  Result := Copy(Rec, 0, Length(Rec));
+  if Length(Result) < SM_ELEMENT_SIZE then
+    Exit;
+  if AFI < 0 then
+    AFI := 0;
+  if AFI > 100 then
+    AFI := 100;
+  Result[SM_FI_OFFSET] := Byte(AFI);
 end;
 
 function IsLiveElement(const Rec: TBytes): Boolean;
