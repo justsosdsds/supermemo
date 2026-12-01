@@ -379,15 +379,16 @@ begin
     Result[EI_AF + i] := num[i];
 
   { ordinal：负数表示自动分配。
-    2026-12-01 纠正：原版用 10000 + 活元素数，不是 MaxOrdinal + 1。
-    实测依据见 ORDINAL_MECHANISM.md 第 3 节：
-      11 个活元素时新建元素拿到 10011 / 10012（不是 11 / 12，也不是 20001）。
-    全新集合首建 10001 与此自洽（0 活元素 + 10000 = 10000，
-    但实测首建是 10001，所以这里按 10000 + 活元素数 + 1；
-    该 +1 是从「11 -> 10011」与「0 -> 10001」两点同时满足反推的）。 }
+    原版规则（ORDINAL_MECHANISM.md §3 实测）：**10000 + 当前活元素数**。
+      11 个活元素 -> 新建元素拿到 10011；12 个 -> 10012。
+      （不是 MaxOrdinal+1；不是固定 10001；也不是 20001。）
+    2026-12-02 二次纠正：我上一版在这条公式上多加了 1，
+      11 个活元素会算成 10012，与实测 10011 差一。
+      「全新集合首建 10001」的说法与「10000 + 活元素数」并不冲突：
+      当时的集合已经有 1 个活元素（根元素），所以 10000 + 1 = 10001。 }
   ordValue := Spec.Ordinal;
   if ordValue < 0.0 then
-    ordValue := SM_ORDINAL_AUTO_BASE + LiveElementCount(Info) + 1.0;
+    ordValue := SM_ORDINAL_AUTO_BASE + LiveElementCount(Info);
   num := EncodeOrdinal(ordValue);
   for i := 0 to SM_NUM_SIZE - 1 do
     Result[EI_ORDINAL + i] := num[i];
