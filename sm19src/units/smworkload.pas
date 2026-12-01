@@ -33,7 +33,7 @@ unit smworkload;
   +0   Byte     ElementType: 0 = Topic, 1 = Item, 4 = Concept
   +2   LongInt  TitleId: -1 means deleted/free slot
   +20  Double   last repetition moment (Delphi TDateTime)
-  +34  Real48   interval in days (same codec as the A-Factor, smnumcodec.DecodeAF)
+  +16  Word     interval in days  (2026-12-01 corrected; +34 is the new/old ratio)
 
   Outstanding queues
   ------------------
@@ -63,7 +63,8 @@ const
   SM_EL_TYPE_OFFSET      = 0;
   SM_EL_TITLEID_OFFSET   = 2;
   SM_EL_LASTREP_OFFSET   = 20;
-  SM_EL_INTERVAL_OFFSET  = 34;
+  SM_EL_INTERVAL_OFFSET  = 16;   { u16 整数天；2026-12-01 字段更正（旧值 34 是倍率） }
+  SM_EL_RATIO_OFFSET     = 34;   { 6B Real48：上一重复的 new/old 倍率 }
   SM_ELEMENT_REC_SIZE    = 118;
 
   SM_TYPE_TOPIC   = 0;
@@ -213,11 +214,10 @@ begin
 end;
 
 function RecInterval(const ARec: TBytes): Double;
-var
-  Buf: array[0..5] of Byte;
 begin
-  Move(ARec[SM_EL_INTERVAL_OFFSET], Buf[0], 6);
-  Result := DecodeAF(Buf);
+  { +16 是 u16 整数天。旧代码读 +34 的 6 字节 Real48，那是 new/old 倍率。 }
+  Result := Word(ARec[SM_EL_INTERVAL_OFFSET]) or
+            (Word(ARec[SM_EL_INTERVAL_OFFSET + 1]) shl 8);
 end;
 
 function DayOnly(const AValue: TDateTime): TDateTime;

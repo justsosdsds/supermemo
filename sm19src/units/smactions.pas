@@ -53,7 +53,10 @@ begin
   Add(Result, 'about', 'TAboutBox');
   Add(Result, 'password', 'TPasswordDialog');
   Add(Result, 'plan', 'TPlanDlg');
-  Add(Result, 'workload', 'TWorkloadForm');
+  { 2026-12-01: workload 键指向原版的日历窗口 TWorkload；
+    TWorkloadForm（那个小画图窗体）改用 'workloadform' 键。 }
+  Add(Result, 'workload', 'TWorkload');
+  Add(Result, 'workloadform', 'TWorkloadForm');
   Add(Result, 'priorit', 'TPriorityDlg');
   Add(Result, 'postpone', 'TPostponeDlg');
   Add(Result, 'commander', 'TCommanderDlg');
