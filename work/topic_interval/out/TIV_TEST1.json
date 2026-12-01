@@ -1,0 +1,102 @@
+[
+ {
+  "round": 0,
+  "before": {
+   "7": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.181475,
+    "ratio": 1.0,
+    "hist": 9
+   },
+   "9": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.644185108,
+    "ratio": 1.0,
+    "hist": 11
+   }
+  },
+  "after": {
+   "7": {
+    "type": 0,
+    "reps": 2,
+    "iv": 2,
+    "af": 1.201648529,
+    "ratio": 2.0,
+    "hist": 16
+   },
+   "9": {
+    "type": 0,
+    "reps": 2,
+    "iv": 7,
+    "af": 1.710443253,
+    "ratio": 1.75,
+    "hist": 17
+   }
+  },
+  "clicks": [
+   {
+    "slot": 7,
+    "title": "AAA first paragraph  BBB second paragraph CCC third paragraph (6)",
+    "st_before": {},
+    "st_after": {}
+   },
+   {
+    "slot": 9,
+    "title": "BBB second paragraph",
+    "st_before": {},
+    "st_after": {}
+   }
+  ]
+ },
+ {
+  "round": 1,
+  "before": {
+   "7": {
+    "type": 0,
+    "reps": 2,
+    "iv": 2,
+    "af": 1.201648529,
+    "ratio": 2.0,
+    "hist": 16
+   },
+   "9": {
+    "type": 0,
+    "reps": 2,
+    "iv": 7,
+    "af": 1.710443253,
+    "ratio": 1.75,
+    "hist": 17
+   }
+  },
+  "after": {
+   "7": {
+    "type": 0,
+    "reps": 2,
+    "iv": 2,
+    "af": 1.201648529,
+    "ratio": 2.0,
+    "hist": 16
+   },
+   "9": {
+    "type": 0,
+    "reps": 2,
+    "iv": 7,
+    "af": 1.710443253,
+    "ratio": 1.75,
+    "hist": 17
+   }
+  },
+  "clicks": [
+   {
+    "slot": 7,
+    "title": "AAA first paragraph  BBB second paragraph CCC third paragraph (6)",
+    "st_before": {},
+    "st_after": {}
+   }
+  ]
+ }
+]

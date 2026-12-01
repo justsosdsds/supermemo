@@ -1,0 +1,692 @@
+[
+ {
+  "round": 0,
+  "collection": "TIVX_A_R00",
+  "before": {
+   "2": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "5": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 7
+   },
+   "6": {
+    "type": 0,
+    "reps": 1,
+    "iv": 30,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 8
+   },
+   "7": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.181475,
+    "ratio": 1.0,
+    "hist": 9
+   },
+   "9": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.644185108,
+    "ratio": 1.0,
+    "hist": 11
+   },
+   "10": {
+    "type": 0,
+    "reps": 1,
+    "iv": 10,
+    "af": 1.647422125,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "after": {
+   "2": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "5": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 7
+   },
+   "6": {
+    "type": 0,
+    "reps": 1,
+    "iv": 30,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 8
+   },
+   "7": {
+    "type": 0,
+    "reps": 2,
+    "iv": 2,
+    "af": 1.201648529,
+    "ratio": 2.0,
+    "hist": 16
+   },
+   "9": {
+    "type": 0,
+    "reps": 2,
+    "iv": 8,
+    "af": 1.71879512,
+    "ratio": 2.0,
+    "hist": 17
+   },
+   "10": {
+    "type": 0,
+    "reps": 2,
+    "iv": 16,
+    "af": 1.708860402,
+    "ratio": 1.6,
+    "hist": 18
+   }
+  },
+  "clicks": [
+   {
+    "slot": 7,
+    "title": "AAA first paragraph  BBB second paragraph CCC third paragraph (6)",
+    "st_before": {},
+    "st_after": {}
+   },
+   {
+    "slot": 9,
+    "title": "BBB second paragraph",
+    "st_before": {},
+    "st_after": {}
+   },
+   {
+    "slot": 10,
+    "title": "supermemo",
+    "st_before": {},
+    "st_after": {}
+   }
+  ]
+ },
+ {
+  "round": 1,
+  "collection": "TIVX_A_R01",
+  "before": {
+   "2": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "5": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 7
+   },
+   "6": {
+    "type": 0,
+    "reps": 1,
+    "iv": 30,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 8
+   },
+   "7": {
+    "type": 0,
+    "reps": 2,
+    "iv": 2,
+    "af": 1.201648529,
+    "ratio": 1.0,
+    "hist": 9
+   },
+   "9": {
+    "type": 0,
+    "reps": 2,
+    "iv": 8,
+    "af": 1.71879512,
+    "ratio": 1.0,
+    "hist": 11
+   },
+   "10": {
+    "type": 0,
+    "reps": 2,
+    "iv": 16,
+    "af": 1.708860402,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "after": {
+   "2": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "5": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 7
+   },
+   "6": {
+    "type": 0,
+    "reps": 1,
+    "iv": 30,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 8
+   },
+   "7": {
+    "type": 0,
+    "reps": 3,
+    "iv": 3,
+    "af": 1.219071123,
+    "ratio": 1.5,
+    "hist": 16
+   },
+   "9": {
+    "type": 0,
+    "reps": 3,
+    "iv": 14,
+    "af": 1.792848341,
+    "ratio": 1.75,
+    "hist": 17
+   },
+   "10": {
+    "type": 0,
+    "reps": 2,
+    "iv": 16,
+    "af": 1.708860402,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "clicks": [
+   {
+    "slot": 7,
+    "title": "AAA first paragraph  BBB second paragraph CCC third paragraph (6)",
+    "st_before": {},
+    "st_after": {}
+   },
+   {
+    "slot": 9,
+    "title": "BBB second paragraph",
+    "st_before": {},
+    "st_after": {}
+   }
+  ]
+ },
+ {
+  "round": 2,
+  "collection": "TIVX_A_R02",
+  "before": {
+   "2": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "5": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 7
+   },
+   "6": {
+    "type": 0,
+    "reps": 1,
+    "iv": 30,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 8
+   },
+   "7": {
+    "type": 0,
+    "reps": 3,
+    "iv": 3,
+    "af": 1.219071123,
+    "ratio": 1.0,
+    "hist": 9
+   },
+   "9": {
+    "type": 0,
+    "reps": 3,
+    "iv": 14,
+    "af": 1.792848341,
+    "ratio": 1.0,
+    "hist": 11
+   },
+   "10": {
+    "type": 0,
+    "reps": 2,
+    "iv": 16,
+    "af": 1.708860402,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "after": {
+   "2": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "5": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 7
+   },
+   "6": {
+    "type": 0,
+    "reps": 1,
+    "iv": 30,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 8
+   },
+   "7": {
+    "type": 0,
+    "reps": 4,
+    "iv": 5,
+    "af": 1.239978235,
+    "ratio": 1.666666667,
+    "hist": 16
+   },
+   "9": {
+    "type": 0,
+    "reps": 3,
+    "iv": 14,
+    "af": 1.792848341,
+    "ratio": 1.0,
+    "hist": 11
+   },
+   "10": {
+    "type": 0,
+    "reps": 2,
+    "iv": 16,
+    "af": 1.708860402,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "clicks": [
+   {
+    "slot": 7,
+    "title": "AAA first paragraph  BBB second paragraph CCC third paragraph (6)",
+    "st_before": {},
+    "st_after": {}
+   }
+  ]
+ },
+ {
+  "round": 3,
+  "collection": "TIVX_A_R03",
+  "before": {
+   "2": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "5": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 7
+   },
+   "6": {
+    "type": 0,
+    "reps": 1,
+    "iv": 30,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 8
+   },
+   "7": {
+    "type": 0,
+    "reps": 4,
+    "iv": 5,
+    "af": 1.239978235,
+    "ratio": 1.0,
+    "hist": 9
+   },
+   "9": {
+    "type": 0,
+    "reps": 3,
+    "iv": 14,
+    "af": 1.792848341,
+    "ratio": 1.0,
+    "hist": 11
+   },
+   "10": {
+    "type": 0,
+    "reps": 2,
+    "iv": 16,
+    "af": 1.708860402,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "after": {
+   "2": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "5": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 7
+   },
+   "6": {
+    "type": 0,
+    "reps": 1,
+    "iv": 30,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 8
+   },
+   "7": {
+    "type": 0,
+    "reps": 5,
+    "iv": 6,
+    "af": 1.25701366,
+    "ratio": 1.2,
+    "hist": 16
+   },
+   "9": {
+    "type": 0,
+    "reps": 3,
+    "iv": 14,
+    "af": 1.792848341,
+    "ratio": 1.0,
+    "hist": 11
+   },
+   "10": {
+    "type": 0,
+    "reps": 2,
+    "iv": 16,
+    "af": 1.708860402,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "clicks": [
+   {
+    "slot": 7,
+    "title": "AAA first paragraph  BBB second paragraph CCC third paragraph (6)",
+    "st_before": {},
+    "st_after": {}
+   }
+  ]
+ },
+ {
+  "round": 4,
+  "collection": "TIVX_A_R04",
+  "before": {
+   "2": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "5": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 7
+   },
+   "6": {
+    "type": 0,
+    "reps": 1,
+    "iv": 30,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 8
+   },
+   "7": {
+    "type": 0,
+    "reps": 5,
+    "iv": 6,
+    "af": 1.25701366,
+    "ratio": 1.0,
+    "hist": 9
+   },
+   "9": {
+    "type": 0,
+    "reps": 3,
+    "iv": 14,
+    "af": 1.792848341,
+    "ratio": 1.0,
+    "hist": 11
+   },
+   "10": {
+    "type": 0,
+    "reps": 2,
+    "iv": 16,
+    "af": 1.708860402,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "after": {
+   "2": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "5": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 7
+   },
+   "6": {
+    "type": 0,
+    "reps": 1,
+    "iv": 30,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 8
+   },
+   "7": {
+    "type": 0,
+    "reps": 6,
+    "iv": 8,
+    "af": 1.27717804,
+    "ratio": 1.333333333,
+    "hist": 16
+   },
+   "9": {
+    "type": 0,
+    "reps": 3,
+    "iv": 14,
+    "af": 1.792848341,
+    "ratio": 1.0,
+    "hist": 11
+   },
+   "10": {
+    "type": 0,
+    "reps": 2,
+    "iv": 16,
+    "af": 1.708860402,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "clicks": [
+   {
+    "slot": 7,
+    "title": "AAA first paragraph  BBB second paragraph CCC third paragraph (6)",
+    "st_before": {},
+    "st_after": {}
+   }
+  ]
+ },
+ {
+  "round": 5,
+  "collection": "TIVX_A_R05",
+  "before": {
+   "2": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "5": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 7
+   },
+   "6": {
+    "type": 0,
+    "reps": 1,
+    "iv": 30,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 8
+   },
+   "7": {
+    "type": 0,
+    "reps": 6,
+    "iv": 8,
+    "af": 1.27717804,
+    "ratio": 1.0,
+    "hist": 9
+   },
+   "9": {
+    "type": 0,
+    "reps": 3,
+    "iv": 14,
+    "af": 1.792848341,
+    "ratio": 1.0,
+    "hist": 11
+   },
+   "10": {
+    "type": 0,
+    "reps": 2,
+    "iv": 16,
+    "af": 1.708860402,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "after": {
+   "2": {
+    "type": 0,
+    "reps": 1,
+    "iv": 1,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "5": {
+    "type": 0,
+    "reps": 1,
+    "iv": 4,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 7
+   },
+   "6": {
+    "type": 0,
+    "reps": 1,
+    "iv": 30,
+    "af": 1.2,
+    "ratio": 1.0,
+    "hist": 8
+   },
+   "7": {
+    "type": 0,
+    "reps": 7,
+    "iv": 10,
+    "af": 1.297730197,
+    "ratio": 1.25,
+    "hist": 16
+   },
+   "9": {
+    "type": 0,
+    "reps": 3,
+    "iv": 14,
+    "af": 1.792848341,
+    "ratio": 1.0,
+    "hist": 11
+   },
+   "10": {
+    "type": 0,
+    "reps": 2,
+    "iv": 16,
+    "af": 1.708860402,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "clicks": [
+   {
+    "slot": 7,
+    "title": "AAA first paragraph  BBB second paragraph CCC third paragraph (6)",
+    "st_before": {},
+    "st_after": {}
+   }
+  ]
+ }
+]

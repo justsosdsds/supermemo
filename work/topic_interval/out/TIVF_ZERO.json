@@ -1,0 +1,82 @@
+[
+ {
+  "round": 0,
+  "collection": "TIVF_ZERO_R00",
+  "before": {
+   "2": {
+    "type": 0,
+    "reps": 0,
+    "iv": 0,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "7": {
+    "type": 0,
+    "reps": 0,
+    "iv": 0,
+    "af": 1.181475,
+    "ratio": 1.0,
+    "hist": 9
+   },
+   "9": {
+    "type": 0,
+    "reps": 0,
+    "iv": 0,
+    "af": 1.644185108,
+    "ratio": 1.0,
+    "hist": 11
+   },
+   "10": {
+    "type": 0,
+    "reps": 0,
+    "iv": 0,
+    "af": 1.647422125,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "after": {
+   "2": {
+    "type": 0,
+    "reps": 0,
+    "iv": 0,
+    "af": 1.1905,
+    "ratio": 1.0,
+    "hist": 4
+   },
+   "7": {
+    "type": 0,
+    "reps": 1,
+    "iv": 2,
+    "af": 1.201648529,
+    "ratio": 2.0,
+    "hist": 16
+   },
+   "9": {
+    "type": 0,
+    "reps": 0,
+    "iv": 0,
+    "af": 1.644185108,
+    "ratio": 1.0,
+    "hist": 11
+   },
+   "10": {
+    "type": 0,
+    "reps": 0,
+    "iv": 0,
+    "af": 1.647422125,
+    "ratio": 1.0,
+    "hist": 12
+   }
+  },
+  "clicks": [
+   {
+    "slot": 7,
+    "title": "AAA first paragraph  BBB second paragraph CCC third paragraph (6)",
+    "st_before": {},
+    "st_after": {}
+   }
+  ]
+ }
+]

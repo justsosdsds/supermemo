@@ -38,12 +38,14 @@ unit smtopic;
   未解 / 不做预测
   ============================================================================
 
-  间隔增长只确认了"大约 old*AF，向上取整到天"，并且观察到小幅扰动：
-       old=1 -> 2, 2 -> 3, 3 -> 4, 4 -> 7, 5 -> 6, 7 -> 10
-  同一份集合状态重复跑结果一致（确定性），但扰动与 read point 的关系没有
-  复现出来（read point 扫描 9 个点，结果 2,2,2,4,3,2,2,3，非单调；同一
-  read point 再跑又可能不同）。所以本单元**不提供 PredictAfterReading**，
-  只提供确定读到的状态 + 名义公式 TopicNominalNextInterval（明确标注为近似）。
+  间隔增长已在 2026-12-02 解出（TOPIC_INTERVAL_RULE.md，24/25 步吻合）：
+      new = Round(old × AF_before) + J      J ∈ [-1..3] 天
+      AF' = AF + (AF − 1.01) × r/(r+15)     r = new/old（写入 +34）
+  实现放在 smrealfactor.pas 的 TopicNominalInterval / TopicNextAF / TopicRepeat，
+  本单元的 TopicNominalNextInterval 只做一层薄封装（给名义值）。
+
+  还剩下的边界：上限未解（字段 u16；对话框分别限 1825 / 43800 天）；
+  扰动 J 的分布未解（原版是按进程推进的小整数伪随机序列，同一输入同一轮内稳定）。
 }
 
 {$mode objfpc}{$H+}
@@ -52,7 +54,7 @@ interface
 
 uses
   Classes, SysUtils,
-  smcollection, smcompon, smnumcodec;
+  smcollection, smcompon, smnumcodec, smrealfactor;
 
 const
   { ElementInfo.dat }
@@ -324,16 +326,19 @@ end;
 
 function TopicNominalNextInterval(const State: TSMTopicState): Double;
 var
-  exact: Double;
+  jitter: Integer;
 begin
-  exact := State.Interval * State.AF;
-  Result := Int(exact);
-  if Result < exact then
-    Result := Result + 1;
-  if Result < State.Interval + 1 then
-    Result := State.Interval + 1;
-  if Result < 1 then
-    Result := 1;
+  { 2026-12-02：改用实测公式（TOPIC_INTERVAL_RULE.md）。
+       new = Round(old × AF_before) + J    J ∈ [-1..3]
+
+    旧实现是「ceil(old×AF) 且至少 old+1」，两处都错：
+      · 是 Round 不是 Ceil：old=10 / AF=1.647422 -> 10×AF=16.4742
+        Round=16（实测 16），Ceil=17
+      · 没有「至少 old+1」这条：old=3 / AF=1.181475 -> Round(3.5444)=4 就够
+
+    扰动 J 的分布未解（原版是按进程推进的小整数伪随机序列），
+    所以这里只给名义值；要开扰动用 smrealfactor.TopicJitterMin/Max。 }
+  Result := TopicNominalInterval(Round(State.Interval), State.AF, jitter);
 end;
 
 end.
