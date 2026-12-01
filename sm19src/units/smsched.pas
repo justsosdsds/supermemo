@@ -60,11 +60,22 @@ const
   { 元素记录长度 }
   SM_ELEMENT_SIZE = 118;
 
-  { 调度字段偏移 }
-  SM_REPS_LONGINT_OFFSET = 14;   { reps<<16 的写法，只读不写 }
-  SM_REPS_OFFSET         = 16;   { 真正的 Word 字段 }
-  SM_CREATED_OFFSET      = 20;   { Double TDateTime：元素建立/编辑时刻 }
-  SM_INTERVAL_OFFSET     = 34;   { 6 字节，与 AF 同一套 Real48 编码 }
+  { --- 调度字段偏移（2026-12-01 由 Topic 调度逆向纠正） --- }
+  { 旧定义「+14 i32 = reps<<16」「+34 = interval」都被推翻。
+    真实布局（逐字节验证过，见 TOPIC_SCHEDULING_REPORT.md）：
+      +12 u16  reps
+      +14 u16  恒 0
+      +16 u16  interval（天数，整数）
+      +18 u16  恒 1
+      +20 f64  TDateTime（创建/最近一次重复时刻）
+      +28 6B   AF（Real48 指数在前）
+      +34 6B   上一次重复的倍率 new/old（与 AF 同编码）
+    我们之前把 +14 处的 i32 读成 reps<<16，实际那是 (interval<<16)|0，
+    等于把 interval 当成了 reps；而 +34 被当成 interval，实际是倍率。 }
+  SM_REPS_OFFSET         = 12;   { u16 reps }
+  SM_INTERVAL_INT_OFFSET = 16;   { u16 interval（天） }
+  SM_RATIO_OFFSET        = 34;   { 6B Real48：new/old }
+  SM_CREATED_OFFSET      = 20;   { Double TDateTime：元素建立/最近重复时刻 }
   SM_FI_OFFSET           = 48;   { u32 Forgetting index，原版默认 10 }
   SM_ELEMENT_ID_OFFSET   = 40;   { u32 元素 ID / 创建序号 }
 
@@ -90,7 +101,8 @@ type
 
   TSMSchedInfo = record
     Reps: Integer;          { 来自 +16 }
-    Interval: Double;       { 来自 +34 }
+    Interval: Double;       { 来自 +16（u16，整数天） }
+    Ratio: Double;          { 来自 +34（6B Real48）= 上一重复的 new/old 倍率 }
     AF: Double;             { 来自 +28 }
     Created: TDateTime;     { 来自 +20 }
     LastReview: TDateTime;  { 记录里没有，ReadSchedInfo 恒为 0 }
@@ -228,7 +240,8 @@ function ReadSchedInfo(const Rec: TBytes): TSMSchedInfo;
 begin
   NeedSize(Rec, 'ReadSchedInfo');
   Result.Reps := GetWordLE(Rec, SM_REPS_OFFSET);
-  Result.Interval := DecodeAF(BytesOf6(Rec, SM_INTERVAL_OFFSET));
+  Result.Interval := GetWordLE(Rec, SM_INTERVAL_INT_OFFSET);
+  Result.Ratio := DecodeAF(BytesOf6(Rec, SM_RATIO_OFFSET));
   Result.AF := DecodeAF(BytesOf6(Rec, SM_AF_OFFSET));
   Result.Created := GetDoubleLE(Rec, SM_CREATED_OFFSET);
   { 记录里没有上下次复习日期，见单元头 }
@@ -242,6 +255,7 @@ function WriteSchedInfo(const Rec: TBytes; const Info: TSMSchedInfo): TBytes;
 var
   reps: Integer;
   iv, af: Double;
+  oldIv: Word;
 begin
   NeedSize(Rec, 'WriteSchedInfo');
   Result := Copy(Rec, 0, Length(Rec));       { 先整条复制，未确认字段一律保留 }
@@ -271,12 +285,22 @@ begin
       af := AF_MAX;
   end;
 
-  { +16..+17 }
+  { +12..+13  reps }
   SetWordLE(Result, SM_REPS_OFFSET, Word(reps));
-  { +28..+33 }
+  { +16..+17  interval（整数天，原版就是 Word） }
+  if iv > 65535.0 then
+    SetWordLE(Result, SM_INTERVAL_INT_OFFSET, 65535)
+  else
+    SetWordLE(Result, SM_INTERVAL_INT_OFFSET, Word(Round(iv)));
+  { +28..+33  AF }
   Put6(Result, SM_AF_OFFSET, EncodeAF(af));
-  { +34..+39 }
-  Put6(Result, SM_INTERVAL_OFFSET, EncodeAF(iv));
+  { +34..+39  倍率 = 新间隔 / 旧间隔（原版行为：Agent-13 实测
+    5->6 得 1.2、4->7 得 1.75、7->10 得 10/7，逐位吻合） }
+  oldIv := GetWordLE(Rec, SM_INTERVAL_INT_OFFSET);
+  if (oldIv > 0) and (iv > 0.0) then
+    Put6(Result, SM_RATIO_OFFSET, EncodeAF(iv / oldIv))
+  else
+    Put6(Result, SM_RATIO_OFFSET, EncodeAF(1.0));
 end;
 
 function IsLiveElement(const Rec: TBytes): Boolean;

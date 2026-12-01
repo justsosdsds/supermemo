@@ -146,8 +146,10 @@ const
   SMP_REC_SIZE    = 118;
   SMP_EP_TYPE     = 0;
   SMP_EP_TITLEID  = 2;
+  SMP_EP_REPS     = 12;    { u16 reps }
+  SMP_EP_INTERVAL = 16;    { u16 interval（整数天）—— 2026-12-01 字段更正 }
+  SMP_EP_RATIO    = 34;    { 6 字节 Real48：上一重复的 new/old 倍率（旧代码误当成 interval） }
   SMP_EP_AF       = 28;    { 6 字节 A-Factor }
-  SMP_EP_INTERVAL = 34;    { 6 字节 interval（天），同一个 Real48 编码 }
   SMP_EP_ORDINAL  = 103;   { 6 字节 ordinal }
 
   SMP_TYPE_TOPIC   = 0;
@@ -296,6 +298,17 @@ begin
     Exit;
   Result := LongInt(D[Off]) or (LongInt(D[Off + 1]) shl 8) or
     (LongInt(D[Off + 2]) shl 16) or (LongInt(D[Off + 3]) shl 24);
+end;
+
+function GetU16(const D: TBytes; Off: Integer): Word; inline;
+begin
+  Result := Word(D[Off]) or (Word(D[Off + 1]) shl 8);
+end;
+
+procedure PutU16(var D: TBytes; Off: Integer; Value: Word); inline;
+begin
+  D[Off] := Byte(Value and $FF);
+  D[Off + 1] := Byte((Value shr 8) and $FF);
 end;
 
 procedure PutI32(var D: TBytes; Off: Integer; Value: LongInt); inline;
@@ -981,7 +994,7 @@ begin
     Why := 'not an item/topic';
     Exit;
   end;
-  iv := DecodeReal6(Rec, SMP_EP_INTERVAL);
+  iv := GetU16(Rec, SMP_EP_INTERVAL);   { +16 u16 整数天，字段更正后 }
   af := DecodeReal6(Rec, SMP_EP_AF);
   if typ = SMP_TYPE_ITEM then
   begin
@@ -1054,7 +1067,8 @@ var
   data: TBytes;
   rec, six: TBytes;
 
-  newIv: Double;
+  newIv, ratioVal: Double;
+  oldIv, newWord: Integer;
   why, err, iniMsg: string;
   changed: Boolean;
   lines: TStringList;
@@ -1131,11 +1145,19 @@ begin
         lines.Add(Format('#%d  skipped: %s', [cand[i], why]));
         Continue;
       end;
-      six := EncodeReal6(newIv);
-      PutBytes(data, off + SMP_EP_INTERVAL, six);
-      lines.Add(Format('#%d  interval %s -> %s d',
-        [cand[i], FormatFloat('0.####', DecodeReal6(rec, SMP_EP_INTERVAL)),
-         FormatFloat('0.####', newIv)]));
+      oldIv := GetU16(rec, SMP_EP_INTERVAL);
+      newWord := Round(newIv);
+      if newWord < 0 then newWord := 0;
+      if newWord > 65535 then newWord := 65535;
+      PutU16(data, off + SMP_EP_INTERVAL, Word(newWord));
+      { +34..+39 = new/old 倍率（原版行为，Agent-13 实测 5->6 得 1.2） }
+      if oldIv > 0 then
+        ratioVal := newWord / oldIv
+      else
+        ratioVal := 1.0;
+      PutBytes(data, off + SMP_EP_RATIO, EncodeReal6(ratioVal));
+      lines.Add(Format('#%d  interval %d -> %d d',
+        [cand[i], oldIv, newWord]));
       Inc(Affected);
     end;
 

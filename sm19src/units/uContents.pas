@@ -3577,7 +3577,9 @@ begin
     or (Integer(FElems[ASlot - 1].Raw[SM_REPS_OFFSET + 1]) shl 8);
 end;
 
-{ interval：+34 的 6 字节，与 A-Factor 同一套 Real48 编码（smsched 已验证） }
+{ interval：+16 的 u16（整数天）。2026-12-01 字段更正：
+  旧代码读 +34 的 6 字节 Real48，那实际是「上一重复的 new/old 倍率」，
+  不是 interval。见 TOPIC_SCHEDULING_REPORT.md。 }
 function TContents.SlotInterval(ASlot: Integer): Double;
 var
   b: TBytes;
@@ -3585,8 +3587,9 @@ begin
   Result := 0;
   if (ASlot < 1) or (ASlot > Length(FElems)) then
     Exit;
-  SlotRaw6(ASlot, SM_INTERVAL_OFFSET, b);
-  Result := DecodeAF(b);
+  SlotRaw6(ASlot, SM_INTERVAL_INT_OFFSET, b);
+  if Length(b) >= 2 then
+    Result := Word(b[0] or (b[1] shl 8));
 end;
 
 { ordinal：+103 的 6 字节（指数在前 + 40 位尾数） }

@@ -13,7 +13,7 @@ unit uBrowser;
     smnav.DescendantCountOf      子孙总数（等价于 contents +21 的 Word，
                                  同样逐槽核对一致；TSMCollection.Contents 把
                                  +21 存进 ChildCount，它是子孙总数，不是直接子数）
-    smsched.ReadSchedInfo        Reps(+16) / Interval(+34) / AF(+28)
+    smsched.ReadSchedInfo        Reps(+12) / Interval(+16) / AF(+28)
     smnumcodec.DecodeOrdinal     +103..+108 的 6 字节排序号
 
   ── 表格列（BROWSER_COLS = 9，表头在固定行 0）────────────────────

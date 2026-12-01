@@ -614,8 +614,10 @@ begin
       for i := 0 to SM_ELEMENT_SIZE - 1 do
         if newRec[i] <> rec[i] then
         begin
-          if (i = 16) or (i = 17) or ((i >= 28) and (i <= 33)) or
-             ((i >= 34) and (i <= 39)) then
+          { 2026-12-01 字段更正后允许变的区间：
+            +12..+13 reps、+16..+17 interval、+28..+33 AF、+34..+39 倍率 }
+          if ((i >= 12) and (i <= 13)) or ((i >= 16) and (i <= 17)) or
+             ((i >= 28) and (i <= 33)) or ((i >= 34) and (i <= 39)) then
             { 允许 }
           else
           begin
@@ -626,7 +628,7 @@ begin
       if bad then
         Fail('unexpected byte change at' + diffOffsets)
       else
-        Ok('only +16..+17 / +28..+33 / +34..+39 differ (created/+20 and every unknown field intact)');
+        Ok('only +12..+13 / +16..+17 / +28..+33 / +34..+39 differ (created/+20 and every unknown field intact)');
     end;
 
     { ---- 5. 写回副本 }

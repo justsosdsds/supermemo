@@ -29,7 +29,7 @@ unit smelwindlearn;
   ── 标签口径（.lfm 里这几个 TLabel 的原始文字作对照） ──────────────
     PriorityPercent  '11%'          <- 100 * index / (n-1)，index 是 priority.sub 下标
     PriorityPosition '(1234)'       <- priority.sub 下标 + 1
-    IntervalLabel    '1 day'        <- 元素记录 +34（smsched.SM_INTERVAL_OFFSET）
+    IntervalLabel    '1 day'        <- 元素记录 +16（smsched.SM_INTERVAL_INT_OFFSET）
     RepsLabel        ' (1:0) '      <- +14 >> 16（= +16 的 Word），冒号后是遗忘次数
     NextRepLabel     'Apr 05, 2011' <- 最后一次复习 + interval（记录里没有下次复习日期）
     RLabel           '100%'         <- FSRS 可提取性 R(t,S)
@@ -189,7 +189,7 @@ function LearnForceRepetition(AForm: TForm; AColl: TSMCollection;
   ASlot: Integer; out ANewInfo: TSMSchedInfo; out AMsg: string): Boolean;
 
 { NextRepDate / Reschedule：显示并可改「下次复习日期」。
-  记录里没有下次复习日期字段，所以实现方式是改 +34 的 interval：
+  记录里没有下次复习日期字段，所以实现方式是改 +16 的 interval（u16 天）：
   下次复习 = 最后一次复习 + interval。对话框里填的是 interval 天数，
   同时实时显示换算出来的日期。 }
 function LearnReschedule(AForm: TForm; AColl: TSMCollection; ASlot: Integer;
@@ -1638,7 +1638,7 @@ begin
     sText := Format(
       'Element #%d   type = %s' + LineEnding + LineEnding +
       'Repetitions (+16)      : %d' + LineEnding +
-      'Interval    (+34)      : %.4g days' + LineEnding +
+      'Interval    (+16)      : %.4g days' + LineEnding +
       'A-Factor    (+28)      : %.4g  ->  difficulty D = %.3f' + LineEnding +
       'Forgetting index (+48) : %d' + LineEnding +
       'Last review            : %s' + LineEnding +
@@ -1865,7 +1865,7 @@ begin
       'FSRS difficulty  : %.4f' + LineEnding + LineEnding +
       'Mapping (smsched): D = 1 + (AF - 1.2) / 4.8 * 9' + LineEnding +
       '                   AF = 1.2 + (D - 1) / 9 * 4.8' + LineEnding + LineEnding +
-      'Interval (+34)   : %.4g days' + LineEnding +
+      'Interval (+16)   : %.4g days' + LineEnding +
       'Stability S      : %.4g days' + LineEnding,
       [st.AF, AFToDifficulty(st.AF), st.Interval, st.Stability]);
     LrnShowText(AForm, 'Difficulty analysis', sText);
@@ -1941,12 +1941,12 @@ begin
       '  Extract/Cloze   already wired by the extract/cloze task' + LineEnding +
       '  Priority        PriorityPercent / PriorityPosition show the element''s' + LineEnding +
       '                  position in info\priority.sub (index 0 = head)' + LineEnding +
-      '  IntervalLabel   element record +34 (days)' + LineEnding +
+      '  IntervalLabel   element record +16 (days)' + LineEnding +
       '  RepsLabel       element record +14 >> 16  (reps:lapses)' + LineEnding +
       '  ForceRepetition execute a repetition today (schedules again)' + LineEnding +
       '  NextRepLabel    last review + interval' + LineEnding +
       '  NextRepDate     view/change the next repetition date (= interval)' + LineEnding +
-      '  RLabel/SLabel   FSRS retrievability / stability derived from +34 and +28' + LineEnding +
+      '  RLabel/SLabel   FSRS retrievability / stability derived from +16 and +28' + LineEnding +
       '  Done            finish the element and move on' + LineEnding +
       '  Tabs            Learn/Edit/Read/Compose/Tools/Alarm' + LineEnding + LineEnding +
       'Grade panel: Great(5) Good(4) Pass(3) Fail(2) Bad(1), Cancel = Alt+G.' + LineEnding +
