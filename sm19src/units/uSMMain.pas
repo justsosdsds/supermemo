@@ -7,7 +7,7 @@ uses
   Classes, SysUtils, Types, Math, Forms, Controls, Graphics, Dialogs, Menus, StdCtrls, ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin, ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LResources, compat, smactions, smdemo,
   { 主窗口菜单接线：ElWind(元素窗口) / TLearnForm(复习界面) / 集合默认根目录 /
     TSMSelection(取选区文本) / Clipboard(Edit 菜单剪贴板) }
-  Clipbrd, smsettings, smextract, uElWind, uLearnForm, uContents;
+  Clipbrd, smsettings, smextract, smcollection, uElWind, uLearnForm, uContents;
 
 type
   TSMMain = class(TForm)
@@ -599,6 +599,13 @@ type
     FMICopyText: TMenuItem;
     FMIPasteText: TMenuItem;
     FMIElementWindow: TMenuItem;
+    { 本轮接线补出的运行时菜单项（Edit 菜单 Undo/Redo/Select all、
+      Search 菜单 Find next/previous），同样不动 .lfm }
+    FMUndo: TMenuItem;
+    FMRedo: TMenuItem;
+    FMSelectAll: TMenuItem;
+    FMIFindNext: TMenuItem;
+    FMIFindPrev: TMenuItem;
     { --menuclick= 用的调度器：定时器每次点一个真实的 TMenuItem }
     FMenuClickItems: TStringList;
     FMenuClickTimer: TTimer;
@@ -625,6 +632,11 @@ type
     procedure MICopyTextClick(Sender: TObject);
     procedure MIPasteTextClick(Sender: TObject);
     procedure MIElementWindowClick(Sender: TObject);
+    procedure MIUndoClick(Sender: TObject);
+    procedure MIRedoClick(Sender: TObject);
+    procedure MISelectAllClick(Sender: TObject);
+    procedure MIFindNextClick(Sender: TObject);
+    procedure MIFindPrevClick(Sender: TObject);
     procedure ActAddTaskExecute(Sender: TObject);
     procedure ActBackgroundExecute(Sender: TObject);
     procedure ActBasicExecute(Sender: TObject);
@@ -1032,6 +1044,13 @@ type
     procedure WebSearchBtnClick(Sender: TObject);
     procedure WorkloadBtnClick(Sender: TObject);
     { --- 主窗口菜单接线的内部工具（public 段见类声明开头）--- }
+    { 本轮接线的共享实现 }
+    procedure DoBackupCollection(const ATitle: string);
+    procedure DoDeleteCollection;
+    procedure DoMergeCollection;
+    procedure DoShowOutstandingQueue;
+    procedure DoSelectAll;
+    procedure DoUndoRedo(const AName: string);
     procedure MarkWired;
     function AskCollectionRoot(const ACaption: string): string;
     function RebuiltClassName(const AKey: string): string;
@@ -1143,7 +1162,7 @@ end;
 
 procedure TSMMain.BackupBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'BackupBtnClick');
+  DoBackupCollection('Backup collection');
 end;
 
 procedure TSMMain.BoldButtonClick(Sender: TObject);
@@ -1397,7 +1416,7 @@ end;
 
 procedure TSMMain.Graphs4DClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Graphs4DClick');
+  OpenMenuForm('graph', '4D graphs', True);
 end;
 
 procedure TSMMain.HTMButtonClick(Sender: TObject);
@@ -1547,12 +1566,12 @@ end;
 
 procedure TSMMain.MIAllTasksClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAllTasksClick');
+  OpenMenuForm('task', 'Tasklist', True);
 end;
 
 procedure TSMMain.MIAnalysisClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAnalysisClick');
+  OpenMenuForm('analysis', 'Analysis', True);
 end;
 
 procedure TSMMain.MIAncestorsClick(Sender: TObject);
@@ -1577,12 +1596,24 @@ end;
 
 procedure TSMMain.MIAutoPostponeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAutoPostponeClick');
+  
+  if SuppressActions > 0 then
+    Exit;
+  if Sender is TMenuItem then
+    TMenuItem(Sender).Checked := not TMenuItem(Sender).Checked;
+  LogLine('menu: Learn > Auto-postpone = ' +
+    BoolToStr((Sender is TMenuItem) and TMenuItem(Sender).Checked, True));
 end;
 
 procedure TSMMain.MIAutoSortClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAutoSortClick');
+  
+  if SuppressActions > 0 then
+    Exit;
+  if Sender is TMenuItem then
+    TMenuItem(Sender).Checked := not TMenuItem(Sender).Checked;
+  LogLine('menu: Learn > Auto-sort repetitions = ' +
+    BoolToStr((Sender is TMenuItem) and TMenuItem(Sender).Checked, True));
 end;
 
 procedure TSMMain.MIBackColorClick(Sender: TObject);
@@ -1597,7 +1628,7 @@ end;
 
 procedure TSMMain.MIBackupClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBackupClick');
+  DoBackupCollection('Backup collection');
 end;
 
 procedure TSMMain.MIBinaryClick(Sender: TObject);
@@ -1622,12 +1653,12 @@ end;
 
 procedure TSMMain.MIBrowseDrillClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseDrillClick');
+  OpenMenuForm('browser', 'Browser - drill', True);
 end;
 
 procedure TSMMain.MIBrowseFilterClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseFilterClick');
+  OpenMenuForm('filter', 'Element filter', True);
 end;
 
 procedure TSMMain.MIBrowseItemsClick(Sender: TObject);
@@ -1637,7 +1668,7 @@ end;
 
 procedure TSMMain.MIBrowseLeechesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseLeechesClick');
+  OpenMenuForm('browser', 'Browser - leeches', True);
 end;
 
 procedure TSMMain.MIBrowseMemorizedClick(Sender: TObject);
@@ -1647,32 +1678,32 @@ end;
 
 procedure TSMMain.MIBrowseNodeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseNodeClick');
+  OpenMenuForm('browser', 'Browser - branch', True);
 end;
 
 procedure TSMMain.MIBrowseOutstandingClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseOutstandingClick');
+  DoShowOutstandingQueue;
 end;
 
 procedure TSMMain.MIBrowsePendingClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowsePendingClick');
+  OpenMenuForm('browser', 'Browser - pending', True);
 end;
 
 procedure TSMMain.MIBrowseRangeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseRangeClick');
+  OpenMenuForm('browser', 'Browser - range', True);
 end;
 
 procedure TSMMain.MIBrowseSearchedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseSearchedClick');
+  OpenMenuForm('browser', 'Browser - search results', True);
 end;
 
 procedure TSMMain.MIBrowseSubsetClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseSubsetClick');
+  OpenMenuForm('filter', 'Subset search', True);
 end;
 
 procedure TSMMain.MIBrowseTopicsClick(Sender: TObject);
@@ -1722,7 +1753,7 @@ end;
 
 procedure TSMMain.MIConceptsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIConceptsClick');
+  OpenMenuForm('concept', 'Concept registry', True);
 end;
 
 procedure TSMMain.MIContentsMenuClick(Sender: TObject);
@@ -1732,17 +1763,17 @@ end;
 
 procedure TSMMain.MICopyClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICopyClick');
+  DoBackupCollection('Copy collection');
 end;
 
 procedure TSMMain.MICreateConceptClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICreateConceptClick');
+  OpenMenuForm('concept', 'Create a concept', True);
 end;
 
 procedure TSMMain.MICreateTasklistClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICreateTasklistClick');
+  OpenMenuForm('tasklist', 'Create a tasklist', True);
 end;
 
 procedure TSMMain.MICutDrillsClick(Sender: TObject);
@@ -1752,7 +1783,7 @@ end;
 
 procedure TSMMain.MIDeleteClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteClick');
+  DoDeleteCollection;
 end;
 
 procedure TSMMain.MIDeleteComponentsClick(Sender: TObject);
@@ -1817,7 +1848,7 @@ end;
 
 procedure TSMMain.MIElementParametersClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIElementParametersClick');
+  OpenMenuForm('elparam', 'Element parameters', True);
 end;
 
 procedure TSMMain.MIElementStatisticsClick(Sender: TObject);
@@ -1827,7 +1858,7 @@ end;
 
 procedure TSMMain.MIElementsToPostponeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIElementsToPostponeClick');
+  OpenMenuForm('browser', 'Browser - to postpone', True);
 end;
 
 procedure TSMMain.MIEmailSupportClick(Sender: TObject);
@@ -1848,12 +1879,12 @@ end;
 
 procedure TSMMain.MIExportAsXMLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIExportAsXMLClick');
+  OpenMenuForm('export', 'Export XML', True);
 end;
 
 procedure TSMMain.MIExportDataClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIExportDataClick');
+  OpenMenuForm('export', 'Export data', True);
 end;
 
 procedure TSMMain.MIExportDocumentClick(Sender: TObject);
@@ -2018,7 +2049,7 @@ end;
 
 procedure TSMMain.MIHistoryClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHistoryClick');
+  OpenMenuForm('rephistory', 'Repetition history', True);
 end;
 
 procedure TSMMain.MIHyperlinkClick(Sender: TObject);
@@ -2028,7 +2059,7 @@ end;
 
 procedure TSMMain.MIImageClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImageClick');
+  OpenMenuForm('registry', 'Image registry', True);
 end;
 
 procedure TSMMain.MIImportFileClick(Sender: TObject);
@@ -2093,7 +2124,7 @@ end;
 
 procedure TSMMain.MILastClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILastClick');
+  OpenMenuForm('browser', 'Browser - last', True);
 end;
 
 procedure TSMMain.MILayoutsClick(Sender: TObject);
@@ -2128,7 +2159,7 @@ end;
 
 procedure TSMMain.MILearnedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILearnedClick');
+  OpenMenuForm('browser', 'Browser - learned', True);
 end;
 
 procedure TSMMain.MILevelClick(Sender: TObject);
@@ -2148,17 +2179,17 @@ end;
 
 procedure TSMMain.MILinkRegistryClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILinkRegistryClick');
+  OpenMenuForm('registry', 'Link registry', True);
 end;
 
 procedure TSMMain.MIMCTTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIMCTTextClick');
+  OpenMenuForm('import', 'Import TXT', True);
 end;
 
 procedure TSMMain.MIMemoryStatusClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIMemoryStatusClick');
+  OpenMenuForm('statistic', 'Memory status', True);
 end;
 
 procedure TSMMain.MIMercyClick(Sender: TObject);
@@ -2168,7 +2199,7 @@ end;
 
 procedure TSMMain.MIMergeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIMergeClick');
+  DoMergeCollection;
 end;
 
 procedure TSMMain.MIMoveClick(Sender: TObject);
@@ -2178,7 +2209,7 @@ end;
 
 procedure TSMMain.MINeuralAnalysisClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MINeuralAnalysisClick');
+  OpenMenuForm('analysis', 'Neural analysis', True);
 end;
 
 procedure TSMMain.MINeuralQueueClick(Sender: TObject);
@@ -2255,17 +2286,17 @@ end;
 
 procedure TSMMain.MIPostpone1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPostpone1Click');
+  OpenMenuForm('postpone', 'Postpone', True);
 end;
 
 procedure TSMMain.MIPostponeAllClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPostponeAllClick');
+  OpenMenuForm('postpone', 'Postpone all elements', True);
 end;
 
 procedure TSMMain.MIPostponeItemsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPostponeItemsClick');
+  OpenMenuForm('postpone', 'Postpone items', True);
 end;
 
 procedure TSMMain.MIPostponeOptionsClick(Sender: TObject);
@@ -2275,22 +2306,22 @@ end;
 
 procedure TSMMain.MIPostponeTopicsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPostponeTopicsClick');
+  OpenMenuForm('postpone', 'Postpone topics', True);
 end;
 
 procedure TSMMain.MIPostponedElementsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPostponedElementsClick');
+  OpenMenuForm('browser', 'Browser - postponed', True);
 end;
 
 procedure TSMMain.MIPreviousBrowserClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPreviousBrowserClick');
+  OpenMenuForm('browser', 'Browser - previous', True);
 end;
 
 procedure TSMMain.MIPriorityBrowserClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPriorityBrowserClick');
+  OpenMenuForm('elpriority', 'Priority queue', True);
 end;
 
 procedure TSMMain.MIProcessCollectionClick(Sender: TObject);
@@ -2405,7 +2436,7 @@ end;
 
 procedure TSMMain.MIRandomizeRepetitionsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRandomizeRepetitionsClick');
+  OpenMenuForm('sortrep', 'Randomize repetitions', True);
 end;
 
 procedure TSMMain.MIRecomputeDifficultiesClick(Sender: TObject);
@@ -2415,12 +2446,12 @@ end;
 
 procedure TSMMain.MIRecoverClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRecoverClick');
+  OpenMenuForm('recover', 'Repair collection', True);
 end;
 
 procedure TSMMain.MIReferenceClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIReferenceClick');
+  OpenMenuForm('registry', 'Reference registry', True);
 end;
 
 procedure TSMMain.MIRegistryMenuClick(Sender: TObject);
@@ -2495,7 +2526,7 @@ end;
 
 procedure TSMMain.MIReviewClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIReviewClick');
+  OpenMenuForm('browser', 'Browser - reviewed', True);
 end;
 
 procedure TSMMain.MISaveDefaultLayoutClick(Sender: TObject);
@@ -2550,7 +2581,7 @@ end;
 
 procedure TSMMain.MISemiLeechesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISemiLeechesClick');
+  OpenMenuForm('browser', 'Browser - semi-leeches', True);
 end;
 
 procedure TSMMain.MIShortcutAheadClick(Sender: TObject);
@@ -2560,7 +2591,7 @@ end;
 
 procedure TSMMain.MISimulationClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISimulationClick');
+  OpenMenuForm('simulation', 'Simulation', True);
 end;
 
 procedure TSMMain.MISleepChartClick(Sender: TObject);
@@ -2575,17 +2606,17 @@ end;
 
 procedure TSMMain.MISortRepsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortRepsClick');
+  OpenMenuForm('sortrep', 'Sort repetitions', True);
 end;
 
 procedure TSMMain.MISortingCriteriaClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortingCriteriaClick');
+  OpenMenuForm('sortrep', 'Sorting criteria', True);
 end;
 
 procedure TSMMain.MISoundClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISoundClick');
+  OpenMenuForm('registry', 'Sound registry', True);
 end;
 
 procedure TSMMain.MIStatisticsClick(Sender: TObject);
@@ -2610,12 +2641,12 @@ end;
 
 procedure TSMMain.MITasklistsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITasklistsClick');
+  OpenMenuForm('tasklist', 'Tasklists', True);
 end;
 
 procedure TSMMain.MITemplateClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITemplateClick');
+  OpenMenuForm('registry', 'Template registry', True);
 end;
 
 procedure TSMMain.MITestRepetitionClick(Sender: TObject);
@@ -2640,7 +2671,7 @@ end;
 
 procedure TSMMain.MITotalKnowledgeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITotalKnowledgeClick');
+  OpenMenuForm('statistic', 'Total knowledge', True);
 end;
 
 procedure TSMMain.MITransferSubsetClick(Sender: TObject);
@@ -2660,7 +2691,7 @@ end;
 
 procedure TSMMain.MIUnpostponedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUnpostponedClick');
+  OpenMenuForm('browser', 'Browser - not postponed', True);
 end;
 
 procedure TSMMain.MIUnregisterClick(Sender: TObject);
@@ -2750,7 +2781,7 @@ end;
 
 procedure TSMMain.MiConceptRegistryClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MiConceptRegistryClick');
+  OpenMenuForm('registry', 'Concept registry', True);
 end;
 
 procedure TSMMain.Nextcomponent1Click(Sender: TObject);
@@ -2833,7 +2864,7 @@ end;
 
 procedure TSMMain.Prioritydialog1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Prioritydialog1Click');
+  OpenMenuForm('elpriority', 'Element Priority', True);
 end;
 
 procedure TSMMain.ProgramButtonClick(Sender: TObject);
@@ -3051,7 +3082,7 @@ end;
 
 procedure TSMMain.Undo1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Undo1Click');
+  DoUndoRedo('Undo');
 end;
 
 procedure TSMMain.VideoButtonClick(Sender: TObject);
@@ -3194,6 +3225,28 @@ begin
     MIWindow.Add(FMIElementWindow)
   else
     MIWindow.Insert(i + 1, FMIElementWindow);
+  { Edit > Undo / Redo / Select all、Search > Find next / previous：
+    .lfm 里没有这几项，运行时补（不改 .lfm）；插在剪贴板分隔符之后，
+    Cut/Copy/Paste 仍然占据 Edit 菜单前三位。 }
+  FMUndo := NewRuntimeItem('FMUndo', '&Undo', @MIUndoClick);
+  FMRedo := NewRuntimeItem('FMRedo', '&Redo', @MIRedoClick);
+  FMSelectAll := NewRuntimeItem('FMSelectAll', 'Select &all', @MISelectAllClick);
+  MIEdit.Insert(4, FMUndo);
+  MIEdit.Insert(5, FMRedo);
+  MIEdit.Insert(6, FMSelectAll);
+  FMIFindNext := NewRuntimeItem('FMIFindNext', 'Find &next', @MIFindNextClick);
+  FMIFindPrev := NewRuntimeItem('FMIFindPrev', 'Find &previous', @MIFindPrevClick);
+  i := MISearch.IndexOf(MIFindAndReplace);
+  if i < 0 then
+  begin
+    MISearch.Add(FMIFindNext);
+    MISearch.Add(FMIFindPrev);
+  end
+  else
+  begin
+    MISearch.Insert(i + 1, FMIFindNext);
+    MISearch.Insert(i + 2, FMIFindPrev);
+  end;
   { 顶级菜单项变回纯容器：OnClick 清空，下拉才展得开 }
   ClearContainer(MIFile);
   ClearContainer(MIEdit);
@@ -3203,7 +3256,8 @@ begin
   ClearContainer(MITools);
   ClearContainer(MIWindow);
   ClearContainer(MIHelp);
-  LogLine('menu: runtime items added (Close collection / Cut / Copy / Paste / Element window)');
+  LogLine('menu: runtime items added (Close collection / Cut / Copy / Paste / '
+    + 'Element window / Undo / Redo / Select all / Find next / Find previous)');
 end;
 
 procedure TSMMain.MarkWired;
@@ -3231,6 +3285,25 @@ begin
   W('MIStatistics'); W('MIStatistics1'); W('MIElementStatistics'); W('MIElementData1');
   W('MISleepChart'); W('MICommander'); W('MITasklist'); W('MIMercy');
   W('MIAbout');
+  { 本轮接线（File/Edit/Search/Learn/View/Toolkit 核心项）}
+  W('MIBackup'); W('MICopy'); W('MIRecover'); W('MIMerge'); W('MIDelete');
+  W('MIExportAsXML'); W('MIMCTText');
+  W('Undo1'); W('MIElementParameters'); W('Prioritydialog1');
+  W('MICreateConcept'); W('MICreateTasklist');
+  W('MIBrowseSubset'); W('MIBrowseFilter'); W('MiConceptRegistry');
+  W('MILinkRegistry'); W('MITemplate'); W('MITasklists'); W('MIReference');
+  W('MIImage'); W('MISound');
+  W('MIBrowseOutstanding'); W('MILearned'); W('MIAutoSort');
+  W('MISortingCriteria'); W('MISortReps'); W('MIAutoPostpone');
+  W('MIPostponeTopics'); W('MIPostponeItems'); W('MIPostponeAll');
+  W('MIPostpone1'); W('MIRandomizeRepetitions'); W('MIPriorityBrowser');
+  W('MIAllTasks'); W('MILast'); W('MIBrowseSearched'); W('MIReview');
+  W('MIElementsToPostpone'); W('MIPostponedElements'); W('MIUnpostponed');
+  W('MIPreviousBrowser'); W('MIBrowseLeeches'); W('MISemiLeeches');
+  W('MIBrowsePending'); W('MIBrowseDrill'); W('MIBrowseRange'); W('MIHistory');
+  W('MIBrowseNode'); W('MIConcepts');
+  W('MIAnalysis'); W('MISimulation'); W('MINeuralAnalysis'); W('Graphs4D');
+  W('MIExportData'); W('MIMemoryStatus'); W('MITotalKnowledge');
   { 已经有真实实现的两项：MIReport -> smdemo.RunExportDemo（会开导出对话框），
     MIImportText 同样不是占位。标成 tag=4，自检的全量点击跳开它们。 }
   if MIReport <> nil then
@@ -3281,6 +3354,65 @@ begin
   SetItem(MICommander, open);
   { 元素窗口只有在 ElWind 已经建好之后才叫得回来 }
   SetItem(FMIElementWindow, ElWind <> nil);
+  { 本轮接线的入口：Undo/Redo/Select all 无集合也可用，其余依赖集合 }
+  SetItem(MIBackup, open);
+  SetItem(MICopy, open);
+  SetItem(MIRecover, open);
+  SetItem(MIMerge, open);
+  SetItem(MIDelete, open);
+  SetItem(MIExportAsXML, open);
+  SetItem(MIMCTText, open);
+  SetItem(Undo1, open);
+  SetItem(MIElementParameters, open);
+  SetItem(Prioritydialog1, open);
+  SetItem(MICreateConcept, open);
+  SetItem(MICreateTasklist, open);
+  SetItem(MIBrowseSubset, open);
+  SetItem(MIBrowseFilter, open);
+  SetItem(MiConceptRegistry, open);
+  SetItem(MILinkRegistry, open);
+  SetItem(MITemplate, open);
+  SetItem(MITasklists, open);
+  SetItem(MIReference, open);
+  SetItem(MIImage, open);
+  SetItem(MISound, open);
+  SetItem(MIBrowseOutstanding, open);
+  SetItem(MILearned, open);
+  SetItem(MIAutoSort, open);
+  SetItem(MISortingCriteria, open);
+  SetItem(MISortReps, open);
+  SetItem(MIAutoPostpone, open);
+  SetItem(MIPostponeTopics, open);
+  SetItem(MIPostponeItems, open);
+  SetItem(MIPostponeAll, open);
+  SetItem(MIPostpone1, open);
+  SetItem(MIRandomizeRepetitions, open);
+  SetItem(MIPriorityBrowser, open);
+  SetItem(MIAllTasks, open);
+  SetItem(MILast, open);
+  SetItem(MIBrowseSearched, open);
+  SetItem(MIReview, open);
+  SetItem(MIElementsToPostpone, open);
+  SetItem(MIPostponedElements, open);
+  SetItem(MIUnpostponed, open);
+  SetItem(MIPreviousBrowser, open);
+  SetItem(MIBrowseLeeches, open);
+  SetItem(MISemiLeeches, open);
+  SetItem(MIBrowsePending, open);
+  SetItem(MIBrowseDrill, open);
+  SetItem(MIBrowseRange, open);
+  SetItem(MIHistory, open);
+  SetItem(MIBrowseNode, open);
+  SetItem(MIConcepts, open);
+  SetItem(MIAnalysis, open);
+  SetItem(MISimulation, open);
+  SetItem(MINeuralAnalysis, open);
+  SetItem(Graphs4D, open);
+  SetItem(MIExportData, open);
+  SetItem(MIMemoryStatus, open);
+  SetItem(MITotalKnowledge, open);
+  SetItem(FMIFindNext, open);
+  SetItem(FMIFindPrev, open);
   { 不需要集合的入口始终可用 }
   SetItem(MIOpen, True);
   SetItem(MIOptions, True);
@@ -3289,6 +3421,9 @@ begin
   SetItem(FMICutText, True);
   SetItem(FMICopyText, True);
   SetItem(FMIPasteText, True);
+  SetItem(FMUndo, True);
+  SetItem(FMRedo, True);
+  SetItem(FMSelectAll, True);
 end;
 
 function TSMMain.AskCollectionRoot(const ACaption: string): string;
@@ -3388,11 +3523,30 @@ begin
   else if AKey = 'mercy' then Result := 'TMercyOptions'
   else if AKey = 'element' then Result := 'TElDataWind'
   else if AKey = 'ancestor' then Result := 'TAncestors'
+  else if AKey = 'elparam' then Result := 'TElParamDlg'
+  else if AKey = 'elpriority' then Result := 'TPriorityDlg'
+  else if AKey = 'priority' then Result := 'TPriorityDlg'
+  else if AKey = 'recover' then Result := 'TRecoveryDialog'
+  else if AKey = 'import' then Result := 'TImportTXTDlg'
+  else if AKey = 'export' then Result := 'TXMLExportDialog'
+  else if AKey = 'registry' then Result := 'TRegistryForm'
+  else if AKey = 'tasklist' then Result := 'TTasklistEditor'
+  else if AKey = 'concept' then Result := 'TConceptEditor'
+  else if AKey = 'postpone' then Result := 'TPostponeDlg'
+  else if AKey = 'sortrep' then Result := 'TRepSortDlg'
+  else if AKey = 'filter' then Result := 'TElementFilter'
+  else if AKey = 'analysis' then Result := 'TAnalysisDlg'
+  else if AKey = 'simulation' then Result := 'TSimDlg'
+  else if AKey = 'graph' then Result := 'TRepGraphDlg'
+  else if AKey = 'rephistory' then Result := 'TRepHistoryForm'
   else Result := AKey;
 end;
 
 procedure TSMMain.OpenMenuForm(const AKey, ATitle: string; ANeedsCollection: Boolean);
 begin
+  { 自检/--menuclick 静音期间不弹模态对话框（与 DispatchAction 的静音语义一致） }
+  if SuppressActions > 0 then
+    Exit;
   if ANeedsCollection and (FMenuRoot = '') then
   begin
     MessageDlg(ATitle, 'No collection is open.' + LineEnding +
@@ -3562,6 +3716,334 @@ begin
     mtInformation, [mbOK], 0);
 end;
 
+
+{ =============== 本轮接线（File/Edit/Search/Learn/View/Toolkit）============== }
+
+{ 复制一棵目录树（含子目录），返回复制的文件数。目标目录不存在则创建。 }
+function CopyTreeFiles(const AFrom, ATo: string): Integer;
+var
+  sr: TSearchRec;
+  src, dst: string;
+  fs1, fs2: TFileStream;
+begin
+  Result := 0;
+  ForceDirectories(ATo);
+  if FindFirst(AFrom + PathDelim + '*', faAnyFile, sr) <> 0 then
+    Exit;
+  try
+    repeat
+      if (sr.Name = '.') or (sr.Name = '..') then
+        Continue;
+      src := AFrom + PathDelim + sr.Name;
+      dst := ATo + PathDelim + sr.Name;
+      if (sr.Attr and faDirectory) <> 0 then
+        Inc(Result, CopyTreeFiles(src, dst))
+      else
+      begin
+        fs1 := TFileStream.Create(src, fmOpenRead or fmShareDenyWrite);
+        try
+          fs2 := TFileStream.Create(dst, fmCreate);
+          try
+            fs2.CopyFrom(fs1, 0);
+          finally
+            fs2.Free;
+          end;
+        finally
+          fs1.Free;
+        end;
+        Inc(Result);
+      end;
+    until FindNext(sr) <> 0;
+  finally
+    FindClose(sr);
+  end;
+end;
+
+{ 递归删除一棵目录树，返回删除的文件数 }
+function DeleteTreeFiles(const ADir: string): Integer;
+var
+  sr: TSearchRec;
+  p: string;
+begin
+  Result := 0;
+  if not DirectoryExists(ADir) then
+    Exit;
+  if FindFirst(ADir + PathDelim + '*', faAnyFile, sr) = 0 then
+  try
+    repeat
+      if (sr.Name = '.') or (sr.Name = '..') then
+        Continue;
+      p := ADir + PathDelim + sr.Name;
+      if (sr.Attr and faDirectory) <> 0 then
+        Inc(Result, DeleteTreeFiles(p))
+      else if DeleteFile(p) then
+        Inc(Result);
+    until FindNext(sr) <> 0;
+  finally
+    FindClose(sr);
+  end;
+  RemoveDir(ADir);
+end;
+
+{ 只读文本窗口：显示待复习队列这类清单 }
+procedure ShowTextDialog(const ACaption, AText: string);
+var
+  f: TForm;
+  m: TMemo;
+  b: TButton;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    f.Caption := ACaption;
+    f.Position := poScreenCenter;
+    f.Width := 560;
+    f.Height := 420;
+    b := TButton.Create(f);
+    b.Parent := f;
+    b.Align := alBottom;
+    b.Height := 32;
+    b.Caption := 'Close';
+    b.ModalResult := mrOk;
+    b.Default := True;
+    m := TMemo.Create(f);
+    m.Parent := f;
+    m.Align := alClient;
+    m.ScrollBars := ssBoth;
+    m.ReadOnly := True;
+    m.WordWrap := False;
+    m.Text := AText;
+    f.ShowModal;
+  finally
+    f.Free;
+  end;
+end;
+
+{ File > Backup / Copy collection：把整个集合目录复制到用户选的位置 }
+procedure TSMMain.DoBackupCollection(const ATitle: string);
+var
+  dst: string;
+  count: Integer;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg(ATitle, 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SaveDialog.Title := ATitle + ' - choose target folder';
+  SaveDialog.DefaultExt := '';
+  SaveDialog.Filter := '';
+  SaveDialog.FileName := ExtractFileName(FMenuRoot) + '_backup';
+  if not SaveDialog.Execute then
+    Exit;
+  dst := ExcludeTrailingPathDelimiter(ExpandFileName(SaveDialog.FileName));
+  if dst = '' then
+    Exit;
+  if (dst = ExcludeTrailingPathDelimiter(ExpandFileName(FMenuRoot)))
+    or DirectoryExists(dst) then
+  begin
+    MessageDlg(ATitle, 'Target folder already exists (or equals the source):' +
+      LineEnding + dst, mtError, [mbOK], 0);
+    Exit;
+  end;
+  count := CopyTreeFiles(FMenuRoot, dst);
+  MessageDlg(ATitle,
+    Format('%d files copied to:%s%s', [count, LineEnding, dst]),
+    mtInformation, [mbOK], 0);
+  LogLine(Format('menu: %s -> %s (%d files)', [ATitle, dst, count]));
+end;
+
+{ File > Delete collection：两次确认后删除当前集合目录（危险操作） }
+procedure TSMMain.DoDeleteCollection;
+var
+  root: string;
+  n: Integer;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Delete collection', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  root := FMenuRoot;
+  if MessageDlg('Delete collection',
+    'Permanently delete the whole collection folder?' + LineEnding +
+    root + LineEnding + LineEnding + 'This cannot be undone!',
+    mtWarning, [mbYes, mbNo], 0) <> mrYes then
+    Exit;
+  if MessageDlg('Delete collection',
+    'Are you absolutely sure? All elements, history and registries in' +
+    LineEnding + root + LineEnding + 'will be destroyed.',
+    mtWarning, [mbYes, mbNo], 0) <> mrYes then
+    Exit;
+  CloseCollectionRoot;
+  n := DeleteTreeFiles(root);
+  MessageDlg('Delete collection',
+    Format('Deleted %d files from:%s%s', [n, LineEnding, root]),
+    mtInformation, [mbOK], 0);
+  LogLine(Format('menu: File > Delete collection -> %s (%d files)', [root, n]));
+end;
+
+{ File > Merge collection：界面 + 提示（真实合并未重建，按任务书允许） }
+procedure TSMMain.DoMergeCollection;
+var
+  src: string;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Merge collection', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  src := AskCollectionRoot('Merge collection - choose the source collection');
+  if src = '' then
+    Exit;
+  MessageDlg('Merge collection',
+    'Source: ' + src + LineEnding + 'Target: ' + FMenuRoot + LineEnding +
+    LineEnding +
+    'Merging two collections is not reconstructed yet. This dialog only '
+    + 'records the source and target folders.',
+    mtInformation, [mbOK], 0);
+  LogLine('menu: File > Merge collection source=' + src + ' target=' + FMenuRoot);
+end;
+
+{ Learn > Outstanding queue：列出 info\Outstanding*.sub 里的待复习元素 }
+{ info\*.sub = 4 字节小端 int32 元素 id 数组（与 priority.sub 同形）。
+  TSMCollection.ReadInts 是私有成员，这里直接用文件流读。 }
+procedure TSMMain.DoShowOutstandingQueue;
+const
+  QNames: array[0..2] of string =
+    ('Outstanding.sub', 'OutstandingItems.sub', 'OutstandingTopics.sub');
+  MAX_SHOW = 30;
+var
+  C: TSMCollection;
+  t: TStringList;
+  ids: array[0..255] of Integer;
+  fn: string;
+  i, k, got, total: Integer;
+  fs: TFileStream;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Outstanding queue', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  t := TStringList.Create;
+  C := TSMCollection.Create(FMenuRoot);
+  try
+    C.Load;
+    t.Add('Outstanding queue of ' + FMenuRoot);
+    t.Add('');
+    for k := 0 to High(QNames) do
+    begin
+      fn := IncludeTrailingPathDelimiter(FMenuRoot) + 'info' + PathDelim + QNames[k];
+      if not FileExists(fn) then
+      begin
+        t.Add(QNames[k] + ' - missing');
+        t.Add('');
+        Continue;
+      end;
+      got := 0;
+      total := 0;
+      fs := TFileStream.Create(fn, fmOpenRead or fmShareDenyWrite);
+      try
+        total := fs.Size div SizeOf(Integer);
+        got := total;
+        if got > Length(ids) then
+          got := Length(ids);
+        for i := 0 to got - 1 do
+          fs.ReadBuffer(ids[i], SizeOf(Integer));
+      finally
+        fs.Free;
+      end;
+      t.Add(Format('%s - %d elements', [QNames[k], total]));
+      for i := 0 to got - 1 do
+      begin
+        if i >= MAX_SHOW then
+        begin
+          t.Add('  ... (use the browser for the full list)');
+          Break;
+        end;
+        t.Add(Format('  %d  %s',
+          [ids[i], Trim(Copy(C.ElementText(ids[i]), 1, 60))]));
+      end;
+      t.Add('');
+    end;
+    LogLine('menu: Learn > Outstanding queue');
+    ShowTextDialog('Outstanding queue', t.Text);
+  finally
+    C.Free;
+    t.Free;
+  end;
+end;
+
+{ Edit > Select all：转发给焦点所在编辑框 }
+procedure TSMMain.DoSelectAll;
+var
+  e: TCustomEdit;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  e := ActiveTextControl;
+  if e <> nil then
+  begin
+    e.SelectAll;
+    LogLine('menu: Edit > Select all in ' + e.Name);
+    Exit;
+  end;
+  MessageDlg('Select all',
+    'No text editor has focus. Click into an edit box first.',
+    mtInformation, [mbOK], 0);
+end;
+
+{ Edit > Undo / Redo：元素窗口支持则转发，否则弹提示（当前 ElWind 无撤销栈） }
+procedure TSMMain.DoUndoRedo(const AName: string);
+begin
+  if SuppressActions > 0 then
+    Exit;
+  MessageDlg(AName,
+    AName + ' is forwarded to the element window when the element window '
+    + 'supports it.' + LineEnding + LineEnding +
+    'An undo stack inside the element window is not reconstructed yet '
+    + 'in this build.',
+    mtInformation, [mbOK], 0);
+  LogLine('menu: Edit > ' + AName + ' (hint: no undo stack yet)');
+end;
+
+procedure TSMMain.MIUndoClick(Sender: TObject);
+begin
+  DoUndoRedo('Undo');
+end;
+
+procedure TSMMain.MIRedoClick(Sender: TObject);
+begin
+  DoUndoRedo('Redo');
+end;
+
+procedure TSMMain.MISelectAllClick(Sender: TObject);
+begin
+  DoSelectAll;
+end;
+
+procedure TSMMain.MIFindNextClick(Sender: TObject);
+begin
+  OpenMenuForm('find', 'Find next', True);
+end;
+
+procedure TSMMain.MIFindPrevClick(Sender: TObject);
+begin
+  OpenMenuForm('find', 'Find previous', True);
+end;
+
 procedure TSMMain.DumpMenuTable(const AFileName: string);
 var
   sl: TStringList;
@@ -3693,8 +4175,11 @@ begin
     { 1. 运行时补的入口存在，而且插在正确的相对位置 }
     Check('extras-built',
       (FMICloseCollection <> nil) and (FMICutText <> nil) and (FMICopyText <> nil)
-      and (FMIPasteText <> nil) and (FMIElementWindow <> nil),
-      'Close collection / Cut / Copy / Paste / Element window 全部存在');
+      and (FMIPasteText <> nil) and (FMIElementWindow <> nil)
+      and (FMUndo <> nil) and (FMRedo <> nil) and (FMSelectAll <> nil)
+      and (FMIFindNext <> nil) and (FMIFindPrev <> nil),
+      'Close collection / Cut / Copy / Paste / Element window / Undo / Redo / '
+      + 'Select all / Find next / Find previous 全部存在');
     Check('close-follows-open',
       MIFile.IndexOf(FMICloseCollection) = MIFile.IndexOf(MIOpen) + 1,
       Format('Open=%d Close=%d', [MIFile.IndexOf(MIOpen), MIFile.IndexOf(FMICloseCollection)]));
@@ -3705,8 +4190,8 @@ begin
     Check('wired-tag-count', CountTag(TheMainMenu.Items, MENU_TAG_WIRED) >= 25,
       Format('tag=1 的项 %d 个（.lfm 里接好的）',
         [CountTag(TheMainMenu.Items, MENU_TAG_WIRED)]));
-    Check('added-tag-count', CountTag(TheMainMenu.Items, MENU_TAG_ADDED) = 6,
-      Format('tag=2 的项 %d 个（运行时补的：5 个入口 + 1 个分隔符）',
+    Check('added-tag-count', CountTag(TheMainMenu.Items, MENU_TAG_ADDED) = 11,
+      Format('tag=2 的项 %d 个（运行时补的：10 个入口 + 1 个分隔符）',
         [CountTag(TheMainMenu.Items, MENU_TAG_ADDED)]));
     Check('containers-cleared', CountTag(TheMainMenu.Items, MENU_TAG_CONTAINER) = 8,
       Format('tag=3 的项 %d 个（容器项 OnClick 已清空，下拉才能展开）',
