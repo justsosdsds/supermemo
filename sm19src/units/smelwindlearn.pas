@@ -1357,6 +1357,7 @@ var
   oldInfo, newInfo: TSMSchedInfo;
   lastRep: TDateTime;
   repNo, effGrade: Integer;
+  histRow: Integer;          { LrnCommitWithHistory 返回的新 +40 值（1-based） }
 begin
   FillChar(AResult, SizeOf(AResult), 0);
   AResult.Grade := ASMGrade;
@@ -1448,21 +1449,27 @@ begin
       Exit;
     end;
     newInfo := ReadSchedInfo(newRec);
-    if not CommitElementRec(AColl.Root, ASlot, newRec, err) then
+
+    { 3) 重复历史
+          2026-12-02：Item 路径也改走 LrnCommitWithHistory ——
+          原来的 CommitElementRec + AppendHistoryRecord 两步里，
+          AppendHistoryRecord **从不写 +40**（agent-29 发现），
+          导致 Item 每次评分后 +40 都是陈旧的。
+          LrnCommitWithHistory 把「ElementInfo 换这条记录（含 +40）」
+          和「RepetitionHistory 追加一条」放进同一次两阶段提交。 }
+    if LrnCommitWithHistory(AColl, ASlot, newRec, newInfo.Reps, effGrade,
+      histRow, err) then
+      LearnNote(Format('  RepetitionHistory.dat += id=%d rep=%d SMgrade=%d when=%s ' +
+        '(+40 -> %d)',
+        [ASlot, newInfo.Reps, effGrade,
+         FormatDateTime('yyyy-mm-dd hh:nn:ss', Now), histRow]))
+    else
     begin
       AResult.Error := err;
       AResult.Description := desc;
-      LrnMsg(AForm, mtError, '写盘失败：' + err);
+      LrnMsg(AForm, mtError, '写重复历史失败：' + err);
       Exit;
     end;
-
-    { 3) 重复历史（两条都写：39 字节的 RepetitionHistory + 当天 *.sub）
-          +24 = 原始 SM 5 档（原版行为） }
-    if AppendHistoryRecord(AColl, ASlot, newInfo.Reps, Now, effGrade, err) then
-      LearnNote(Format('  RepetitionHistory.dat += id=%d rep=%d SMgrade=%d when=%s',
-        [ASlot, newInfo.Reps, effGrade, FormatDateTime('yyyy-mm-dd hh:nn:ss', Now)]))
-    else
-      LearnNote('  RepetitionHistory.dat skipped: ' + err);
   end;
 
   AResult.OldInfo := oldInfo;

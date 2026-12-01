@@ -250,6 +250,26 @@ begin
     Result := t + 1.0;
 end;
 
+{ 该元素在 RepetitionHistory.dat 里的**最后一行是文件里的第几行**（1-based）。
+  注意：+40 存的是**绝对行号**，不是「该元素自己有几次记录」。
+  证据（REMEMBER_SCHEDULE_QUEUE.md §3.7）：EXTEST slot2 的历史行是文件第 3、4 行，
+  它的 +40 = 4（最后一行），而不是 2。 }
+function LastHistoryRowOf(const ARoot: string; ASlot: Integer): Integer;
+var
+  data: TBytes;
+  n, i, off: Integer;
+begin
+  Result := 0;
+  data := ReadAll(InfoPath(ARoot) + 'RepetitionHistory.dat');
+  n := Length(data) div SM_HISTORY_SIZE;
+  for i := 0 to n - 1 do
+  begin
+    off := i * SM_HISTORY_SIZE;
+    if I32At(data, off) = ASlot then
+      Result := i + 1;          { 保留最大的那个 = 最后一行 }
+  end;
+end;
+
 function LapsesInHistory(const ARoot: string; ASlot: Integer): Integer;
 var
   data: TBytes;
@@ -451,6 +471,7 @@ var
   res: TLearnGradeResult;
   n, id, hgrade, hrep: Integer;
   afOld, afWant, ivWant: Double;
+  HistRowsOf: Integer;
 begin
   Result := False;
   data := ReadAll(InfoPath(ARoot) + 'ElementInfo.dat');
@@ -477,11 +498,21 @@ begin
   Rep.Note('  ' + desc);
   Rep.Note('  changed offsets: ' + DiffOffsets(before, after, n));
 
-  Rep.Check('only +12,+13,+16,+17,+28..+39 changed', DiffOffsets(before, after, n),
+  Rep.Check('only +12,+13,+16,+17,+28..+43 changed', DiffOffsets(before, after, n),
     OnlyInSet(DiffOffsets(before, after, n),
-      '12,13,16,17,28,29,30,31,32,33,34,35,36,37,38,39'));
+      { +40..+43 是 2026-12-02 新加的：Item 路径改成 LrnCommitWithHistory 后
+        会正确更新 +40（下一条/最后一条重复历史行号）。
+        旧实现用 AppendHistoryRecord，从不写 +40，所以这里原来没列它。 }
+      '12,13,16,17,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43'));
   Rep.Check('+12 reps == old+1', Format('%d', [WordAt(after, SM_REPS_OFFSET)]),
     WordAt(after, SM_REPS_OFFSET) = APreInfo.Reps + 1);
+
+  { 2026-12-02 新加：+40 必须等于「该元素在 RepetitionHistory 里的最后一行」。
+    旧实现用 AppendHistoryRecord，从不写 +40，所以这条以前根本测不出来。 }
+  HistRowsOf := LastHistoryRowOf(ARoot, ASlot);
+  Rep.Check('+40 == last RepetitionHistory row of this element',
+    Format('+40=%d rows=%d', [I32At(after, SM_HISTORY_INDEX_OFFSET), HistRowsOf]),
+    I32At(after, SM_HISTORY_INDEX_OFFSET) = HistRowsOf);
 
   if AGrade = LRN_BAD then
     ivWant := 1
