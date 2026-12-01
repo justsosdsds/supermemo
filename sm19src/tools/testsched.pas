@@ -25,7 +25,7 @@ program testsched;
 {$mode objfpc}{$H+}
 
 uses
-  Classes, SysUtils, DateUtils, smnumcodec, smfsrs, smsched;
+  Classes, SysUtils, DateUtils, smnumcodec, smfsrs, smsched, smrealfactor;
 
 const
   SRC_DEFAULT = 'C:\supermemo\systems\EXTEST';
@@ -462,7 +462,7 @@ var
   bad: Boolean;
   W: TFSRSWeights;
   st: TFSRSState;
-  expS, expD, expI: Double;
+  expS, expD, expI, expAF: Double;
   lastMap: TStringList;
   idx: Integer;
   lastDay, nextDay: TDateTime;
@@ -591,18 +591,24 @@ begin
       Fail(Format('AF %.6g outside [%.1f, %.1f]', [newInfo.AF, AF_MIN, AF_MAX]));
 
     { 独立复算：S 从旧 interval 反推，D 从旧 AF 反推，然后跑一遍 FSRS }
-    W := DefaultWeights;
-    expS := FsrsIntervalToStability(info.Interval, W);
-    expD := AFToDifficulty(info.AF);
-    st := FsrsStateOfStability(expS, expD);
-    st.Reps := info.Reps;
-    st := FsrsReview(st, info.Interval, gGood, W);
-    expI := FsrsNextInterval(st, W);
+    { 2026-12-01：ApplyReview 已从 FSRS 换成原版真实公式（smrealfactor）。
+      所以这里不再拿 FSRS 复算，而是用同一套公式独立重算一遍：
+        interval = ceil(old * AF_before)，Bad 一律回 1
+        AF'      = 1.2 + (AF - 1.2) * F(grade) }
+    expI := NominalInterval(Round(info.Interval),
+      info.AF, SM_GRADE_GOOD);
     if Abs(expI - newInfo.Interval) < 1e-9 then
-      Ok(Format('interval matches an independent FSRS recompute (%.0f days, S=%.6f D=%.4f)',
-        [expI, st.Stability, st.Difficulty]))
+      Ok(Format('interval matches the real SM-19 formula (ceil(%g x %g) = %.0f days)',
+        [info.Interval, info.AF, expI]))
     else
       Fail(Format('interval %.4g != recomputed %.4g', [newInfo.Interval, expI]));
+
+    { AF 也要对得上：注意 AF 有 1.2 的下界 }
+    expAF := NextAF(info.AF, SM_GRADE_GOOD);
+    if Abs(expAF - newInfo.AF) < 1e-9 then
+      Ok(Format('AF matches 1.2 + (AF-1.2)*F(4) = %.10g', [expAF]))
+    else
+      Fail(Format('AF %.10g != recomputed %.10g', [newInfo.AF, expAF]));
 
     { 10 个允许变的字节之外必须一模一样 }
     bad := False;

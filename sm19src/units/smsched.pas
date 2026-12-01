@@ -54,7 +54,7 @@ unit smsched;
 interface
 
 uses
-  Classes, SysUtils, DateUtils, smnumcodec, smfsrs;
+  Classes, SysUtils, DateUtils, smnumcodec, smfsrs, smrealfactor;
 
 const
   { 元素记录长度 }
@@ -363,9 +363,9 @@ function ApplyReviewAt(const Rec: TBytes; Grade: TFSRSGrade; Today: TDateTime;
   LastReview: TDateTime; out NewRec: TBytes; out Description: string): Boolean;
 var
   info, outInfo: TSMSchedInfo;
-  W: TFSRSWeights;
-  st: TFSRSState;
-  elapsed, r, iv, s0, d0: Double;
+  iv: Double;
+  afBefore, newAF: Double;
+  grade5: Integer;
   mode: string;
 begin
   NewRec := nil;
@@ -377,50 +377,51 @@ begin
   end;
 
   info := ReadSchedInfo(Rec);
-  W := DefaultWeights;
 
-  if (info.Reps <= 0) or (info.Interval <= 0.0) then
-  begin
-    { 第一次复习，或旧数据里没有 interval }
-    st := FsrsInitial(Grade, W, Today);
-    mode := 'initial';
-  end
+  { 2026-12-01：不再走 FSRS。改用原版实测公式（smrealfactor）：
+      AF'      = 1.2 + (AF - 1.2) * F(grade)     与实测差 ~1e-12
+      interval = ceil(old * AF_before)，Bad 一律回 1 天
+    grade 传进来是 TFSRSGrade，映射到原版五档：
+      gAgain -> 1 (Bad)  gHard -> 3 (Pass)  gGood -> 4 (Good)  gEasy -> 5 (Great)
+    注意 TFSRSGrade 只有 4 档，所以从外部进来时 Fail(2) 用不到；
+    smelwindlearn 走的是五档接口，直接用 1..5。 }
+  case Grade of
+    gAgain: grade5 := SM_GRADE_BAD;
+    gHard:  grade5 := SM_GRADE_PASS;
+    gGood:  grade5 := SM_GRADE_GOOD;
   else
-  begin
-    s0 := FsrsIntervalToStability(info.Interval, W);
-    d0 := AFToDifficulty(info.AF);
-    st := FsrsStateOfStability(s0, d0);
-    st.Reps := info.Reps;
-    st.Lapses := 0;                    { 记录里没有 lapses，从 0 开始累计 }
-
-    if LastReview > 0.0 then
-      elapsed := (Today - LastReview) * 1.0      { TDateTime 的天数差 }
-    else
-      elapsed := info.Interval;                  { 用排定的间隔近似 }
-    if elapsed < 0.0 then
-      elapsed := 0.0;
-
-    r := FsrsRetrievabilityW(st, elapsed, W);
-    st := FsrsReview(st, elapsed, Grade, W);
-    mode := Format('review R=%.4f', [r]);
+    grade5 := SM_GRADE_BRIGHT;
   end;
 
-  iv := FsrsNextInterval(st, W);
+  afBefore := info.AF;
+  if afBefore <= 0.0 then
+    afBefore := SM_AF_BASE;          { 未初始化：按 AF 下界起步 }
+
+  if (info.Reps <= 0) or (info.Interval <= 0.0) then
+    mode := 'initial'
+  else
+    mode := 'review';
+
+  iv := NominalInterval(Round(info.Interval), afBefore, grade5);
+  newAF := NextAF(afBefore, grade5);
 
   outInfo := info;
-  outInfo.Reps := st.Reps;
+  outInfo.Reps := info.Reps + 1;
   outInfo.Interval := iv;
-  outInfo.AF := DifficultyToAF(st.Difficulty);
+  outInfo.AF := newAF;
+  outInfo.Ratio := 0.0;
+  if info.Interval > 0.0 then
+    outInfo.Ratio := iv / info.Interval;
   outInfo.LastReview := Today;
   outInfo.HasLastReview := True;
 
   NewRec := WriteSchedInfo(Rec, outInfo);
 
   Description := Format
-    ('%s %s: reps %d->%d  interval %.4g->%.4g d  AF %.6g->%.6g (D %.4f)  ' +
-     'S=%.6f  lapses=%d',
-    [mode, GradeName(Grade), info.Reps, outInfo.Reps, info.Interval, iv,
-     info.AF, outInfo.AF, st.Difficulty, st.Stability, st.Lapses]);
+    ('%s %s(grade=%d): reps %d->%d  interval %.4g->%.4g d  ' +
+     'AF %.10g->%.10g  ratio %.4g',
+    [mode, GradeName(Grade), grade5, info.Reps, outInfo.Reps,
+     info.Interval, iv, info.AF, outInfo.AF, outInfo.Ratio]);
   Result := True;
 end;
 
