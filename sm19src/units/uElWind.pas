@@ -1163,7 +1163,10 @@ implementation
 uses
   smsettings, smelwindcomp, smelwindtmpl, uSMMain,
   smcomponwr, smtextreg, smwrite, smelwindlearn, smelwindfmt,
-  smelwindedit;
+  smelwindedit,
+  { W4：Remember / Reschedule / Queue 三命令走 smcommands（R2 实测语义），
+    间隔由原版那个 TGetIntervalDlg 问（Remember 1..1825 / Reschedule 1..43800）。 }
+  smcommands, smsched, uGetIntervalDlg;
 
 type
   { Q4：一个运行时绘制的媒体组件（image / shape）。
@@ -2934,13 +2937,56 @@ begin
 end;
 
 procedure TElWind.MIJumpIntervalClick(Sender: TObject);
+const
+  RESCHED_MIN = 1;                          { Reschedule 的下限（Remember 用 1..1825） }
 var
-  nslot: Integer;
+  days, oldIv: Integer;
+  msg: string;
+  st: TLearnPanelState;
 begin
-  { 学习面板 / 学习菜单：Reschedule —— 实现在 smelwindlearn }
-  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_RESCHEDULE, nslot);
-  if nslot > 0 then
-    ShowElement(nslot);
+  { 自检 / --menuclick 静默期间不能弹模态对话框，否则会把菜单自检卡死。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIJumpIntervalClick');
+    Exit;
+  end;
+  { W4：Reschedule（原版 Ctrl+J）。
+    实测语义（REMEMBER_SCHEDULE_QUEUE.md §4）：
+      弹 TGetIntervalDlg「Interval [1..43800]」
+      -> +16=N、+34=N、+49=1、+53=1、repetitions=N+1、priority 队尾
+      -> AF / reps / +20 / +48 不动，不记历史、不动 workload
+    实现落在 smcommands.Reschedule。 }
+  if FCollection = nil then
+  begin
+    MessageDlg('Reschedule', '请先打开一个集合。', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if FCurrentSlot < 1 then
+  begin
+    MessageDlg('Reschedule', '没有当前元素。', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+
+  oldIv := RESCHED_MIN;
+  if LearnStateOf(FCollection, FCurrentSlot, st) then
+    oldIv := Round(st.Interval);
+  if oldIv < RESCHED_MIN then
+    oldIv := RESCHED_MIN;
+  if oldIv > SM_CMD_RESCHED_MAX then
+    oldIv := SM_CMD_RESCHED_MAX;
+
+  if not AskIntervalDays(Self, 'Reschedule',
+    RESCHED_MIN, SM_CMD_RESCHED_MAX, oldIv, days) then
+    Exit;                                   { 用户取消 }
+
+  if not smcommands.Reschedule(FCollection, FCurrentSlot, days, msg) then
+  begin
+    MessageDlg('Reschedule 失败', msg, mtError, [mbOK], 0);
+    WiredAction(Sender, 'MIJumpIntervalClick');
+    Exit;
+  end;
+
+  ShowElement(FCurrentSlot);
   LearnRefresh(Self, FCollection, FCurrentSlot);
   WiredAction(Sender, 'MIJumpIntervalClick');
 end;
@@ -3338,8 +3384,38 @@ begin
 end;
 
 procedure TElWind.MIQueueExtractionClick(Sender: TObject);
+var
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIQueueExtractionClick');
+
+  { 自检 / --menuclick 静默期间不能弹模态对话框，否则会把菜单自检卡死。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIQueueExtractionClick');
+    Exit;
+  end;
+  { W4：Queue extract（原版 Reading 菜单，无快捷键）。
+    实测语义（REMEMBER_SCHEDULE_QUEUE.md §5）：
+      只把元素标成 pending：+1=0、+12=0、+16=0、+34=0、+40=0
+      不写 repetitions.dat / workload.dat；只 priority.sub -> 队尾
+    实现落在 smcommands.QueueElement。 }
+  if (FCollection = nil) or (FCurrentSlot < 1) then
+  begin
+    MessageDlg('Queue extract', '没有当前元素。', mtInformation, [mbOK], 0);
+    WiredAction(Sender, 'MIQueueExtractionClick');
+    Exit;
+  end;
+
+  if not smcommands.QueueElement(FCollection, FCurrentSlot, msg) then
+  begin
+    MessageDlg('Queue extract 失败', msg, mtError, [mbOK], 0);
+    WiredAction(Sender, 'MIQueueExtractionClick');
+    Exit;
+  end;
+
+  ShowElement(FCurrentSlot);
+  LearnRefresh(Self, FCollection, FCurrentSlot);
+  WiredAction(Sender, 'MIQueueExtractionClick');
 end;
 
 procedure TElWind.MIRTLClick(Sender: TObject);
@@ -3375,12 +3451,46 @@ end;
 
 procedure TElWind.MIRememberClick(Sender: TObject);
 var
-  nslot: Integer;
+  days: Integer;
+  msg: string;
 begin
-  { 学习面板 / 学习菜单：Remember —— 实现在 smelwindlearn }
-  LearnAction(Self, FCollection, FCurrentSlot, LRN_ACT_REMEMBER, nslot);
-  if nslot > 0 then
-    ShowElement(nslot);
+
+  { 自检 / --menuclick 静默期间不能弹模态对话框，否则会把菜单自检卡死。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRememberClick');
+    Exit;
+  end;
+  { W4：Remember（原版 Ctrl+M）。
+    实测语义（REMEMBER_SCHEDULE_QUEUE.md §3）：
+      弹 TGetIntervalDlg「Interval [1..1825]」（默认 1）
+      -> +1=1、+12=1、+16=N、+20=now、+34=N、+40=新历史行号
+      -> history +1 行、repetitions=N+1、workload 到期日 +1、priority 队尾
+      已排程的元素会先被重置为 pending 再排程（实测行为）。
+    实现落在 smcommands.Remember。 }
+  if FCollection = nil then
+  begin
+    MessageDlg('Remember', '请先打开一个集合。', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if FCurrentSlot < 1 then
+  begin
+    MessageDlg('Remember', '没有当前元素。', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+
+  if not AskIntervalDays(Self, 'Remember',
+    SM_CMD_REMEMBER_MIN, SM_CMD_REMEMBER_MAX, SM_CMD_REMEMBER_MIN, days) then
+    Exit;                                   { 用户取消 }
+
+  if not smcommands.Remember(FCollection, FCurrentSlot, days, msg) then
+  begin
+    MessageDlg('Remember 失败', msg, mtError, [mbOK], 0);
+    WiredAction(Sender, 'MIRememberClick');
+    Exit;
+  end;
+
+  ShowElement(FCurrentSlot);
   LearnRefresh(Self, FCollection, FCurrentSlot);
   WiredAction(Sender, 'MIRememberClick');
 end;
