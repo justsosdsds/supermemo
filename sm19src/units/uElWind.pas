@@ -1162,7 +1162,8 @@ implementation
 
 uses
   smsettings, smelwindcomp, smelwindtmpl, uSMMain,
-  smcomponwr, smtextreg, smwrite, smelwindlearn, smelwindfmt;
+  smcomponwr, smtextreg, smwrite, smelwindlearn, smelwindfmt,
+  smelwindedit;
 
 type
   { Q4：一个运行时绘制的媒体组件（image / shape）。
@@ -1372,7 +1373,9 @@ end;
 
 procedure TElWind.Cancelalarm1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Cancelalarm1Click');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'Cancelalarm1Click') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'Cancelalarm1Click');
 end;
 
 procedure TElWind.Changeroot1Click(Sender: TObject);
@@ -1382,7 +1385,9 @@ end;
 
 procedure TElWind.Choosemusic1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Choosemusic1Click');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'Choosemusic1Click') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'Choosemusic1Click');
 end;
 
 procedure TElWind.Clear1Click(Sender: TObject);
@@ -1515,7 +1520,9 @@ end;
 
 procedure TElWind.ElementMenuPopup(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ElementMenuPopup');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'ElementMenuPopup') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'ElementMenuPopup');
 end;
 
 procedure TElWind.Email1Click(Sender: TObject);
@@ -1578,7 +1585,9 @@ end;
 
 procedure TElWind.FilesPopup(Sender: TObject);
 begin
-  DispatchAction(Sender, 'FilesPopup');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'FilesPopup') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'FilesPopup');
 end;
 
 procedure TElWind.FindBtnClick(Sender: TObject);
@@ -1820,12 +1829,16 @@ end;
 
 procedure TElWind.InvCancelgrade1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvCancelgrade1Click');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'InvCancelgrade1Click') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'InvCancelgrade1Click');
 end;
 
 procedure TElWind.InvSelectAll1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvSelectAll1Click');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'InvSelectAll1Click') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'InvSelectAll1Click');
 end;
 
 procedure TElWind.LastElement1Click(Sender: TObject);
@@ -1992,7 +2005,9 @@ end;
 
 procedure TElWind.MIApplydefaultlayoutClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIApplydefaultlayoutClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIApplydefaultlayoutClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIApplydefaultlayoutClick');
 end;
 
 procedure TElWind.MIAuthorClick(Sender: TObject);
@@ -2002,42 +2017,58 @@ end;
 
 procedure TElWind.MIAutoPlayClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAutoPlayClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIAutoPlayClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIAutoPlayClick');
 end;
 
 procedure TElWind.MIBackgroundClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBackgroundClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIBackgroundClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIBackgroundClick');
 end;
 
 procedure TElWind.MIBckgArrangementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBckgArrangementClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIBckgArrangementClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIBckgArrangementClick');
 end;
 
 procedure TElWind.MIBckgCenterClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBckgCenterClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIBckgCenterClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIBckgCenterClick');
 end;
 
 procedure TElWind.MIBckgDeleteClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBckgDeleteClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIBckgDeleteClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIBckgDeleteClick');
 end;
 
 procedure TElWind.MIBckgStretchClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBckgStretchClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIBckgStretchClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIBckgStretchClick');
 end;
 
 procedure TElWind.MIBckgTileClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBckgTileClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIBckgTileClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIBckgTileClick');
 end;
 
 procedure TElWind.MIBckgTopLeftClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBckgTopLeftClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIBckgTopLeftClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIBckgTopLeftClick');
 end;
 
 procedure TElWind.MIBestForgettingIndexClick(Sender: TObject);
@@ -2059,7 +2090,9 @@ end;
 
 procedure TElWind.MIBrowserMenuClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowserMenuClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIBrowserMenuClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIBrowserMenuClick');
 end;
 
 procedure TElWind.MIButtonsPanelClick(Sender: TObject);
@@ -2114,7 +2147,9 @@ end;
 
 procedure TElWind.MIClearReadPointClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIClearReadPointClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIClearReadPointClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIClearReadPointClick');
 end;
 
 procedure TElWind.MIClickPlayClick(Sender: TObject);
@@ -2129,7 +2164,9 @@ end;
 
 procedure TElWind.MICommanderClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICommanderClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICommanderClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICommanderClick');
 end;
 
 procedure TElWind.MICommentClick(Sender: TObject);
@@ -2139,12 +2176,16 @@ end;
 
 procedure TElWind.MICompColorClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICompColorClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICompColorClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICompColorClick');
 end;
 
 procedure TElWind.MICompModeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICompModeClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICompModeClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICompModeClick');
 end;
 
 procedure TElWind.MIComponentMenuClick(Sender: TObject);
@@ -2158,7 +2199,9 @@ end;
 
 procedure TElWind.MIComponentPasteClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIComponentPasteClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIComponentPasteClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIComponentPasteClick');
 end;
 
 procedure TElWind.MICompressImageClick(Sender: TObject);
@@ -2173,7 +2216,9 @@ end;
 
 procedure TElWind.MIConceptClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIConceptClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIConceptClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIConceptClick');
 end;
 
 procedure TElWind.MIConceptMapClick(Sender: TObject);
@@ -2208,32 +2253,44 @@ end;
 
 procedure TElWind.MICopyClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICopyClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICopyClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICopyClick');
 end;
 
 procedure TElWind.MICopyComponentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICopyComponentClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICopyComponentClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICopyComponentClick');
 end;
 
 procedure TElWind.MICopyCutPasteClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICopyCutPasteClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICopyCutPasteClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICopyCutPasteClick');
 end;
 
 procedure TElWind.MICopyElementSourceClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICopyElementSourceClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICopyElementSourceClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICopyElementSourceClick');
 end;
 
 procedure TElWind.MICopyPathClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICopyPathClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICopyPathClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICopyPathClick');
 end;
 
 procedure TElWind.MICopyQAClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICopyQAClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICopyQAClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICopyQAClick');
 end;
 
 procedure TElWind.MICopyReferencesClick(Sender: TObject);
@@ -2243,22 +2300,30 @@ end;
 
 procedure TElWind.MICopyTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICopyTextClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICopyTextClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICopyTextClick');
 end;
 
 procedure TElWind.MICopyTextsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICopyTextsClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICopyTextsClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICopyTextsClick');
 end;
 
 procedure TElWind.MICopyToClipboardClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICopyToClipboardClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICopyToClipboardClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICopyToClipboardClick');
 end;
 
 procedure TElWind.MICopyTranscriptionClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICopyTranscriptionClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICopyTranscriptionClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICopyTranscriptionClick');
 end;
 
 procedure TElWind.MICreateConceptClick(Sender: TObject);
@@ -2278,7 +2343,9 @@ end;
 
 procedure TElWind.MICutClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICutClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MICutClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICutClick');
 end;
 
 procedure TElWind.MIDateRefClick(Sender: TObject);
@@ -2312,7 +2379,9 @@ end;
 
 procedure TElWind.MIDefaultColorClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDefaultColorClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIDefaultColorClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIDefaultColorClick');
 end;
 
 procedure TElWind.MIDefaultFontClick(Sender: TObject);
@@ -2338,12 +2407,16 @@ end;
 
 procedure TElWind.MIDeleteAfterTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteAfterTextClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIDeleteAfterTextClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIDeleteAfterTextClick');
 end;
 
 procedure TElWind.MIDeleteBeforeCursorClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteBeforeCursorClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIDeleteBeforeCursorClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIDeleteBeforeCursorClick');
 end;
 
 procedure TElWind.MIDeleteComponentClick(Sender: TObject);
@@ -2362,17 +2435,23 @@ end;
 
 procedure TElWind.MIDeleteContentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteContentClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIDeleteContentClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIDeleteContentClick');
 end;
 
 procedure TElWind.MIDeleteElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteElementClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIDeleteElementClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIDeleteElementClick');
 end;
 
 procedure TElWind.MIDeleteFileClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteFileClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIDeleteFileClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIDeleteFileClick');
 end;
 
 procedure TElWind.MIDeleteHyperlinkClick(Sender: TObject);
@@ -2500,12 +2579,16 @@ end;
 
 procedure TElWind.MIEMailClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEMailClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIEMailClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIEMailClick');
 end;
 
 procedure TElWind.MIEMailElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEMailElementClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIEMailElementClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIEMailElementClick');
 end;
 
 procedure TElWind.MIEMailFAQClick(Sender: TObject);
@@ -2521,7 +2604,9 @@ end;
 
 procedure TElWind.MIEditFileClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditFileClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIEditFileClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIEditFileClick');
 end;
 
 procedure TElWind.MIEditFontClick(Sender: TObject);
@@ -2580,12 +2665,16 @@ end;
 
 procedure TElWind.MIElColorClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIElColorClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIElColorClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIElColorClick');
 end;
 
 procedure TElWind.MIElementMenuClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIElementMenuClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIElementMenuClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIElementMenuClick');
 end;
 
 procedure TElWind.MIElementPasteClick(Sender: TObject);
@@ -2595,7 +2684,9 @@ end;
 
 procedure TElWind.MIElementTypeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIElementTypeClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIElementTypeClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIElementTypeClick');
 end;
 
 procedure TElWind.MIEncodeUTF8Click(Sender: TObject);
@@ -2624,12 +2715,16 @@ end;
 
 procedure TElWind.MIFirstChildClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFirstChildClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIFirstChildClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIFirstChildClick');
 end;
 
 procedure TElWind.MIFitAllPicturesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFitAllPicturesClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIFitAllPicturesClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIFitAllPicturesClick');
 end;
 
 procedure TElWind.MIFitComponentSizeClick(Sender: TObject);
@@ -2701,17 +2796,23 @@ end;
 
 procedure TElWind.MIGoToElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIGoToElementClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIGoToElementClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIGoToElementClick');
 end;
 
 procedure TElWind.MIGoToReadPointClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIGoToReadPointClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIGoToReadPointClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIGoToReadPointClick');
 end;
 
 procedure TElWind.MIHighlightClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHighlightClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIHighlightClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIHighlightClick');
 end;
 
 procedure TElWind.MIHyperlinkClick(Sender: TObject);
@@ -2721,7 +2822,9 @@ end;
 
 procedure TElWind.MIIgnoreTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIIgnoreTextClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIIgnoreTextClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIIgnoreTextClick');
 end;
 
 procedure TElWind.MIImageFillClick(Sender: TObject);
@@ -2731,7 +2834,9 @@ end;
 
 procedure TElWind.MIImageMenuClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImageMenuClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIImageMenuClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIImageMenuClick');
 end;
 
 procedure TElWind.MIImageNormalClick(Sender: TObject);
@@ -2741,7 +2846,9 @@ end;
 
 procedure TElWind.MIImageSizeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImageSizeClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIImageSizeClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIImageSizeClick');
 end;
 
 procedure TElWind.MIImageStretchClick(Sender: TObject);
@@ -2756,12 +2863,16 @@ end;
 
 procedure TElWind.MIImportBackgroundClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImportBackgroundClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIImportBackgroundClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIImportBackgroundClick');
 end;
 
 procedure TElWind.MIImportClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImportClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIImportClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIImportClick');
 end;
 
 procedure TElWind.MIImportPicturesClick(Sender: TObject);
@@ -2817,7 +2928,9 @@ end;
 
 procedure TElWind.MIItemClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIItemClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIItemClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIItemClick');
 end;
 
 procedure TElWind.MIJumpIntervalClick(Sender: TObject);
@@ -2834,7 +2947,9 @@ end;
 
 procedure TElWind.MILastChildClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILastChildClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MILastChildClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MILastChildClick');
 end;
 
 procedure TElWind.MILaterTodayClick(Sender: TObject);
@@ -2851,7 +2966,9 @@ end;
 
 procedure TElWind.MILayoutManagerClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILayoutManagerClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MILayoutManagerClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MILayoutManagerClick');
 end;
 
 procedure TElWind.MILearnBranchClick(Sender: TObject);
@@ -2966,12 +3083,16 @@ end;
 
 procedure TElWind.MIMailQAClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIMailQAClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIMailQAClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIMailQAClick');
 end;
 
 procedure TElWind.MIMailTextsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIMailTextsClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIMailTextsClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIMailTextsClick');
 end;
 
 procedure TElWind.MIMemoryStatusClick(Sender: TObject);
@@ -3000,7 +3121,9 @@ end;
 
 procedure TElWind.MIModeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIModeClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIModeClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIModeClick');
 end;
 
 procedure TElWind.MIModifyPriorityClick(Sender: TObject);
@@ -3017,7 +3140,9 @@ end;
 
 procedure TElWind.MIMoveElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIMoveElementClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIMoveElementClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIMoveElementClick');
 end;
 
 procedure TElWind.MINewFontClick(Sender: TObject);
@@ -3036,7 +3161,9 @@ end;
 
 procedure TElWind.MINextElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MINextElementClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MINextElementClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MINextElementClick');
 end;
 
 procedure TElWind.MINextRepetitionSIncClick(Sender: TObject);
@@ -3053,7 +3180,9 @@ end;
 
 procedure TElWind.MINextSiblingClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MINextSiblingClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MINextSiblingClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MINextSiblingClick');
 end;
 
 procedure TElWind.MINoPanelClick(Sender: TObject);
@@ -3090,7 +3219,9 @@ end;
 
 procedure TElWind.MIOptionsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIOptionsClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIOptionsClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIOptionsClick');
 end;
 
 procedure TElWind.MIOutstandingClick(Sender: TObject);
@@ -3107,7 +3238,9 @@ end;
 
 procedure TElWind.MIParentElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIParentElementClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIParentElementClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIParentElementClick');
 end;
 
 procedure TElWind.MIParseHTMLClick(Sender: TObject);
@@ -3141,7 +3274,9 @@ end;
 
 procedure TElWind.MIPathClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPathClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIPathClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIPathClick');
 end;
 
 procedure TElWind.MIPlainTextClick(Sender: TObject);
@@ -3160,7 +3295,9 @@ end;
 
 procedure TElWind.MIPlayButtonTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPlayButtonTextClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIPlayButtonTextClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIPlayButtonTextClick');
 end;
 
 procedure TElWind.MIPostponeClick(Sender: TObject);
@@ -3183,12 +3320,16 @@ end;
 
 procedure TElWind.MIPreviousElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPreviousElementClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIPreviousElementClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIPreviousElementClick');
 end;
 
 procedure TElWind.MIPreviousSiblingClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPreviousSiblingClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIPreviousSiblingClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIPreviousSiblingClick');
 end;
 
 procedure TElWind.MIQueueClozeClick(Sender: TObject);
@@ -3273,12 +3414,16 @@ end;
 
 procedure TElWind.MIRepleatAutoPlayClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRepleatAutoPlayClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIRepleatAutoPlayClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIRepleatAutoPlayClick');
 end;
 
 procedure TElWind.MIReplyToSelectionClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIReplyToSelectionClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIReplyToSelectionClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIReplyToSelectionClick');
 end;
 
 procedure TElWind.MIResetExtractClick(Sender: TObject);
@@ -3311,17 +3456,23 @@ end;
 
 procedure TElWind.MISaveDefaultLayoutClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISaveDefaultLayoutClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MISaveDefaultLayoutClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISaveDefaultLayoutClick');
 end;
 
 procedure TElWind.MISaveFileClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISaveFileClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MISaveFileClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISaveFileClick');
 end;
 
 procedure TElWind.MISaveLayoutClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISaveLayoutClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MISaveLayoutClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISaveLayoutClick');
 end;
 
 procedure TElWind.MISaveToFileClick(Sender: TObject);
@@ -3352,7 +3503,9 @@ end;
 
 procedure TElWind.MIScriptClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIScriptClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIScriptClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIScriptClick');
 end;
 
 procedure TElWind.MISearchAndReplaceClick(Sender: TObject);
@@ -3386,7 +3539,9 @@ end;
 
 procedure TElWind.MISelectAllClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISelectAllClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MISelectAllClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISelectAllClick');
 end;
 
 procedure TElWind.MISelectPreviousComponentsClick(Sender: TObject);
@@ -3407,17 +3562,23 @@ end;
 
 procedure TElWind.MISendElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISendElementClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MISendElementClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISendElementClick');
 end;
 
 procedure TElWind.MISendHTMLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISendHTMLClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MISendHTMLClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISendHTMLClick');
 end;
 
 procedure TElWind.MISendPictureClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISendPictureClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MISendPictureClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISendPictureClick');
 end;
 
 procedure TElWind.MISendToBackClick(Sender: TObject);
@@ -3429,7 +3590,9 @@ end;
 
 procedure TElWind.MISetAlarmClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISetAlarmClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MISetAlarmClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISetAlarmClick');
 end;
 
 procedure TElWind.MISetFIClick(Sender: TObject);
@@ -3446,7 +3609,9 @@ end;
 
 procedure TElWind.MISetReadPointClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISetReadPointClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MISetReadPointClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISetReadPointClick');
 end;
 
 procedure TElWind.MIShowCitationClick(Sender: TObject);
@@ -3483,7 +3648,9 @@ end;
 
 procedure TElWind.MISoundMenuClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISoundMenuClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MISoundMenuClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISoundMenuClick');
 end;
 
 procedure TElWind.MISourceClick(Sender: TObject);
@@ -3505,12 +3672,16 @@ end;
 
 procedure TElWind.MIStopButtonTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIStopButtonTextClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIStopButtonTextClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIStopButtonTextClick');
 end;
 
 procedure TElWind.MISwapClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISwapClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MISwapClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISwapClick');
 end;
 
 procedure TElWind.MISwapSourceViewClick(Sender: TObject);
@@ -3541,27 +3712,37 @@ end;
 
 procedure TElWind.MITestClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITestClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MITestClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MITestClick');
 end;
 
 procedure TElWind.MITestCorrectClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITestCorrectClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MITestCorrectClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MITestCorrectClick');
 end;
 
 procedure TElWind.MITestNoneClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITestNoneClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MITestNoneClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MITestNoneClick');
 end;
 
 procedure TElWind.MITestRepetitionClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITestRepetitionClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MITestRepetitionClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MITestRepetitionClick');
 end;
 
 procedure TElWind.MITestWrongClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITestWrongClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MITestWrongClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MITestWrongClick');
 end;
 
 procedure TElWind.MITextAlignmentClick(Sender: TObject);
@@ -3590,7 +3771,9 @@ end;
 
 procedure TElWind.MITitleClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITitleClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MITitleClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MITitleClick');
 end;
 
 procedure TElWind.MITitleRefClick(Sender: TObject);
@@ -3600,12 +3783,16 @@ end;
 
 procedure TElWind.MITopicClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITopicClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MITopicClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MITopicClick');
 end;
 
 procedure TElWind.MITransferElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITransferElementClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MITransferElementClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MITransferElementClick');
 end;
 
 procedure TElWind.MITranslateClick(Sender: TObject);
@@ -3627,7 +3814,9 @@ end;
 
 procedure TElWind.MIUndoClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUndoClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIUndoClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIUndoClick');
 end;
 
 procedure TElWind.MIUndoRepetitionClick(Sender: TObject);
@@ -3688,17 +3877,23 @@ end;
 
 procedure TElWind.MIViewFileClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIViewFileClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIViewFileClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIViewFileClick');
 end;
 
 procedure TElWind.MIViewSourceClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIViewSourceClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIViewSourceClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIViewSourceClick');
 end;
 
 procedure TElWind.MIWebSearchClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIWebSearchClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MIWebSearchClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIWebSearchClick');
 end;
 
 procedure TElWind.MIWorkloadClick(Sender: TObject);
@@ -3730,7 +3925,9 @@ end;
 
 procedure TElWind.MailBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MailBtnClick');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'MailBtnClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MailBtnClick');
 end;
 
 procedure TElWind.NavBarResize(Sender: TObject);
@@ -3869,7 +4066,9 @@ end;
 
 procedure TElWind.SearchesPopup(Sender: TObject);
 begin
-  DispatchAction(Sender, 'SearchesPopup');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'SearchesPopup') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'SearchesPopup');
 end;
 
 procedure TElWind.SelectNextComponent1Click(Sender: TObject);
@@ -3918,7 +4117,9 @@ end;
 
 procedure TElWind.TextPopup(Sender: TObject);
 begin
-  DispatchAction(Sender, 'TextPopup');
+  if ElWindEditRun(Self, FCollection, FCurrentSlot, 'TextPopup') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'TextPopup');
 end;
 
 procedure TElWind.ToolsBtnClick(Sender: TObject);
