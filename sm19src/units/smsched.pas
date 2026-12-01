@@ -65,6 +65,8 @@ const
   SM_REPS_OFFSET         = 16;   { 真正的 Word 字段 }
   SM_CREATED_OFFSET      = 20;   { Double TDateTime：元素建立/编辑时刻 }
   SM_INTERVAL_OFFSET     = 34;   { 6 字节，与 AF 同一套 Real48 编码 }
+  SM_FI_OFFSET           = 48;   { u32 Forgetting index，原版默认 10 }
+  SM_ELEMENT_ID_OFFSET   = 40;   { u32 元素 ID / 创建序号 }
 
   { AF ↔ difficulty 的值域 }
   AF_MIN = 1.2;
@@ -93,6 +95,9 @@ type
     Created: TDateTime;     { 来自 +20 }
     LastReview: TDateTime;  { 记录里没有，ReadSchedInfo 恒为 0 }
     HasLastReview: Boolean; { 记录里没有，ReadSchedInfo 恒为 False }
+    ForgettingIndex: Integer; { 来自 +48，默认 10。
+                                原版 GUI 把 FI 从 10 改成 15 后，整条 118 字节记录
+                                只有 +48 这一个 u32 变了（0a -> 0f），重开读回 15。 }
   end;
 
 { 从 118 字节元素记录读出调度字段。长度不对抛 ESMSchedError。 }
@@ -162,6 +167,22 @@ begin
   Rec[Off + 1] := Byte((Value shr 8) and $FF);
 end;
 
+function GetU32LE(const Rec: TBytes; Off: Integer): LongWord;
+begin
+  Result := LongWord(Rec[Off])
+         or (LongWord(Rec[Off + 1]) shl 8)
+         or (LongWord(Rec[Off + 2]) shl 16)
+         or (LongWord(Rec[Off + 3]) shl 24);
+end;
+
+procedure SetU32LE(var Rec: TBytes; Off: Integer; Value: LongWord);
+begin
+  Rec[Off]     := Byte(Value and $FF);
+  Rec[Off + 1] := Byte((Value shr 8)  and $FF);
+  Rec[Off + 2] := Byte((Value shr 16) and $FF);
+  Rec[Off + 3] := Byte((Value shr 24) and $FF);
+end;
+
 function GetDoubleLE(const Rec: TBytes; Off: Integer): Double;
 var
   tmp: array[0..7] of Byte;
@@ -213,6 +234,8 @@ begin
   { 记录里没有上下次复习日期，见单元头 }
   Result.LastReview := 0.0;
   Result.HasLastReview := False;
+  { +48 Forgetting index：原版默认 10，实测改 FI 后只有这个 u32 变 }
+  Result.ForgettingIndex := GetU32LE(Rec, SM_FI_OFFSET);
 end;
 
 function WriteSchedInfo(const Rec: TBytes; const Info: TSMSchedInfo): TBytes;
