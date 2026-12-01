@@ -1,4 +1,4 @@
-param(
+﻿param(
   [Parameter(Mandatory=$true)][string]$Collection,
   [Parameter(Mandatory=$true)][string]$OutPrefix,
   [int]$WaitMs = 3000
@@ -279,9 +279,28 @@ if ($ct.Count -gt 0) {
   SaveWin $h ($OutPrefix + '_contents.png')
 } else { "  no TContents window" }
 
+# Graceful close: ElementInfo.dat is only written back on a CLEAN exit.
+# A plain Kill() leaves only the appended RepetitionHistory.dat behind
+# (found the hard way by agent-27: the original never persisted its changes).
 Start-Sleep -Milliseconds 300
-if (-not $p.HasExited) { $p.Kill() }
-"closed pid=$($p.Id)"
+if (-not $p.HasExited) {
+  $main = @(GetAppWindows $p.Id | Where-Object { $_.Vis -and $_.Txt.Length -gt 0 } | Select-Object -First 1)
+  if ($main.Count -gt 0) {
+    [void][W32P]::PostMessageW($main[0].H, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)   # WM_CLOSE
+    "sent WM_CLOSE to '$($main[0].Txt)'"
+    for ($w = 0; $w -lt 20; $w++) {
+      Start-Sleep -Milliseconds 250
+      $p.Refresh()
+      if ($p.HasExited) { break }
+    }
+  }
+}
+if (-not $p.HasExited) {
+  "graceful close timed out; killing pid=$($p.Id)"
+  $p.Kill()
+} else {
+  "closed pid=$($p.Id) (clean)"
+}
 
 # --- SAFETY: prove nothing under C:\supermemo\systems changed.
 if ($sysFingerprint.Count -gt 0) {

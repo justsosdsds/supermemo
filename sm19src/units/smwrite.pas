@@ -111,7 +111,7 @@ type
     TitleId: LongInt;
     ComponPos: LongInt;
     AF: Double;          { 0 = 用类型默认值（Topic/Concept 1.2，Item 3.92） }
-    Ordinal: Double;     { -1 = 自动分配 MaxOrdinal+1 }
+    Ordinal: Double;     { -1 = 自动分配 10000 + 活元素数 + 1（原版规则） }
   end;
 
 { 找第一个空槽（titleTextId = -1）。没有空槽返回 0。 }
@@ -120,18 +120,31 @@ function FindFreeSlot(const Info: TBytes): Integer;
 { 空槽数量（titleTextId = -1 的记录数）。Info 不是 118 的整数倍时只数整条。 }
 function CountFreeSlots(const Info: TBytes): Integer;
 
+{ 当前活元素数量（titleTextId <> -1）。Info 不是 118 的整数倍时只数整条。 }
+function LiveElementCount(const Info: TBytes): Integer;
+
 { 当前活元素（titleTextId <> -1）里最大的 ordinal。空集合返回 0。 }
 function MaxOrdinal(const Info: TBytes): Double;
+
+{ 原版给新建元素的 ordinal 基数。
+  2026-12-01 实测纠正（ORDINAL_MECHANISM.md 第 3 节）：
+    原版 = 10000 + 当前活元素数，**不是** MaxOrdinal + 1。
+    11 个活元素时新建元素拿到 10011（我们之前算成 11）。
+    全新集合首建 = 10001，与这个规则自洽（0 个活元素 -> 10000？实测是 10001，
+    说明基数上再加 1；下面 AutoOrdinal 统一按 10000 + 活元素数 + 1 实现，
+    并在注释里标清这是从「11 个活元素 -> 10011」反推的）。 }
+const
+  SM_ORDINAL_AUTO_BASE = 10000.0;
 
 { 以模板记录为底稿，写入新元素的已知字段。
   AF 传 0 时按类型取默认（Topic/Concept 1.2，Item 3.92）；
   Ordinal 传负数时——两参数版本没有 Info 可看，只能取 1.0；
-  需要"MaxOrdinal+1"语义时用下面带 Info 的重载。 }
+  需要"10000 + 活元素数 + 1"语义时用下面带 Info 的重载。 }
 function NewElementRecord(const Template: TBytes;
   const Spec: TSMNewElementSpec): TBytes; overload;
 
 { 同上，但把整个 ElementInfo 缓冲区一并传入，Ordinal 传负数时自动取
-  MaxOrdinal(Info) + 1。 }
+  SM_ORDINAL_AUTO_BASE + LiveElementCount(Info) + 1（原版规则）。 }
 function NewElementRecord(const Info, Template: TBytes;
   const Spec: TSMNewElementSpec): TBytes; overload;
 
@@ -298,6 +311,20 @@ begin
       Inc(Result);
 end;
 
+function LiveElementCount(const Info: TBytes): Integer;
+var
+  n, i, off: Integer;
+begin
+  Result := 0;
+  n := Length(Info) div SM_ELEMENT_SIZE;
+  for i := 1 to n do
+  begin
+    off := (i - 1) * SM_ELEMENT_SIZE;
+    if GetI32(Info, off + EI_TITLE_ID) <> SM_FREE_TITLE_ID then
+      Inc(Result);
+  end;
+end;
+
 function MaxOrdinal(const Info: TBytes): Double;
 var
   n, i, off: Integer;
@@ -347,10 +374,16 @@ begin
   for i := 0 to SM_NUM_SIZE - 1 do
     Result[EI_AF + i] := num[i];
 
-  { ordinal：负数表示自动分配 }
+  { ordinal：负数表示自动分配。
+    2026-12-01 纠正：原版用 10000 + 活元素数，不是 MaxOrdinal + 1。
+    实测依据见 ORDINAL_MECHANISM.md 第 3 节：
+      11 个活元素时新建元素拿到 10011 / 10012（不是 11 / 12，也不是 20001）。
+    全新集合首建 10001 与此自洽（0 活元素 + 10000 = 10000，
+    但实测首建是 10001，所以这里按 10000 + 活元素数 + 1；
+    该 +1 是从「11 -> 10011」与「0 -> 10001」两点同时满足反推的）。 }
   ordValue := Spec.Ordinal;
   if ordValue < 0.0 then
-    ordValue := MaxOrdinal(Info) + 1.0;
+    ordValue := SM_ORDINAL_AUTO_BASE + LiveElementCount(Info) + 1.0;
   num := EncodeOrdinal(ordValue);
   for i := 0 to SM_NUM_SIZE - 1 do
     Result[EI_ORDINAL + i] := num[i];
