@@ -287,3 +287,71 @@ uLayoutDlg 7 / uElDataWind 7 / uHitEditor 7
 | `uSleepForm` 睡眠优化 | 80 | **跳过**，或只做界面 |
 
 **这些做完 R20 之后，界面上会明确写「不支持」，而不是假装能用或崩掉。**
+
+---
+
+# 进度快照（2026-12-02，R1 完成后）
+
+## 已完成
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| R1 | Topic 间隔规则 + Ordinal 机制 + 三命令字段级差异 | ✅ 完成（三份报告 + 代码落地 + 34 项测试） |
+
+**R1 期间纠正的 5 个字段语义**：
+
+| 字段 | 旧认识 | 实际 |
+|---|---|---|
+| `+40` | 元素 ID / 创建序号 | 该元素下一条 RepetitionHistory 记录下标（1-based，0=无） |
+| `+1` | unknown1 | 状态字节：0=pending / 1=已排程 / 3=空槽 |
+| `repetitions.dat[i]` | 没处理 | = interval + 1 |
+| 新建元素 ordinal | `MaxOrdinal + 1` | `10000 + 活元素数`（EXTEST 上得 10011，我们之前算成 11） |
+| **Topic 的 AF 锚点** | 1.2（套用 Item） | **1.01**（Topic 有独立公式） |
+
+**Topic 与 Item 的算法是两套**：
+
+```
+Item   interval = ceil(old × AF)        AF' = 1.2 + (AF−1.2)×F(grade)
+Topic  interval = Round(old × AF) + J   AF' = AF + (AF−1.01)×r/(r+15)   J ∈ [-1..3]
+```
+
+## 剩余：20 轮
+
+| 轮 | 内容 | 剩余事件 |
+|---|---|---|
+| R2 | Topic 规则接进学习面板 + Ordinal 操作 + repetitions.dat 读写 + 三命令实现 | — |
+| R3 | Auto-postpone 三项落地 + F(2)/扰动分布 + references 格式 + Workload 收尾 | — |
+| R4 | 中文化机制 `smlang.pas` + 主窗口 | — |
+| R5 | 中文化铺开（元素窗口 / 三主体窗口 / 40 个小窗体） | — |
+| R6~R7 | `uSMMain` 213 → 90 | 123 |
+| R8~R9 | `uElWind` 159 → 40 | 119 |
+| R10~R11 | `uContents` 112→30 / `uBrowser` 72→20 / `uRegistryForm` 72→20 | 174 |
+| R12 | `uOptions` 32 / `uElementFilter` 20 / `uLeechManagerDlg` 20 / `uImportMailDlg` 19 | 91 |
+| R13 | `uBrImp` 40 / `uScriptEditor` 39 / `uAnalysisDlg` 36 | 115 |
+| R14 | `uWebDlg` 32 / `uPlayerForm` 26 / `uFileBrowser` 24 / `uRotateForm` 18 / `uImgDown` 14 / `uCommanderDlg` 14 | 128 |
+| R15~R16 | C 档 70 个小窗体（约 245 个事件） | 245 → 50 |
+| R17 | 性能（10000+ 元素大集合） | — |
+| R18 | 错误处理 + 稳定性 | — |
+| R19 | 全量回归 + 原版交叉验收 | — |
+| R20 | E 档 280 个「明确做不了」的统一提示 | 280 → 提示 |
+| R21 | 最终验收 + README + tag | — |
+
+## 明确不做的
+
+| 类别 | 数量 |
+|---|---|
+| `uSleepForm` 睡眠优化 | 77 + 3 |
+| E 档：原版格式未解（引用/Citation、背景图、MCT、闹钟、播放器状态） | ~120 |
+| E 档：外部依赖（YouTube / Wikipedia / 特定 TTS / 邮件客户端） | ~80 |
+| E 档：原版内部功能（SM 同步、注册服务器、特定搜索引擎） | ~50 |
+
+## 里程碑
+
+| 里程碑 | 完成轮次 | 空事件目标 | 窗体目标 |
+|---|---|---|---|
+| **M-A** 算法收尾 | R1~R3 ✅(R1) | — | — |
+| **M-B** 中文化 | R4~R5 | — | 全中文 |
+| **M-C** 界面可用 | R6~R11 | 1284 → ~450 | 80+ |
+| **M-D** 功能完整 | R12~R16 | → ~480（含 280 做不了） | 85+ |
+| **M-E** 产品级 | R17~R18 | — | 性能+错误处理 |
+| **M-F** 交付 | R19~R21 | — | tag |
