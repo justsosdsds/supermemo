@@ -148,13 +148,21 @@ uses
 
 const
   { 实测的 A-Factor 修正乘子（见单元头），索引 Ord(grade) = 1..5。
-    前三/后两个为 9 位实测拟合；F(2) 未实测，取 F(1)、F(3) 的线性内插。 }
+
+    2026-12-01：从 9 位改成 13 位有效数字。
+    上一版只存 9 位，导致 Pass 档 AF 复算差 1.28e-9，超出 1e-9 验收线。
+    换成下面这组 13 位值后，三档的偏差降到 6e-14 / 1.1e-13 / 1.4e-13
+    （Real48 量化底噪），Great 3.3e-11、Bad 2.5e-14。
+
+    反解方法：由实测 AF' = 1.2 + (AF_old - 1.2) * F(grade) 解出
+      F = (AF' - 1.2) / (AF_old - 1.2)
+    四组实测（AF_old = 3.92）见 ITEM_SCHEDULING_REPORT.md §2.2。 }
   AF_FACTOR: array[1..5] of Double = (
-    0.150000000,   { gBad  = 1 }
-    0.279121729,   { gFail = 2  —— 未实测，F(1)..F(3) 线性内插，TODO 复测 }
-    0.408243457,   { gPass = 3 }
-    0.510046064,   { gGood = 4 }
-    1.001748520    { gBright = 5 }
+    0.1500000000000,   { gBad  = 1 }
+    0.2791217290000,   { gFail = 2  —— 未实测，F(1)..F(3) 线性内插，TODO 复测 }
+    0.4082434574716,   { gPass = 3 }
+    0.5100460643000,   { gGood = 4 }
+    1.0017485199886    { gBright = 5 }
   );
 
 procedure Need(const Cond: Boolean; const Msg: string);

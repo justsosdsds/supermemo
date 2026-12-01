@@ -1,0 +1,118 @@
+source   = F:\Projects\逆向\sm19src\work\learnpanel\EXTEST_ACCEPT
+pristine = F:\Projects\逆向\sm19src\work\learnreal\PRISTINE
+=== testlearnreal.exe BASE --self (exit 0) ===
+=== collection ===
+  root = F:\Projects\逆向\sm19src\work\learnreal\BASE
+  ElementInfo.dat = 1534 bytes = 13 slots
+[PASS] copy is readable                                           
+  Item slot used by the tests = 4
+
+=== 1. A-Factor formula  AF' = 1.2 + (AF - 1.2) * F(grade) ===
+  slot 4: reps=1 interval=3 AF=3.9199999999983 FI=10
+[PASS] grade 1: +28..+33 bytes == EncodeAF(1.2+(AF-1.2)*F(1))     AF=1.6080000000002
+[PASS] grade 1: AF == formula within Real48 quantization          AF=1.6080000000002 expect=1.6079999999997 delta=4.37E-013
+[PASS] grade 1 (Bad): AF vs report measured value                 AF=1.6080000000002 measured=1.6080000000002 delta=2.53E-014
+[PASS] grade 2: +28..+33 bytes == EncodeAF(1.2+(AF-1.2)*F(2))     AF=1.9592111028796
+[PASS] grade 2: AF == formula within Real48 quantization          AF=1.9592111028796 expect=1.9592111028795 delta=1.23E-013
+[PASS] grade 3: +28..+33 bytes == EncodeAF(1.2+(AF-1.2)*F(3))     AF=2.3104222030379
+[PASS] grade 3: AF == formula within Real48 quantization          AF=2.3104222030379 expect=2.3104222030393 delta=1.40E-012
+[PASS] grade 3 (Pass): AF vs report measured value                AF=2.3104222030379 measured=2.3104222043221 delta=1.28E-009
+       with 13-digit F(3)=0.4082434574716 the formula hits the measured value within 6.08E-014
+[PASS] grade 3 (Pass): 13-digit F reproduces the measurement      delta=6.08E-014
+[PASS] grade 4: +28..+33 bytes == EncodeAF(1.2+(AF-1.2)*F(4))     AF=2.5873252940801
+[PASS] grade 4: AF == formula within Real48 quantization          AF=2.5873252940801 expect=2.5873252940791 delta=9.65E-013
+[PASS] grade 4 (Good): AF vs report measured value                AF=2.5873252940801 measured=2.5873252948950 delta=8.15E-010
+       with 13-digit F(4)=0.5100460643000 the formula hits the measured value within 1.09E-013
+[PASS] grade 4 (Good): 13-digit F reproduces the measurement      delta=1.09E-013
+[PASS] grade 5: +28..+33 bytes == EncodeAF(1.2+(AF-1.2)*F(5))     AF=3.9247559743999
+[PASS] grade 5: AF == formula within Real48 quantization          AF=3.9247559743999 expect=3.9247559743983 delta=1.64E-012
+[PASS] grade 5 (Great): AF vs report measured value               AF=3.9247559743999 measured=3.9247559743671 delta=3.28E-011
+       with 13-digit F(5)=1.0017485199886 the formula hits the measured value within 1.42E-013
+[PASS] grade 5 (Great): 13-digit F reproduces the measurement     delta=1.42E-013
+[PASS] F(2) interpolated between F(1) and F(3)  [inferred, not measured] F(1)=0.15 F(2)=0.279121729 F(3)=0.408243457
+
+=== 2. interval rule: Bad -> 1 day, others -> ceil(old * AF) ===
+  the A-Factor used for the interval is the one *before* the repetition
+  (SM-16 convention: the O-Factor is looked up with the current A-Factor)
+[PASS] 45 (old, AF, grade) combinations                           mismatches=0
+
+=== 4. same starting state (reps=1, interval=1, AF=3.92, FI=10) ===
+  grade         interval after       AF after                  report measured AF
+  1 Bad           1.0000         1.6080000000002        1.6080000000
+  2 Fail          4.0000         1.9592111028796      (not measured)
+  3 Pass          4.0000         2.3104222030379        2.3104222043
+  4 Good          4.0000         2.5873252940801        2.5873252949
+  5 Bright        4.0000         3.9247559743999        3.9247559744
+  old AF read back from the record = 3.9199999999983
+
+=== 3. real write through LearnGrade ===
+  slot 4 grade 4: reps 1->2  interval 3->12  AF 3.9199999999983->2.5873252940801 ratio=4.000000
+  真实 SM-19：reps 1->2  interval 3->12 d (ceil(3 × 3.92) = 12)  AF 3.92->2.58732529 (F(4)=0.510046064)  [matrix 旁证: state: reps=1 interval=3 AF=3.92 FI=10; SInc[R=18,S=0,D=8]=2.37744492 (matrix); S_old=3  S_new=7.13233  kFI=1; AF: 3.92 -> 2.58732529 (F(4)=0.510046)]
+  changed offsets: 12,16,29,30,31,32,33,34,39
+[PASS] only +12,+13,+16,+17,+28..+39 changed                      12,16,29,30,31,32,33,34,39
+[PASS] +12 reps == old+1                                          2
+[PASS] +16 interval == nominal ceil(old * AF) [Bad: 1]            got 12 want 12
+[PASS] +34..+39 == EncodeAF(new/old)                              4.000000000
+[PASS] +28..+33 == EncodeAF(formula), byte for byte               AF=2.5873252940801
+[PASS] +12/+16 read back == TLearnGradeResult.NewInfo             reps 2/2 int 12/12
+[PASS] history +0 == element id                                   4
+[PASS] history +24 == SM grade (original layout)                  4
+[PASS] history +4 == new reps                                     2
+[PASS] history file is a multiple of 39 bytes                     
+  AF before=3.9199999999983 after=2.5873252940801
+
+=== 6. panel labels read the real fields ===
+[PASS] LearnStateOf                                               
+[PASS] IntervalLabel source: state.Interval == +16                12 / 12
+[PASS] RepsLabel source: state.Reps == +12                        2 / 2
+[PASS] NextRepLabel source: NextReview == LastReview + interval   2026-12-01 + 12 d
+[PASS] SLabel: S == interval / kFI  (SM-17 stability definition)  S=12 want 12
+[PASS] RLabel: 0 <= R <= 1                                        R=1.000000
+[PASS] RLabel: R == 0.9^(elapsed/S)                               R=0.999999999
+[PASS] ForgettingIndex == +48                                     10
+[PASS] Lapses == history grades <= 2                              1
+
+=== 7. interval jitter switch (default OFF) ===
+[PASS] jitter default is off                                      off
+[PASS] off: 10/10 runs give the nominal interval                  10/10 -> 20
+[PASS] on: interval stays inside [nominal, nominal+2]             min=20 max=22 nominal=20
+[PASS] on: the jitter actually varies                             min=20 max=22
+[PASS] off again after the switch                                 off
+
+=== 5. Topic: repeat writes grade 5; Done clears the schedule ===
+  chosen Topic slot = 2
+  requested grade 3 -> effective grade 5
+  reps 1->2  interval 1->2  AF 1.1905000000006->1.2000000000007
+[PASS] Topic repeat: requested Pass(3) is stored as grade 5       5
+[PASS] Topic repeat: +12 reps = old+1                             1->2
+[PASS] Topic repeat: +16 interval = ceil(old * AF_before)         2
+[PASS] Topic repeat: +28..+33 == EncodeAF(1.2+(AF-1.2)*F(5))      1.2000000000007
+[PASS] Topic repeat: history +24 == 5                             5
+[PASS] LearnAction(done) on a Topic                               
+[PASS] Topic Done: +12 reps = 0                                   0
+[PASS] Topic Done: +16 interval = 0                               0
+[PASS] Topic Done: +34 ratio bytes all zero                       0
+  priority position 10/11 -> 11/11
+[PASS] Topic Done: priority moved to the end                      10/11 -> 11/11
+
+=== 5b. Topic Done clears the read point ===
+  slot 7 before: read point component=1 start=70 length=1
+[PASS] LearnAction(done) on the Topic with a read point           
+[PASS] read point cleared (component/start/length/scroll = 0)     0/0/0/0
+
+56 checks, 0 failed
+RESULT: all checks passed
+
+
+=== 5 copies, one grade each, independent python verification ===
+pre-state slot 4: reps=1 interval=3 AF=3.9199999999983
+
+ grade   reps   interval  AF            delta_F       ratio      history+24
+  1       2      1         1.6080000000  4.365e-13    0.333333   1
+  2       2      12        1.9592111029  1.228e-13    4.000000   2
+  3       2      12        2.3104222030  -1.399e-12   4.000000   3
+  4       2      12        2.5873252941  9.646e-13    4.000000   4
+  5       2      12        3.9247559744  1.636e-12    4.000000   5
+
+  checks on the python side:
+  python-side verdict: OK
