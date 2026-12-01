@@ -21,7 +21,15 @@ unit smwrite;
                   不是元素 ID / 创建序号。
                   实测 EXTEST slot2..11 = 4..13，正是各自历史里的「最后一行」
                   （slot2 的历史行是 3、4）；重复一次后 9 -> 16（追加了新记录）。
-    +44   u32      恒 0
+    +44   i32      **ReferenceNo**（引用编号；0 = 没有引用）。
+                  2026-12-02 由 R3-C 解开（R3_REFERENCES_FORMAT.md）：
+                    · 建引用时元素记录 +44 从 0 -> 1（新建元素 -> 2）
+                    · 删引用 -> 0
+                    · 静态侧印证：GetReferenceNo@0x00a6a028 / SetReferenceNo@0x00a68b7c
+                      都是先 GetElementRecord 再读写 buf+0x2C（= 44）
+                  SMA 的「+42/+46 两个 int」边界是错的。
+                  引用本体不在元素记录里，而是 registry/Reference.* 四件套
+                  + registry/reference.dat（32B/引用，7 个 Text id）。
     +48   u32      Forgetting index（默认 10；原版 GUI 改 FI 后整条记录只有这个 u32 变）
     +52   u32      恒 0
     +56   5 字节   恒 0
