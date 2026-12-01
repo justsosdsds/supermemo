@@ -84,10 +84,15 @@ const
                                      按 u32 读会得到 0x010A = 266（错）。
                                    另据 UNKNOWN_FIELDS_REPORT.md：
                                      GUI 把 FI 从 10 改成 15，整条记录只有 +48 一个字节变。 }
-  SM_FLAG_RESCHED_OFFSET = 49;   { u8 手工改期标志。原版 Reschedule 置 1。
-                                   语义仅知「被手工改过期」，其余未解 —— 不要主动写。 }
-  SM_FLAG53_OFFSET       = 53;   { u8 另一个改期标志。原版 Reschedule 同时置 1。
-                                   与 +49 同批出现，语义未解 —— 不要主动写。 }
+  SM_FLAG_RESCHED_OFFSET = 49;   { **int32 TotalPostpones**（推迟总数）。
+                                   2026-12-02 由 R3-B 从原版 exe 的 RTTI 字段表挖出
+                                   （偏移 6845986 起的 TItemInfov 字段名），
+                                   并经「原版每推迟一次 +49 和 +53 都 +1」实测印证。
+                                   旧记录把它当「u8 手工改期标志」是不完整的：
+                                   Reschedule 也会把它置 1（原版可能把改期算作一次推迟），
+                                   但字段本身的语义是推迟计数，不是布尔标志。 }
+  SM_FLAG53_OFFSET       = 53;   { **int32 RecentPostpones**（近期推迟数）。
+                                   与 +49 同批 +1；具体「近期」的窗口未解。 }
   SM_HISTORY_INDEX_OFFSET = 40;  { u32 **最后一条** RepetitionHistory 记录的 1-based 行号，
                                     0 = 还没有历史。不是元素 ID。
                                     2026-12-02 二次纠正（agent-31 用 base 字节证死）：

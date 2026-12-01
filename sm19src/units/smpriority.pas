@@ -106,29 +106,53 @@ unit smpriority;
       Def 1=Last postpone          ← 集号 1 的名字
       Branch=Global scope: EXTEST
 
-  推迟到底改什么（实测）：**只改元素记录 +34 的 interval**，不动 priority.sub、
-  不动 ordinal、不动 outstanding 列表。副本上点 Postpone 后逐字节对比：
-  ElementInfo.dat 只有被推迟的那几条记录 +34..+39 变了（加上 workload.dat），
-  priority.sub / RepetitionHistory.dat 逐字节不变。
-
-  延迟算法（实测两点 + 对话框默认值推导，见报告 §2.4 的置信度说明）：
+  延迟算法（实测两点 + 对话框默认值推导，见 PRIORITY_POSTPONE_REPORT.md §4.5）：
       pct   = Item delay% (item) / Topic delay% (topic)
       若 Item modify by FI → pct := pct * FI / 10        （FI 无字段，按原版默认 10）
       若 Topic modify by AF → pct := pct * AF / 1.2      （1.2 = 默认 A-Factor）
-      newInterval = Trunc(interval * (1 + pct/100))
+      newInterval = interval * (1 + pct/100)
       newInterval = Min(newInterval, Item/Topic max interval)
       newInterval = Max(newInterval, Item/Topic min interval)
   这一组参数在两处实测上都能对上：topic interval 1 → 6（撞下限 6）、
   6 → 10（AF 1.6836：6*(1+50%*1.6836/1.2) = 10.21 → 10）。
 
-  未解开的（本单元里显式跳过并写进 Message，不静默糊弄）：
-    * 「推迟次数」（skip postpone）与「累计延迟」（priority%）的计数存在
-      info\RepetitionHistory.dat 的 TRepHistRecord 里（RTTI 字段名：
-      ElNo/Repetitions/Lapses/LastInterval/RepDate/TheHour/Grade/Difficulty/
-      PriorityPos/Postpones/RecType/Next/ExpFI，每条 39 字节），字段偏移尚未定死；
-    * item 的 forgetting index 不在元素记录里（原版按优先级/设置推）。
-  所以 SkipPostpone / ItemPriorityDelay / TopicPriorityDelay 这三条判定
-  目前只做「读进来 + 记日志」，不参与筛选。 }
+  推迟到底改什么（实测 2026-12-02，副本 R3B_PP1）：原版一次 Postpone 会改
+  ElementInfo.dat 里被推迟记录的 +16（interval，u16）、+34..+39（6 字节
+  Real48，原版写的是**新 interval**，不是倍率）、+49..+52 和 +53..+56
+  （TItemInfov 的 TotalPostpones / RecentPostpones，各 +1），并把被推迟的
+  元素从 Outstanding*.sub 里去掉、把这份名单写进 [Path] Subset 的
+  postponed.sub；priority.sub、RepetitionHistory.dat 逐字节不变。本单元只
+  写 +16 与 +34（保持原有行为，见 AutoPostpone）。
+
+  三个「跳过」条件的字段依据（2026-12-02 新增，证据见
+  F:\Projects\逆向\R3_POSTPONE_CONDITIONS.md）：
+    * 推迟次数 = ElementInfo.dat 的 TItemInfov 字段
+        +49 int32  TotalPostpones   （累计推迟次数）
+        +53 int32  RecentPostpones  （上次重复以来的推迟次数）
+      字段名来自原版 exe 的 RTTI（偏移 6845986 起 TItemInfov 的字段表：
+      EType/EStatus/TitlePtr/ComponentPtr/MaxComponentSize/Repetitions/
+      Lapses/Interval/LastRepetition/LastRepDate/AF/UF/RepHistPtr/
+      ReferenceNo/FI/**TotalPostpones/RecentPostpones**/Comment/...）。
+      +48 的 FI 之后紧接这两个 int32，正好对上实测的 +49 / +53。
+      「Item/Topic skip postpone」这个条件读的是 **RecentPostpones（+53）**：
+      实测把 recent 预置成 1/2/3/5、阈值 3，结果 recent=3 和 5 被跳过、
+      recent=1/2 被推迟（TotalPostpones 同时预置成 0 也不影响），
+      即原版在比较前先把计数 +1，等价于 `recent >= N`。
+      每推迟一次，两个计数各 +1。
+    * Priority / Priority limit = TPostponeDataC 的 TopPriority / PriorityLimit，
+      对应 Scope 页 MethodGroup 的「Skip the following number of top priority
+      elements」（=1 时启用，跳过 priority.sub 的 index 0..N-1）。
+    * Dilute = TPostponeDataC 的 DelayAll，对应 Adjust 页
+      「Include elements that are not outstanding」；=0 时只推迟 outstanding
+      集合里的元素。注意：原版**不信任** info\Outstanding*.sub 的现存内容
+      —— 实测把 .sub 手改成 [2]（甚至连 Items/Topics 一起改）后，原版照样
+      按排程状态重算出 10 个 outstanding 并推迟了 9 个。.sub 只是原版输出的
+      派生缓存；本单元拿它当 outstanding 集合的近似（见 AutoPostpone）。
+
+  仍未接进 AutoPostpone 的（本单元显式跳过并写进 Message，不静默糊弄）：
+    * Item/Topic priority（累计延迟%）的存储位置：与上面两个计数相邻，但
+      没有做行为实验定死，暂不参与筛选；
+    * item 的 forgetting index 不在元素记录里（原版按优先级/设置推）。 }
 
 interface
 
@@ -148,9 +172,18 @@ const
   SMP_EP_TITLEID  = 2;
   SMP_EP_REPS     = 12;    { u16 reps }
   SMP_EP_INTERVAL = 16;    { u16 interval（整数天）—— 2026-12-01 字段更正 }
-  SMP_EP_RATIO    = 34;    { 6 字节 Real48：上一重复的 new/old 倍率（旧代码误当成 interval） }
+  SMP_EP_RATIO    = 34;    { 6 字节 Real48：原版写新 interval，旧代码当倍率写 }
   SMP_EP_AF       = 28;    { 6 字节 A-Factor }
   SMP_EP_ORDINAL  = 103;   { 6 字节 ordinal }
+
+  { TItemInfov（原版元素信息结构）里 +44 之后的字段 —— 2026-12-02 新增：
+    +44 u32 ReferenceNo, +48 u8 FI, +49 int32 TotalPostpones,
+    +53 int32 RecentPostpones。字段名见原版 exe 偏移 6845986 的 RTTI 字段表，
+    偏移由 +48 的 FI 与实测「推迟后 +49/+53 从 0 变 1」共同钉死。 }
+  SMP_EP_REFERENCENO      = 44;
+  SMP_EP_FI               = 48;
+  SMP_EP_TOTAL_POSTPONES  = 49;
+  SMP_EP_RECENT_POSTPONES = 53;
 
   SMP_TYPE_TOPIC   = 0;
   SMP_TYPE_ITEM    = 1;
@@ -184,12 +217,26 @@ type
     TopicSkipAF: Double;           { topic：A-Factor 下限（×1000 存储，读出时 ÷1000） }
     ItemSkipPostpone, TopicSkipPostpone: Integer;
     ItemPriority, TopicPriority: Double;
-    Dilute: Boolean;               { 'Dilute' = Include non-outstanding }
+    Dilute: Boolean;               { 'Dilute' = Include non-outstanding（DelayAll） }
     ItemModifyByFI, TopicModifyByAF: Boolean;
     SubBranchUse: Integer;
   end;
 
   TSMPriorityOps = (spoIncrease, spoDecrease, spoSpread);
+
+{ ── 元素记录里的推迟计数（TItemInfov） ────────────────────────────────── }
+{ PostponeCountOf = RecentPostpones（+53，最近一次重复以来的推迟次数）
+  —— 也就是「Item/Topic skip postpone」条件真正比较的那个计数；
+  TotalPostponeCountOf = TotalPostpones（+49，累计）。
+  都是 4 字节小端 int32；读不到记录/槽位越界时返回 0。 }
+function PostponeCountOf(ACollection: TSMCollection; ASlot: Integer): Integer;
+function TotalPostponeCountOf(ACollection: TSMCollection; ASlot: Integer): Integer;
+
+{ 原版 "outstanding" 集合：优先 info\Outstanding.sub；没有就
+  OutstandingItems.sub ++ OutstandingTopics.sub。文件存在但为空 = 空集
+  （Exists=True, Ids 为空）；两个都不存在 = Exists=False。 }
+function SMPReadOutstandingIds(ACollection: TSMCollection;
+  out Ids: TIntArray; out Source: string; out Exists: Boolean): Boolean;
 
 { ── priority.sub 读写（自带成员校验） ─────────────────────────────────── }
 function SMPPriorityPath(ACollection: TSMCollection): string;
@@ -973,6 +1020,120 @@ begin
   end;
 end;
 
+{ ─────────────── 推迟计数（TotalPostpones / RecentPostpones） ─────────── }
+
+function CountFieldOf(ACollection: TSMCollection; ASlot, AFieldOff: Integer): Integer;
+var
+  data: TBytes;
+  off: Integer;
+begin
+  Result := 0;
+  if ASlot < 1 then
+    Exit;
+  if not ReadWholeFile(InfoPath(ACollection, 'ElementInfo.dat'), data) then
+    Exit;
+  off := (ASlot - 1) * SMP_REC_SIZE + AFieldOff;
+  if off < 0 then
+    Exit;
+  if off + 4 > Length(data) then
+    Exit;
+  Result := GetI32(data, off);
+end;
+
+function PostponeCountOf(ACollection: TSMCollection; ASlot: Integer): Integer;
+begin
+  Result := CountFieldOf(ACollection, ASlot, SMP_EP_RECENT_POSTPONES);
+end;
+
+function TotalPostponeCountOf(ACollection: TSMCollection; ASlot: Integer): Integer;
+begin
+  Result := CountFieldOf(ACollection, ASlot, SMP_EP_TOTAL_POSTPONES);
+end;
+
+{ ──────────────── outstanding 集合（Dilute 的判据） ──────────────────── }
+
+{ 读一个 info\*.sub：4 字节小端 id 数组。文件不存在时 Exists=False。
+  文件存在但 0 字节时 Exists=True、Ids 为空（这是「队列已经清空」，
+  不是「没有这个文件」——两者对 Dilute=0 的候选集含义相反）。 }
+function ReadSubFileIds(const ARoot, AName: string; out Ids: TIntArray;
+  out Exists: Boolean): Boolean;
+var
+  data: TBytes;
+  i, n: Integer;
+  p: string;
+begin
+  Result := False;
+  Ids := nil;
+  Exists := False;
+  p := IncludeTrailingPathDelimiter(ARoot) + SMP_INFO_DIR + PathDelim + AName;
+  if not FileExists(p) then
+    Exit;
+  Exists := True;
+  if not ReadWholeFile(p, data) then
+    Exit;
+  n := Length(data) div 4;
+  SetLength(Ids, n);
+  for i := 0 to n - 1 do
+    Ids[i] := GetI32(data, i * 4);
+  Result := True;
+end;
+
+function SMPReadOutstandingIds(ACollection: TSMCollection;
+  out Ids: TIntArray; out Source: string; out Exists: Boolean): Boolean;
+var
+  it, tp: TIntArray;
+  itExists, tpExists: Boolean;
+  okIt, okTp: Boolean;
+  i, k, n: Integer;
+begin
+  Result := False;
+  Ids := nil;
+  Source := '';
+  Exists := False;
+  if ReadSubFileIds(ACollection.Root, 'Outstanding.sub', Ids, Exists) then
+  begin
+    Source := 'info\Outstanding.sub';
+    Result := True;
+    Exit;
+  end;
+  if not Exists then
+  begin
+    okIt := ReadSubFileIds(ACollection.Root, 'OutstandingItems.sub', it, itExists);
+    okTp := ReadSubFileIds(ACollection.Root, 'OutstandingTopics.sub', tp, tpExists);
+    if itExists or tpExists then
+    begin
+      if not okIt then
+        it := nil;
+      if not okTp then
+        tp := nil;
+      n := Length(it) + Length(tp);
+      SetLength(Ids, n);
+      k := 0;
+      for i := 0 to High(it) do
+      begin
+        Ids[k] := it[i];
+        Inc(k);
+      end;
+      for i := 0 to High(tp) do
+      begin
+        Ids[k] := tp[i];
+        Inc(k);
+      end;
+      Exists := True;
+      Source := 'info\OutstandingItems.sub + info\OutstandingTopics.sub';
+      Result := True;
+    end
+    else
+      Source := '(info\Outstanding*.sub is missing)';
+  end
+  else
+  begin
+    { Outstanding.sub 存在但读不出来（权限/占用）；按空集处理 }
+    Source := 'info\Outstanding.sub (unreadable)';
+    Result := True;
+  end;
+end;
+
 { 一条候选元素在推迟时的判定 + 新 interval（不写盘）。ARun 返回 false 表示跳过。 }
 function PostponeOneElement(const Rec: TBytes; const Settings: TSMPostponeSettings;
   out NewInterval: Double; out Why: string): Boolean;
@@ -1062,16 +1223,24 @@ function AutoPostpone(ACollection: TSMCollection; out Affected: Integer;
 var
   Settings: TSMPostponeSettings;
   iniEnabled: Boolean;
-  lastDay, curDay, i, n, off, queued, skipped, skippedTop: Integer;
-  ids, cand: TIntArray;
+  lastDay, curDay, i, n, off, queued, skipped, skippedTop, skippedNonOut,
+  skippedCount, topLimit, cnt, typ, qpos, live: Integer;
+  ids, cand, outs: TIntArray;
   data: TBytes;
-  rec, six: TBytes;
-
+  rec: TBytes;
+  isOut: TBytes;
+  hasOutSet, outExists: Boolean;
+  outSource, why, err, iniMsg: string;
   newIv, ratioVal: Double;
   oldIv, newWord: Integer;
-  why, err, iniMsg: string;
   changed: Boolean;
   lines: TStringList;
+
+  function SlotIsOutstanding(ASlot: Integer): Boolean;
+  begin
+    Result := (ASlot >= 1) and (ASlot < Length(isOut)) and (isOut[ASlot] <> 0);
+  end;
+
 begin
   Result := False;
   Affected := 0;
@@ -1108,37 +1277,123 @@ begin
     end;
     n := Length(data) div SMP_REC_SIZE;
 
-    { 候选：outstanding 队列（保序）或全部活元素（Dilute） }
-    if Settings.Dilute then
-      cand := LiveElementIds(ACollection.Root)
-    else
+    { ── 候选顺序 = priority.sub（= 全部活元素，队首优先） ── }
+    ids := nil;
+    if not SMPReadQueue(ACollection, ids) then
+      ids := LiveElementIds(ACollection.Root);
+    if Length(ids) = 0 then
     begin
-      ids := nil;
-      if SMPReadQueue(ACollection, ids) then
-        cand := ids
-      else
-        cand := LiveElementIds(ACollection.Root);
+      Message := 'info\priority.sub is missing and there are no live elements';
+      Exit;
     end;
 
-    skippedTop := 0;
-    skipped := 0;
+    { ── Dilute：不勾时只推迟 outstanding 集合里的元素 ── }
+    hasOutSet := False;
+    isOut := nil;
+    outSource := '';
+    outs := nil;
+    if SMPReadOutstandingIds(ACollection, outs, outSource, outExists) then
+    begin
+      SetLength(isOut, n + 2);
+      for i := 0 to High(outs) do
+        if (outs[i] >= 1) and (outs[i] <= n) then
+          isOut[outs[i]] := 1;
+      hasOutSet := True;
+    end;
+
+    SetLength(cand, 0);
+    if Settings.Dilute then
+      cand := Copy(ids, 0, Length(ids))
+    else if hasOutSet then
+    begin
+      for i := 0 to High(ids) do
+        if SlotIsOutstanding(ids[i]) then
+        begin
+          SetLength(cand, Length(cand) + 1);
+          cand[High(cand)] := ids[i];
+        end;
+    end
+    else
+    begin
+      { 没有 Outstanding*.sub 时退回整条 priority.sub（并在报告里写明） }
+      cand := Copy(ids, 0, Length(ids));
+    end;
+
+    { ── Priority：'Skip the following number of top priority elements' ── }
+    topLimit := 0;
     if Settings.PriorityFlag <> 0 then
-      skippedTop := Trunc(Settings.PriorityLimit);
+      topLimit := Trunc(Settings.PriorityLimit);
+    if topLimit < 0 then
+      topLimit := 0;
+
+    skipped := 0;
+    skippedTop := 0;
+    skippedNonOut := 0;
+    skippedCount := 0;
+    live := 0;
 
     for i := 0 to High(cand) do
     begin
-      if i < skippedTop then
-      begin
-        lines.Add(Format('#%d  skipped: priority limit (top %d)',
-          [cand[i], skippedTop]));
-        Continue;
-      end;
       if (cand[i] < 1) or (cand[i] > n) then
         Continue;
       off := (cand[i] - 1) * SMP_REC_SIZE;
       rec := BytesOf(data, off, SMP_REC_SIZE);
       if GetI32(rec, SMP_EP_TITLEID) = -1 then
         Continue;
+      Inc(live);
+
+      { 1) 优先级最前面 N 个（按 priority.sub 的位置，不是候选下标） }
+      if topLimit > 0 then
+      begin
+        qpos := SMPQueuePositionOf(ids, cand[i]);
+        if (qpos > 0) and (qpos <= topLimit) then
+        begin
+          Inc(skippedTop);
+          lines.Add(Format('#%d  skipped: priority limit (top %d, position %d)',
+            [cand[i], topLimit, qpos]));
+          Continue;
+        end;
+      end;
+
+      { 2) Dilute=0：只推迟 outstanding 里的元素 }
+      if (not Settings.Dilute) and hasOutSet and
+         (not SlotIsOutstanding(cand[i])) then
+      begin
+        Inc(skippedNonOut);
+        lines.Add(Format('#%d  skipped: not outstanding (Dilute=0)', [cand[i]]));
+        Continue;
+      end;
+
+      { 3) 推迟次数达到 Item/Topic skip postpone 的跳过。
+          计数在 TItemInfov 的 +53 int32（RecentPostpones）—— 实测原版比较前
+          先把计数 +1，等价于 `recent >= N`（N=3 时 recent=3 跳过、recent=2
+          推迟；+49 TotalPostpones 不参与）。 }
+      typ := rec[SMP_EP_TYPE];
+      if (typ = SMP_TYPE_ITEM) or (typ = SMP_TYPE_TOPIC) then
+      begin
+        cnt := GetI32(rec, SMP_EP_RECENT_POSTPONES);
+        if typ = SMP_TYPE_ITEM then
+        begin
+          if cnt >= Settings.ItemSkipPostpone then
+          begin
+            Inc(skippedCount);
+            lines.Add(Format('#%d  skipped: recent postpones %d >= item skip postpone %d',
+              [cand[i], cnt, Settings.ItemSkipPostpone]));
+            Continue;
+          end;
+        end
+        else
+        begin
+          if cnt >= Settings.TopicSkipPostpone then
+          begin
+            Inc(skippedCount);
+            lines.Add(Format('#%d  skipped: recent postpones %d >= topic skip postpone %d',
+              [cand[i], cnt, Settings.TopicSkipPostpone]));
+            Continue;
+          end;
+        end;
+      end;
+
       if not PostponeOneElement(rec, Settings, newIv, why) then
       begin
         Inc(skipped);
@@ -1150,7 +1405,7 @@ begin
       if newWord < 0 then newWord := 0;
       if newWord > 65535 then newWord := 65535;
       PutU16(data, off + SMP_EP_INTERVAL, Word(newWord));
-      { +34..+39 = new/old 倍率（原版行为，Agent-13 实测 5->6 得 1.2） }
+      { +34..+39（原版写新 interval；本单元保持既有行为写 new/old 倍率） }
       if oldIv > 0 then
         ratioVal := newWord / oldIv
       else
@@ -1174,14 +1429,22 @@ begin
     if AForce = False then
       MarkAutoPostponeDone(ACollection, curDay);
     queued := Length(cand);
+    if Settings.Dilute then
+      outSource := 'Dilute=1: the whole priority queue is used'
+    else if not hasOutSet then
+      outSource := 'Dilute=0 but no info\Outstanding*.sub: the whole priority ' +
+        'queue is used';
     Message := Format('auto-postpone: %d candidate(s), %d postponed, %d skipped, ' +
-      '%d skipped by the priority limit (item delay %g%%, topic delay %g%%, ' +
+      '%d skipped by the priority limit, %d not outstanding (Dilute=0), ' +
+      '%d skipped by the postpone count (item delay %g%%, topic delay %g%%, ' +
       'item min/max %g..%g d, topic min/max %g..%g d)',
-      [queued, Affected, skipped, Min(skippedTop, queued), Settings.ItemDelay,
-       Settings.TopicDelay, Settings.ItemMinInterval, Settings.ItemMaxInterval,
-       Settings.TopicMinInterval, Settings.TopicMaxInterval]) +
-      LineEnding + 'note: skip postpone-count / priority% checks need the ' +
-      'TRepHistRecord layout (info\RepetitionHistory.dat) and are not applied yet' +
+      [queued, Affected, skipped, skippedTop, skippedNonOut, skippedCount,
+       Settings.ItemDelay, Settings.TopicDelay, Settings.ItemMinInterval,
+       Settings.ItemMaxInterval, Settings.TopicMinInterval,
+       Settings.TopicMaxInterval]) +
+      LineEnding + 'scope: ' + outSource +
+      LineEnding + 'note: Item/Topic priority (cumulative delay%) is still not ' +
+      'applied (its per-element field is not pinned down yet)' +
       LineEnding + lines.Text;
     Result := True;
   finally
