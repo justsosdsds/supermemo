@@ -1111,6 +1111,9 @@ type
     { 选区 -> 纯文本码点偏移（smextract/smcloze 的口径） }
     function SelectionToOffsets(out AStart, AEnd: Integer; out AText: string;
       out AWordCount: Integer; out AMessage: string): Boolean;
+    { R12-M：Reading 子菜单的 extract/cloze 变体共用核心（选中文字 -> 子元素 -> 排程） }
+    function DoExtractVariant(out NewSlot: Integer; const ACmd: string): Boolean;
+    function DoClozeVariant(out NewSlot: Integer; const ACmd: string): Boolean;
     procedure RefreshAfterEdit;
     procedure LogSel(const S: string);
     { 真实实现已经跑完的 handler 仍然保留 DispatchAction 调用点（原来的转发），
@@ -1174,6 +1177,8 @@ uses
   smimage,
   { R12-L：元素链接 = registry\Link.* + ElementInfo +73（格式见 smlinks 单元头） }
   smlinks,
+  { R12-M：Text 注册表浏览器（Search > Text registry / Search text registry） }
+  uRegistryForm,
   { 把活动元素上下文发布给 uSMMain（打破循环依赖，见 smactivectx 单元头） }
   smactivectx;
 
@@ -1193,6 +1198,9 @@ function ElLinksInsertFile(AForm: TForm; AColl: TSMCollection; Slot: Integer;
   const ACmd: string): Boolean; forward;
 function ElInsertCitation(AForm: TForm; AColl: TSMCollection; Slot: Integer;
   const ACmd: string): Boolean; forward;
+{ R12-M：正文源码只读窗口（复用 R8C 的 ElShowTextWindow）与 extract 标记剥离器 }
+function ElShowTextWindow(const ACaption, AText: string): Boolean; forward;
+function StripExtractSpans(const Html: string; out Removed: Integer): string; forward;
 
 type
   { Q4：一个运行时绘制的媒体组件（image / shape）。
@@ -1212,6 +1220,180 @@ begin
 end;
 
 {$R *.lfm}
+
+{ ================================ R12-M：Reading 子菜单变体 ================================
+  原版动作流水线（R2 的 REMEMBER_SCHEDULE_QUEUE 实测 + 本轮复核）：
+    选中文字 -> ExtractElement / ClozeElement 造出子元素 -> Remember / Reschedule /
+    Queue 三命令之一作用在**新子元素**上。
+  “Remember extract” = 提取 + 默认间隔入队（原版是快速动作，不走间隔对话框）；
+  “Schedule extract” = 提取 + 间隔对话框 + Remember；
+  “Queue extract”    = 提取 + 标 pending（进待学队列）。
+  Extract 与 Cloze 的落盘分别由 smextract / smcloze 完成（两阶段写盘）。 }
+
+{ 去掉正文里所有 <SPAN class=extract>...</SPAN> 包裹、保留里面的文字。
+  其它 span（cloze / clozed 等）保持原样；返回删除的 extract 起始标签数。
+  用「标签栈」实现，能正确处理嵌套 span：
+    * 每个 <span ...> 入栈（记下它是否 extract、以及输出当时的位置）
+    * 每个 </span> 出栈；若出栈的是 extract，就把输出从它的起点整段截掉（连内容带
+      嵌套标签一起去掉），Removed + 1
+  这样 <span class=extract>aaa <span>b</span> ccc</span> 变成空串，
+  而不是留下 "aaa  ccc" 或多删外层标签。 }
+function StripExtractSpans(const Html: string; out Removed: Integer): string;
+type
+  TSpanMark = record
+    IsExtract: Boolean;
+    OutPos: Integer;
+  end;
+var
+  marks: array of TSpanMark;
+  i, n, j, markCount, closeLen: Integer;
+  low, tag: string;
+  isExtract: Boolean;
+begin
+  Removed := 0;
+  Result := '';
+  markCount := 0;
+  n := Length(Html);
+  low := LowerCase(Html);
+  i := 1;
+  while i <= n do
+  begin
+    if low[i] = '<' then
+    begin
+      { 取到本标签的结尾 '>' }
+      closeLen := i;
+      while (closeLen <= n) and (low[closeLen] <> '>') do
+        Inc(closeLen);
+      if closeLen > n then
+      begin
+        Result := Result + Copy(Html, i, MaxInt);
+        Break;
+      end;
+      tag := Copy(low, i, closeLen - i + 1);
+      if Copy(tag, 1, 7) = '</span>' then
+      begin
+        if markCount > 0 then
+        begin
+          Dec(markCount);
+          if marks[markCount].IsExtract then
+          begin
+            SetLength(Result, marks[markCount].OutPos - 1);
+            Inc(Removed);
+          end;
+        end;
+        i := closeLen + 1;
+        Continue;
+      end;
+      if Copy(tag, 1, 5) = '<span' then
+      begin
+        isExtract := Pos('<span class=extract', tag) = 1;
+        SetLength(marks, markCount + 1);
+        marks[markCount].IsExtract := isExtract;
+        marks[markCount].OutPos := Length(Result) + 1;
+        Inc(markCount);
+        if not isExtract then
+          Result := Result + Copy(Html, i, closeLen - i + 1);
+        i := closeLen + 1;
+        Continue;
+      end;
+      { 其它标签（<P>、<A> …）原样保留 }
+      Result := Result + Copy(Html, i, closeLen - i + 1);
+      i := closeLen + 1;
+      Continue;
+    end;
+    Result := Result + Html[i];
+    Inc(i);
+  end;
+  if markCount <> 0 then
+  begin
+    { 标签不配对：原样返回，调用方按 Removed=0 处理 }
+    Removed := 0;
+    Result := Html;
+  end;
+end;
+
+function TElWind.DoExtractVariant(out NewSlot: Integer; const ACmd: string): Boolean;
+var
+  sel: TSMSelection;
+  res: TSMExtractResult;
+  s, e, cnt: Integer;
+  txt, msg: string;
+begin
+  Result := False;
+  NewSlot := 0;
+  if FCollection = nil then
+  begin
+    MessageDlg(ACmd, 'Please open a collection first.', mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  if not SelectionToOffsets(s, e, txt, cnt, msg) then
+  begin
+    LogSel(ACmd + ': ' + msg);
+    MessageDlg(ACmd, msg, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  sel.StartOffset := s;
+  sel.EndOffset := e;
+  sel.Text := txt;
+  res := Default(TSMExtractResult);
+  if not ExtractElement(FCollection, FCurrentSlot, sel, res) then
+  begin
+    LogSel(ACmd + ' FAILED: ' + res.Message);
+    MessageDlg(ACmd, res.Message, mtError, [mbOK], 0);
+    Exit;
+  end;
+  NewSlot := res.NewSlot;
+  LogSel(Format('%s OK: new slot=%d title="%s"', [ACmd, NewSlot, res.TitleText]));
+  Result := True;
+end;
+
+function TElWind.DoClozeVariant(out NewSlot: Integer; const ACmd: string): Boolean;
+var
+  sel: TSMClozeSelection;
+  res: TSMClozeResult;
+  s, e, cnt, chars: Integer;
+  txt, msg: string;
+begin
+  Result := False;
+  NewSlot := 0;
+  if FCollection = nil then
+  begin
+    MessageDlg(ACmd, 'Please open a collection first.', mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  if not SelectionToOffsets(s, e, txt, cnt, msg) then
+  begin
+    LogSel(ACmd + ': ' + msg);
+    MessageDlg(ACmd, msg, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if cnt > 1 then
+  begin
+    MessageDlg(ACmd, Format('Cloze extracts one word: you selected %d words.', [cnt]),
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  chars := VisibleLength(txt);
+  if chars > SM_CLOZE_MAX_CHARS then
+  begin
+    MessageDlg(ACmd, Format('Selection is %d characters (max %d).',
+      [chars, SM_CLOZE_MAX_CHARS]), mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  sel.StartOffset := s;
+  sel.EndOffset := e;
+  sel.Word := txt;
+  res := Default(TSMClozeResult);
+  if not ClozeElement(FCollection, FCurrentSlot, sel, res) then
+  begin
+    LogSel(ACmd + ' FAILED: ' + res.Message);
+    MessageDlg(ACmd, res.Message, mtError, [mbOK], 0);
+    Exit;
+  end;
+  NewSlot := res.NewSlot;
+  LogSel(Format('%s OK: new slot=%d title="%s"', [ACmd, NewSlot, res.TitleText]));
+  Result := True;
+end;
 
 { ---------------------------------------------------------------- IPRO 选区 }
 { iphtml.pas 把选区状态全放在 protected / 内部成员里：
@@ -2711,8 +2893,61 @@ begin
 end;
 
 procedure TElWind.MIEMailFAQClick(Sender: TObject);
+var
+  path, body, msg: string;
+  sl: TStringList;
+  i: Integer;
 begin
-  DispatchAction(Sender, 'MIEMailFAQClick');
+  { R12-M：打开 collection.ini [E-mail] FAQ file 指向的文件（只读窗口） }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIEMailFAQClick');
+    Exit;
+  end;
+  path := '';
+  if FCollection <> nil then
+  begin
+    sl := TStringList.Create;
+    try
+      try
+        sl.LoadFromFile(IncludeTrailingPathDelimiter(FCollection.Root) + 'collection.ini');
+        for i := 0 to sl.Count - 1 do
+          if Pos('FAQ file=', sl[i]) = 1 then
+          begin
+            path := Trim(Copy(sl[i], 10, MaxInt));
+            Break;
+          end;
+      except
+        path := '';
+      end;
+    finally
+      sl.Free;
+    end;
+  end;
+  if (path = '') or not FileExists(path) then
+  begin
+    msg := 'No FAQ file configured (collection.ini [E-mail] FAQ file).';
+    if path <> '' then
+      msg := 'FAQ file does not exist: ' + path;
+    LogSel('E-mail FAQ: ' + msg);
+    MessageDlg('E-mail FAQ', msg, mtInformation, [mbOK], 0);
+    WiredAction(Sender, 'MIEMailFAQClick');
+    Exit;
+  end;
+  sl := TStringList.Create;
+  try
+    try
+      sl.LoadFromFile(path);
+      body := sl.Text;
+    except
+      body := '';
+    end;
+  finally
+    sl.Free;
+  end;
+  LogSel(Format('E-mail FAQ: %s (%d bytes)', [path, Length(body)]));
+  ElShowTextWindow('FAQ: ' + ExtractFileName(path), body);
+  WiredAction(Sender, 'MIEMailFAQClick');
 end;
 
 procedure TElWind.MIEditClick(Sender: TObject);
@@ -2742,7 +2977,9 @@ end;
 
 procedure TElWind.MIEditMenuClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditMenuClick');
+  { R12-M：子菜单容器——原版点父项只展开子菜单、本身不执行动作。
+    这里只保留调用点，不再弹 “Not implemented yet” 占位框。 }
+  WiredAction(Sender, 'MIEditMenuClick');
 end;
 
 procedure TElWind.MIEditParamtersClick(Sender: TObject);
@@ -2886,7 +3123,9 @@ end;
 
 procedure TElWind.MIFlagsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFlagsClick');
+  { R12-M：子菜单容器——原版点父项只展开子菜单、本身不执行动作。
+    这里只保留调用点，不再弹 “Not implemented yet” 占位框。 }
+  WiredAction(Sender, 'MIFlagsClick');
 end;
 
 procedure TElWind.MIFontColorClick(Sender: TObject);
@@ -3613,8 +3852,29 @@ begin
 end;
 
 procedure TElWind.MIQueueClozeClick(Sender: TObject);
+var
+  nslot: Integer;
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIQueueClozeClick');
+  { R12-M：挖空 -> 新子元素标 pending }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIQueueClozeClick');
+    Exit;
+  end;
+  if not DoClozeVariant(nslot, 'MIQueueClozeClick') then
+  begin
+    WiredAction(Sender, 'MIQueueClozeClick');
+    Exit;
+  end;
+  if not smcommands.QueueElement(FCollection, nslot, msg) then
+    MessageDlg('Queue cloze', msg, mtError, [mbOK], 0)
+  else
+  begin
+    ShowElement(nslot);
+    RefreshAfterEdit;
+  end;
+  WiredAction(Sender, 'MIQueueClozeClick');
 end;
 
 procedure TElWind.MIQueueExtractionClick(Sender: TObject);
@@ -3730,13 +3990,57 @@ begin
 end;
 
 procedure TElWind.MIRememberClozeClick(Sender: TObject);
+var
+  nslot, days: Integer;
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIRememberClozeClick');
+  { R12-M：挖空一个词造子元素 -> 默认间隔（1 天）Remember }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRememberClozeClick');
+    Exit;
+  end;
+  if not DoClozeVariant(nslot, 'MIRememberClozeClick') then
+  begin
+    WiredAction(Sender, 'MIRememberClozeClick');
+    Exit;
+  end;
+  days := 1;
+  if not smcommands.Remember(FCollection, nslot, days, msg) then
+    MessageDlg('Remember cloze', msg, mtError, [mbOK], 0)
+  else
+  begin
+    ShowElement(nslot);
+    RefreshAfterEdit;
+  end;
+  WiredAction(Sender, 'MIRememberClozeClick');
 end;
 
 procedure TElWind.MIRememberExtractClick(Sender: TObject);
+var
+  nslot, days: Integer;
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIRememberExtractClick');
+  { R12-M：提取选中文字造子元素 -> 按默认间隔（1 天）Remember 新元素 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRememberExtractClick');
+    Exit;
+  end;
+  if not DoExtractVariant(nslot, 'MIRememberExtractClick') then
+  begin
+    WiredAction(Sender, 'MIRememberExtractClick');
+    Exit;
+  end;
+  days := 1;
+  if not smcommands.Remember(FCollection, nslot, days, msg) then
+    MessageDlg('Remember extract', msg, mtError, [mbOK], 0)
+  else
+  begin
+    ShowElement(nslot);
+    RefreshAfterEdit;
+  end;
+  WiredAction(Sender, 'MIRememberExtractClick');
 end;
 
 procedure TElWind.MIRenameMemberClick(Sender: TObject);
@@ -3771,8 +4075,40 @@ begin
 end;
 
 procedure TElWind.MIResetExtractClick(Sender: TObject);
+var
+  body, newBody, msg: string;
+  removed: Integer;
 begin
-  DispatchAction(Sender, 'MIResetExtractClick');
+  { R12-M：把正文里所有 <SPAN class=extract> 包裹去掉（保留文字），走 FmtWriteBody。
+    这是原版 Reset extract 的正文层效果：提取区不再被标成 extract。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIResetExtractClick');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    WiredAction(Sender, 'MIResetExtractClick');
+    Exit;
+  end;
+  body := FCollection.ElementBodyBySlot(FCurrentSlot);
+  if body = '' then
+  begin
+    LogSel('Reset extract: element ' + IntToStr(FCurrentSlot) + ' has no body');
+    WiredAction(Sender, 'MIResetExtractClick');
+    Exit;
+  end;
+  newBody := StripExtractSpans(body, removed);
+  LogSel(Format('Reset extract: slot=%d spans=%d %d -> %d bytes',
+    [FCurrentSlot, removed, Length(body), Length(newBody)]));
+  if removed > 0 then
+  begin
+    if not FmtWriteBody(Self, FCollection, FCurrentSlot, newBody, msg) then
+      MessageDlg('Reset extract', msg, mtError, [mbOK], 0)
+    else
+      RefreshAfterEdit;
+  end;
+  WiredAction(Sender, 'MIResetExtractClick');
 end;
 
 procedure TElWind.MIResetRepHistClick(Sender: TObject);
@@ -3844,13 +4180,69 @@ begin
 end;
 
 procedure TElWind.MIScheduleClozeClick(Sender: TObject);
+var
+  nslot, days: Integer;
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIScheduleClozeClick');
+  { R12-M：挖空 -> 间隔对话框 -> Remember }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIScheduleClozeClick');
+    Exit;
+  end;
+  if not DoClozeVariant(nslot, 'MIScheduleClozeClick') then
+  begin
+    WiredAction(Sender, 'MIScheduleClozeClick');
+    Exit;
+  end;
+  days := 1;
+  if not AskIntervalDays(Self, 'Schedule cloze', SM_CMD_REMEMBER_MIN,
+    SM_CMD_REMEMBER_MAX, 1, days) then
+  begin
+    WiredAction(Sender, 'MIScheduleClozeClick');
+    Exit;
+  end;
+  if not smcommands.Remember(FCollection, nslot, days, msg) then
+    MessageDlg('Schedule cloze', msg, mtError, [mbOK], 0)
+  else
+  begin
+    ShowElement(nslot);
+    RefreshAfterEdit;
+  end;
+  WiredAction(Sender, 'MIScheduleClozeClick');
 end;
 
 procedure TElWind.MIScheduleExtractClick(Sender: TObject);
+var
+  nslot, days: Integer;
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIScheduleExtractClick');
+  { R12-M：提取 -> 间隔对话框 -> Remember（= 排程） }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIScheduleExtractClick');
+    Exit;
+  end;
+  if not DoExtractVariant(nslot, 'MIScheduleExtractClick') then
+  begin
+    WiredAction(Sender, 'MIScheduleExtractClick');
+    Exit;
+  end;
+  days := 1;
+  if not AskIntervalDays(Self, 'Schedule extract', SM_CMD_REMEMBER_MIN,
+    SM_CMD_REMEMBER_MAX, 1, days) then
+  begin
+    WiredAction(Sender, 'MIScheduleExtractClick');
+    Exit;
+  end;
+  if not smcommands.Remember(FCollection, nslot, days, msg) then
+    MessageDlg('Schedule extract', msg, mtError, [mbOK], 0)
+  else
+  begin
+    ShowElement(nslot);
+    RefreshAfterEdit;
+  end;
+  WiredAction(Sender, 'MIScheduleExtractClick');
 end;
 
 procedure TElWind.MIScriptClick(Sender: TObject);
@@ -3885,8 +4277,32 @@ begin
 end;
 
 procedure TElWind.MISearchTextRegistryClick(Sender: TObject);
+var
+  f: TRegistryForm;
 begin
-  DispatchAction(Sender, 'MISearchTextRegistryClick');
+  { R12-M：Search > Search text registry——同一个 Text 注册表浏览器（Find 按钮在里面） }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISearchTextRegistryClick');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    WiredAction(Sender, 'MISearchTextRegistryClick');
+    Exit;
+  end;
+  LogSel(Format('Search text registry: opening browser for %s', [FCollection.Root]));
+  smsettings.SetDefaultCollection(FCollection.Root);
+  try
+    f := TRegistryForm.Create(Application);
+    f.SetRegistryFamily('Text');
+    f.Show;
+    LogSel('Search text registry: opened Text registry browser');
+  except
+    on E: Exception do
+      LogSel('Search text registry FAILED: ' + E.ClassName + ': ' + E.Message);
+  end;
+  WiredAction(Sender, 'MISearchTextRegistryClick');
 end;
 
 procedure TElWind.MISelectAllClick(Sender: TObject);
@@ -4020,8 +4436,24 @@ begin
 end;
 
 procedure TElWind.MISourceClick(Sender: TObject);
+var
+  body: string;
 begin
-  DispatchAction(Sender, 'MISourceClick');
+  { R12-M：只读显示当前组件正文的 HTML 源码（原版 View source） }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISourceClick');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    WiredAction(Sender, 'MISourceClick');
+    Exit;
+  end;
+  body := FCollection.ElementBodyBySlot(FCurrentSlot);
+  LogSel(Format('Source: slot=%d bytes=%d', [FCurrentSlot, Length(body)]));
+  ElShowTextWindow(Format('HTML source of element %d', [FCurrentSlot]), body);
+  WiredAction(Sender, 'MISourceClick');
 end;
 
 procedure TElWind.MISpellCheckClick(Sender: TObject);
@@ -4051,8 +4483,24 @@ begin
 end;
 
 procedure TElWind.MISwapSourceViewClick(Sender: TObject);
+var
+  body: string;
 begin
-  DispatchAction(Sender, 'MISwapSourceViewClick');
+  { R12-M：Template 菜单的 View source——和 MISource 共用只读源码窗口 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISwapSourceViewClick');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    WiredAction(Sender, 'MISwapSourceViewClick');
+    Exit;
+  end;
+  body := FCollection.ElementBodyBySlot(FCurrentSlot);
+  LogSel(Format('View source: slot=%d bytes=%d', [FCurrentSlot, Length(body)]));
+  ElShowTextWindow(Format('HTML source of element %d', [FCurrentSlot]), body);
+  WiredAction(Sender, 'MISwapSourceViewClick');
 end;
 
 procedure TElWind.MISwitchImageSizeClick(Sender: TObject);
@@ -4082,7 +4530,9 @@ end;
 
 procedure TElWind.MITemplateMenuClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITemplateMenuClick');
+  { R12-M：子菜单容器——原版点父项只展开子菜单、本身不执行动作。
+    这里只保留调用点，不再弹 “Not implemented yet” 占位框。 }
+  WiredAction(Sender, 'MITemplateMenuClick');
 end;
 
 procedure TElWind.MITestClick(Sender: TObject);
@@ -4128,13 +4578,40 @@ begin
 end;
 
 procedure TElWind.MITextRegistryClick(Sender: TObject);
+var
+  f: TRegistryForm;
 begin
-  DispatchAction(Sender, 'MITextRegistryClick');
+  { R12-M：打开 Text 注册表浏览器（原版 Search > Text registry）。
+    R11-B 已经把 TRegistryForm 做成可独立打开的表单，这里直接复用。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MITextRegistryClick');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    WiredAction(Sender, 'MITextRegistryClick');
+    Exit;
+  end;
+  LogSel(Format('Text registry: opening browser for %s', [FCollection.Root]));
+  smsettings.SetDefaultCollection(FCollection.Root);
+  try
+    f := TRegistryForm.Create(Application);
+    f.SetRegistryFamily('Text');
+    f.Show;
+    LogSel('Text registry: opened browser');
+  except
+    on E: Exception do
+      LogSel('Text registry FAILED: ' + E.ClassName + ': ' + E.Message);
+  end;
+  WiredAction(Sender, 'MITextRegistryClick');
 end;
 
 procedure TElWind.MITextsMenuClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITextsMenuClick');
+  { R12-M：子菜单容器——原版点父项只展开子菜单、本身不执行动作。
+    这里只保留调用点，不再弹 “Not implemented yet” 占位框。 }
+  WiredAction(Sender, 'MITextsMenuClick');
 end;
 
 procedure TElWind.MITileComponentsClick(Sender: TObject);
