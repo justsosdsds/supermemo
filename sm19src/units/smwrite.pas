@@ -35,6 +35,18 @@ unit smwrite;
     +56   5 字节   恒 0
     +61   LongInt  templateId
     +65   LongInt  conceptId
+    +73   i32      **LinkNo**（元素链接编号；0 = 没有链接，N = registry/Link.mem 第 N 号成员）
+                   2026-12-02 由 R12-L 解开（R12_LINKS_REPORT.md）：
+                     · 静态：Ghidra GetLinkNo 读 buf+0x49（= 73）
+                     · 实测：Create link 后 +73 从 0 变 N；Unlink 后回 0
+                     · 原版交叉验证：我们写 7<->8 的链接，原版
+                       Concepts -> List links 弹出 "Subset elements (2 elements)"，
+                       两行正是 7 和 8；原版干净关闭后那 5 个文件 SHA-256 全不变
+                   链接本体不在正文 <A> 里，而是 registry/Link.{mem,rtx,lst,ptr}
+                   （Link.mem 的 +26 是 ownerElement）。
+                   另注：Link / Reference 族的活记录 linkType 就是 0，
+                   墓碑标志是 rtxOffset=0 —— 判活别用 linkType，
+                   用 smregistryops.RegIsLiveMember(..., True)。
     +103  6 字节   ordinal        编码见 smnumcodec（+103..+108）
     +109  9 字节   尾部未解字段
 

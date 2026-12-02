@@ -85,6 +85,16 @@ function RegMemberText(const Mem, Rtx: TBytes; Member: Integer): TBytes;
 function RegMemberName(const Mem, Rtx: TBytes; Member: Integer): string;
 function RegIsLive(const Mem: TBytes; Member: Integer): Boolean;
 
+{ 按族选判据的判活函数（**Link / Reference 族必须用这个**）。
+
+  AUseRtxOffset = True  -> 看 rtxOffset(+10) > 0  （Link / Reference 族）
+  AUseRtxOffset = False -> 看 linkType(+4) <> 0   （Text / 媒体 / Template 等）
+
+  原因：Link / Reference 族的**活记录 linkType 就是 0**，墓碑标志是 rtxOffset=0。
+  证据见实现处的注释（agent-42 的 R12-L 逆向 + 原版实测）。 }
+function RegIsLiveMember(const Mem: TBytes; Member: Integer;
+  AUseRtxOffset: Boolean): Boolean;
+
 { 墓碑化一个成员（原地改 Mem/Rtx/Ptr）。
   SlotValue：写进 +22 的值（Text/媒体=0，Template=-1）。
   ScrubNameOnly：True = 只把名字字节填 0x02（Template，顺序解析要尾巴）；
@@ -344,6 +354,36 @@ begin
   base := (Member - 1) * SM_REG_MEMREC;
   Result := (Member >= 1) and (base + SM_REG_MEMREC <= Length(Mem)) and
     (Mem[base + 4] <> 0);
+end;
+
+{ 2026-12-02 补充：**不是所有族都能用 linkType 判活**。
+
+  Text / Image / Sound / Video / Template 等族：linkType <> 0 表示活（Text 是 3，媒体是 2）。
+  **但 Link / Reference 族的活记录 linkType = 0** ——
+  它们的墓碑标志是 **rtxOffset = 0**（不是 linkType）。
+
+  证据（agent-42 的 R12-L 逆向 + 原版实测）：
+    · Link.mem 活记录：use=1, linkType=0, off>=1, len=71（文本是元素标题）
+    · 墓碑化后：      use=0, linkType=0, off=0,  len 保留，那段 rtx 填 0x02
+  如果对 Link/Reference 族误用 RegIsLive（linkType<>0），
+  会把刚建好的成员当成死记录 —— agent-42 第一版就踩了这个坑。
+
+  所以判活请用这个函数，按族选判据。 }
+function RegIsLiveMember(const Mem: TBytes; Member: Integer;
+  AUseRtxOffset: Boolean): Boolean;
+var
+  base: Integer;
+begin
+  base := (Member - 1) * SM_REG_MEMREC;
+  Result := (Member >= 1) and (base + SM_REG_MEMREC <= Length(Mem));
+  if not Result then
+    Exit;
+  if AUseRtxOffset then
+    { Link / Reference 族：活记录的 linkType 恒为 0，只能看 rtxOffset }
+    Result := RegGetI32(Mem, base + 10) > 0
+  else
+    { 其它族：linkType <> 0 表示活 }
+    Result := Mem[base + 4] <> 0;
 end;
 
 procedure RegTombstone(var Mem, Rtx, Ptr: TBytes; Member, SlotValue: Integer;

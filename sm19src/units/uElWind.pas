@@ -1172,6 +1172,8 @@ uses
   smrefs,
   { R8C：图片组件编辑（转格式/缩放/压缩/裁剪/导出/组件几何） }
   smimage,
+  { R12-L：元素链接 = registry\Link.* + ElementInfo +73（格式见 smlinks 单元头） }
+  smlinks,
   { 把活动元素上下文发布给 uSMMain（打破循环依赖，见 smactivectx 单元头） }
   smactivectx;
 
@@ -2415,7 +2417,17 @@ end;
 
 procedure TElWind.MICreateLinkClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICreateLinkClick');
+  { R12-L：元素链接 = registry\Link.* 四件套 + 元素记录 +73（LinkNo），
+    不是正文里的 <A>；格式见 units\smlinks.pas 单元头。原版实测：
+    Create link 后 Link.mem/rtx/lst/ptr 各写 1 条，元素记录 +73: 0 -> 1。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MICreateLinkClick');
+    Exit;
+  end;
+  if LnkCreateLink(Self, FCollection, FCurrentSlot, 'MICreateLinkClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICreateLinkClick');
 end;
 
 procedure TElWind.MICropClick(Sender: TObject);
@@ -3208,7 +3220,17 @@ end;
 
 procedure TElWind.MILinkBranchClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILinkBranchClick');
+  { R12-L：Link contents——把当前元素和从内容窗口挑的元素并成同一个 link group。
+    原版入口会先打开 Contents 窗口再点目标；复刻版用同一个并入核心 + 编号输入框。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MILinkBranchClick');
+    Exit;
+  end;
+  if LnkLinkElement(Self, FCollection, FCurrentSlot, 'MILinkBranchClick',
+    'Link contents') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MILinkBranchClick');
 end;
 
 procedure TElWind.MILinkComponentToElementClick(Sender: TObject);
@@ -3223,7 +3245,17 @@ end;
 
 procedure TElWind.MILinkElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILinkElementClick');
+  { R12-L：Link element——两个元素的 link group 求并集（对应原版
+    TElement.LinkElements：两边 GetCreateLinkNo，再 registry 合并）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MILinkElementClick');
+    Exit;
+  end;
+  if LnkLinkElement(Self, FCollection, FCurrentSlot, 'MILinkElementClick',
+    'Link element') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MILinkElementClick');
 end;
 
 procedure TElWind.MILinkExternalClick(Sender: TObject);
@@ -4195,12 +4227,29 @@ end;
 
 procedure TElWind.MIUnlinkElement1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUnlinkElement1Click');
+  { R12-L：Unlink element（Concepts 弹出菜单入口）——同 MIUnlinkElementClick }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIUnlinkElement1Click');
+    Exit;
+  end;
+  if LnkUnlinkElement(Self, FCollection, FCurrentSlot, 'MIUnlinkElement1Click') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIUnlinkElement1Click');
 end;
 
 procedure TElWind.MIUnlinkElementClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUnlinkElementClick');
+  { R12-L：Unlink element——把当前元素从自己的 link group 链里摘掉，+73 := 0；
+    group 空了就把该 Link 成员墓碑化（use=0 / rtx 段填 0x02 / ptr 移除）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIUnlinkElementClick');
+    Exit;
+  end;
+  if LnkUnlinkElement(Self, FCollection, FCurrentSlot, 'MIUnlinkElementClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIUnlinkElementClick');
 end;
 
 procedure TElWind.MIUnzoomClick(Sender: TObject);
