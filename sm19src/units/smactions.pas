@@ -90,6 +90,10 @@ begin
   Add(Result, 'graph', 'TRepGraphDlg');
   Add(Result, 'player', 'TPlayerForm');
   Add(Result, 'url', 'TURLOpenDlg');
+  { 2026-12-02：原版的 File > Import > Import web pages 打开的是
+    浏览器采集窗口 TBrImp（它的 47 个 handler 已全部真实现），
+    不是 TURLOpenDlg 那个「输入一个 URL」的小输入框。 }
+  Add(Result, 'webimport', 'TBrImp');
   Add(Result, 'element', 'TElDataWind');
   Add(Result, 'statbar', 'TStatBar');
   Add(Result, 'ancestor', 'TAncestors');

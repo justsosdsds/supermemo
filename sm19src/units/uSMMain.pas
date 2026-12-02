@@ -2259,7 +2259,17 @@ end;
 
 procedure TSMMain.ImportWebPagesClick(Sender: TObject);
 begin
-  OpenMenuForm('TURLOpenDlg', 'Import', False);
+  { 2026-12-02 修正：原版这里是**浏览器采集窗口** TBrImp（批量导入 Web 页面），
+    不是 TURLOpenDlg 那个「输入一个 URL」的小对话框。
+    TBrImp 的 47 个 handler 已经全部真实现，但此前没有任何菜单能打开它，
+    等于用户点不到。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ImportWebPagesClick');
+    Exit;
+  end;
+  OpenMenuForm('webimport', 'Import web pages', False);
+  WiredAction(Sender, 'ImportWebPagesClick');
 end;
 
 procedure TSMMain.ImposeTemplate1Click(Sender: TObject);
