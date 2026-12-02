@@ -33,16 +33,45 @@ unit uRegistryForm;
 
   ── 其余事件 ───────────────────────────────────────────────────────
     菜单/按钮里没接的那些保持 DispatchAction（原有行为），窗体生命周期
-    事件（FormPaint/FormResize/…）保持静默空实现（不能弹窗，会疯狂刷屏）。 }
+    事件（FormPaint/FormResize/…）保持静默空实现（不能弹窗，会疯狂刷屏）。
+
+  ── R11-B：右键菜单 42 个 handler 接线 ──────────────────────────────
+    「选中」的表示法沿用窗体自带的 TCheckListBox：MemberListBox.Checked[]
+    （第 0 行是表头，永远不选中）。排序 / 浏览过滤会重建列表，所以选中的
+    成员号另存在 FChecked 里，重建后再回填复选框。
+
+    · 选择类：全选 / 全不选 / 反选 / 按成员号 / 按显示索引 / 按大小 /
+      按扩展名（HTML/TXT/BMP/JPG/GIF/EML/RTF/PNG，比的是成员文本）
+    · 排序类：默认（成员号）/ 大小（rtxLength 降序）/ 使用次数（useCount 降序）
+      —— 只重排列表，不动 registry 文件（.ptr 的字节序是另一个不变量）
+    · 浏览/查找：显示全部 / 只显示当前元素的成员 / 只显示选中的会员 /
+      Find first / Find next / Find all（查找是大小写无关的子串匹配）
+    · 删除：删除未用（useCount=0）/ 删除选中的子集 / 删除全部（双重确认）
+      —— 墓碑化全部走 smregistryops.RegTombstone（use=0 off=0 rtxLen 保留
+      lst=0、rtx 填 0x02、.ptr 移除成员号）；Template 只填名字字节，
+      媒体族走 smmedia.DeleteMedia（还会删 elements 文件、回收槽位）。
+    · 导出/导入：导出选中文本 / 导出成员对象文件 / 从文本导入 / 从文件导入
+    · 统计/路径：族总字节数 / 成员物理位置 / 复制路径 / 关闭 / 使用分布 /
+      字体；MIPlay 用系统默认播放器打开 Sound 成员的文件。
+
+    对话框全部经过本单元的 AskInt/AskText/ConfirmOp/AskSavePath/AskOpenPath：
+    交互时就是原来的 InputQuery/MessageDlg，自动化时读
+    --auto-silent / --auto-regyes / --auto-regnumbers / --auto-regtext /
+    --auto-regfile（与 smrefs 的 --auto-* 同一套约定），自测程序也可以直接
+    设置 smregistryops 里的 RegAuto* 全局量。 }
 {$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, Dialogs, Menus, StdCtrls, ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin, ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LResources, compat, smactions,
-  smcollection, smcompon, smtemplate, smtextreg, smmedia, smsettings;
+  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, Dialogs, Menus, StdCtrls, ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin, ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LResources, Clipbrd, compat, smactions,
+  smcollection, smcompon, smtemplate, smtextreg, smmedia, smsettings, smregistryops;
 
 type
+  { 视图过滤（MIBrowse* 用）与排序键（MISort* 用）。 }
+  TRegViewKind = (rvAll, rvElement, rvSelected);
+  TRegSortKind = (rsDefault, rsSize, rsUse);
+
   { MemberListBox 一行的结构化数据（FRows[SelRow]）。 }
   TRegRow = record
     Member: Integer;      { 成员号（1 基） }
@@ -51,6 +80,11 @@ type
     ComponPos: Integer;   { componPos 或文件槽位 }
     UseCount: Integer;
     LstRelated: Integer;  { 引用链头（Template 用） }
+    { R11-B：以下四项是四件套里的原始字段，排序/大小/路径/删除都要用。 }
+    LinkType: Integer;
+    RtxOffset: Integer;
+    RtxLength: Integer;
+    FileSlot: Integer;
   end;
   TRegRows = array of TRegRow;
 
@@ -313,14 +347,64 @@ type
     FRows: TRegRows;
     FSelected: Integer;        { MemberListBox.ItemIndex 原始值 }
     FBusy: Boolean;
+    { --- R11-B：选择 / 视图 / 排序 / 查找状态 --- }
+    FChecked: TSMIntArray;     { 选中的成员号（排序/过滤重建后仍保留） }
+    FView: TRegViewKind;
+    FViewSlot: Integer;        { rvElement 时只显示被这个元素槽位引用的成员 }
+    FSort: TRegSortKind;
+    FFindText: string;         { Find next 重复用的子串 }
     function  SelRow: Integer;
     function  AskElementSlot: Integer;
     procedure Rebuild;
     procedure BuildTemplateRows(coll: TSMCollection);
     procedure BuildFamilyRows(const AFamily: string);
+    procedure ApplyViewAndSort;
+    procedure SortRows;
+    function  RegRowBefore(const A, B: TRegRow): Boolean;
     procedure UpdateStatus;
     procedure SelectCurrent;
     procedure ShowInfo(const ATitle, AText: string; AKind: TMsgDlgType);
+    { 真实动作已经执行，但保留 DispatchAction 调用点：先静音再调，免得占位
+      消息框挡住界面（与 uElWind / uContents / uBrowser 的 WiredAction 同款）。 }
+    procedure WiredAction(Sender: TObject; const AHandler: string);
+    { R11-B：选中集合（就是 MemberListBox.Checked[]，但按成员号持久化） }
+    function  IsSel(Member: Integer): Boolean;
+    procedure SelSet(Member: Integer; AValue: Boolean);
+    procedure SelClear;
+    function  SelCount: Integer;
+    procedure SyncChecks;
+    function  RowOfMember(Member: Integer): Integer;
+    procedure JumpToRow(ARow: Integer);
+    function  GetRowCount: Integer;
+    { R11-B：对话框（自动化时自动回答） }
+    function  RegSilent: Boolean;
+    function  ConfirmOp(const ATitle, AMsg: string): Boolean;
+    function  AskInt(const ATitle, APrompt: string; ADefault: Integer;
+      out AValue: Integer): Boolean;
+    function  AskText(const ATitle, APrompt, ADefault: string;
+      out AValue: string): Boolean;
+    function  AskSavePath(const ATitle, ADefaultName: string; out APath: string): Boolean;
+    function  AskOpenPath(const ATitle: string; out APath: string): Boolean;
+    procedure RegNote(const S: string);
+    { R11-B：菜单动作 }
+    procedure DoSelectByExts(const AExts: array of string; const ATitle: string);
+    procedure DoSortTo(AKind: TRegSortKind);
+    procedure DoSelectRange(const ATitle, APrompt: string; AByMember: Boolean);
+    function  DoBrowseTo(AKind: TRegViewKind): Boolean;
+    procedure DoFind(ANextOnly: Boolean);
+    procedure DoDeleteUnused;
+    procedure DoDeleteSubset;
+    procedure DoDeleteAll;
+    procedure DoDeleteMembers(const AMembers: TSMIntArray; const ATitle: string;
+      AConfirmed: Boolean);
+    procedure DoExportText(const ATitle: string);
+    procedure DoExportMember;
+    procedure DoImportText;
+    procedure DoImportFile;
+    procedure DoComputeSize;
+    procedure DoShowPath;
+    procedure DoUseStatistics;
+    function  PathLineOf(ARow: Integer): string;
     { 模板编辑（字节级，见文件头） }
     procedure DoRename;
     procedure DoDelete;
@@ -329,6 +413,15 @@ type
     procedure DoApply;
     procedure DoSaveAs;
     procedure DoListUsers;
+  public
+    { R11-B：自测程序用的入口（交互路径照旧走按钮/菜单）。 }
+    property RegistryFamily: string read FReg;
+    property VisibleRowCount: Integer read GetRowCount;
+    function  SelectedMembers: TSMIntArray;
+    procedure SetRegistryFamily(const AFamily: string);
+    function  RowMember(AIndex: Integer): Integer;
+    function  RowSize(AIndex: Integer): Integer;
+    function  RowUseCount(AIndex: Integer): Integer;
   end;
 
 var
@@ -345,6 +438,9 @@ function OpTemplateGeometry(const ARoot: string; Member, CompIndex, AL, AT, AW, 
 implementation
 
 {$R *.lfm}
+
+{ R11-B：这几个单元级小工具在 Rebuild（比它们的实现更早）里就要用到。 }
+function SortKindName(AKind: TRegSortKind): string; forward;
 
 { ================================================================== 字节工具 }
 
@@ -896,17 +992,21 @@ end;
 
 procedure TRegistryForm.ShowInfo(const ATitle, AText: string; AKind: TMsgDlgType);
 begin
+  { R11-B：任何提示都先进日志（自测能核对），静默模式下不弹框。 }
+  RegNote(Format('[info] %s: %s', [ATitle, StringReplace(AText, LineEnding, ' | ',
+    [rfReplaceAll, rfIgnoreCase])]));
+  if RegSilent then
+    Exit;
   MessageDlg(ATitle, AText, AKind, [mbOK], 0);
 end;
 
 function TRegistryForm.AskElementSlot: Integer;
 var
-  s: string;
+  v: Integer;
 begin
-  Result := 0;
-  s := '1';
-  if InputQuery('Element slot', 'Apply to which element slot (1-based):', s) then
-    Result := StrToIntDef(Trim(s), 0)
+  v := 1;
+  if AskInt('Element slot', 'Apply to which element slot (1-based):', 1, v) then
+    Result := v
   else
     Result := 0;
 end;
@@ -914,7 +1014,7 @@ end;
 procedure TRegistryForm.BuildTemplateRows(coll: TSMCollection);
 var
   ts: TSMTemplates;
-  i, n, k: Integer;
+  i, n: Integer;
   types: string;
 begin
   ts := ReadTemplates(coll);
@@ -933,10 +1033,17 @@ begin
     FRows[n].ComponPos := ts[i].ComponPos;
     FRows[n].UseCount := ts[i].UseCount;
     FRows[n].LstRelated := ts[i].LstRelated;
+    FRows[n].LinkType := SM_TPL_LINKTYPE;
+    FRows[n].RtxOffset := ts[i].RtxOffset;
+    FRows[n].RtxLength := ts[i].RtxLength;
+    FRows[n].FileSlot := ts[i].ComponPos;
     Inc(n);
   end;
 end;
 
+{ Text / Image / Sound / Video 四族用同一套 mem+rtx 解析（记录布局相同）；
+  媒体族的「大小」用文件字节数（ListMedia 已经算好），所以排序/大小筛选
+  对图片/声音/视频也是真的按文件大小。 }
 procedure TRegistryForm.BuildFamilyRows(const AFamily: string);
 var
   coll: TSMCollection;
@@ -944,55 +1051,61 @@ var
   mem, rtx: TBytes;
   recs: TSMTextMem;
   kind: TSMMediaKind;
-  i, n: Integer;
+  i, j, n, sz: Integer;
+  isMedia: Boolean;
 begin
   n := 0;
   SetLength(FRows, 0);
-  if AFamily = 'Text' then
-  begin
-    if RLoad(RRegPath(FRoot, 'Text', 'mem'), mem) and
-       RLoad(RRegPath(FRoot, 'Text', 'rtx'), rtx) then
-    begin
-      recs := ParseMem(mem);
-      for i := 0 to High(recs) do
-      begin
-        if recs[i].LinkType = 0 then
-          Continue;
-        SetLength(FRows, n + 1);
-        FRows[n].Member := recs[i].Member;
-        FRows[n].Name := RBytesStr(MemberTextById(mem, rtx, recs[i].Member));
-        FRows[n].ColType := 'link' + IntToStr(recs[i].LinkType);
-        FRows[n].ComponPos := recs[i].RtxOffset;
-        FRows[n].UseCount := recs[i].UseCount;
-        FRows[n].LstRelated := recs[i].LstRelated;
-        Inc(n);
-      end;
-    end;
-    Exit;
-  end;
-
-  if (AFamily = 'Image') or (AFamily = 'Sound') or (AFamily = 'Video') then
+  SetLength(items, 0);
+  isMedia := (AFamily = 'Image') or (AFamily = 'Sound') or (AFamily = 'Video');
+  if isMedia then
   begin
     if AFamily = 'Image' then kind := mkImage
     else if AFamily = 'Sound' then kind := mkSound
     else kind := mkVideo;
     coll := TSMCollection.Create(FRoot);
     try
-      if coll.Load and ListMedia(coll, kind, items) then
-        for i := 0 to High(items) do
-        begin
-          SetLength(FRows, n + 1);
-          FRows[n].Member := items[i].Member;
-          FRows[n].Name := items[i].Name;
-          FRows[n].ColType := LowerCase(AFamily);
-          FRows[n].ComponPos := items[i].Size;
-          FRows[n].UseCount := 0;
-          FRows[n].LstRelated := 0;
-          Inc(n);
-        end;
+      if coll.Load then
+        ListMedia(coll, kind, items);
     finally
       coll.Free;
     end;
+  end;
+
+  if not (RLoad(RRegPath(FRoot, AFamily, 'mem'), mem) and
+          RLoad(RRegPath(FRoot, AFamily, 'rtx'), rtx)) then
+    Exit;
+  recs := ParseMem(mem);
+  for i := 0 to High(recs) do
+  begin
+    if recs[i].LinkType = 0 then
+      Continue;                            { 墓碑 }
+    SetLength(FRows, n + 1);
+    FRows[n].Member := recs[i].Member;
+    FRows[n].Name := RBytesStr(MemberTextById(mem, rtx, recs[i].Member));
+    FRows[n].UseCount := recs[i].UseCount;
+    FRows[n].LstRelated := recs[i].LstRelated;
+    FRows[n].LinkType := recs[i].LinkType;
+    FRows[n].RtxOffset := recs[i].RtxOffset;
+    FRows[n].RtxLength := recs[i].RtxLength;
+    FRows[n].ComponPos := RGetI32(mem, i * 30 + 22);
+    FRows[n].FileSlot := FRows[n].ComponPos;
+    if isMedia then
+    begin
+      FRows[n].ColType := LowerCase(AFamily);
+      sz := 0;
+      for j := 0 to High(items) do
+        if items[j].Member = recs[i].Member then
+        begin
+          sz := items[j].Size;
+          Break;
+        end;
+      FRows[n].RtxLength := sz;          { 媒体族的大小 = 文件字节数 }
+      FRows[n].ComponPos := sz;          { 保持老列口径：ComponPos 列显示大小 }
+    end
+    else
+      FRows[n].ColType := 'link' + IntToStr(recs[i].LinkType);
+    Inc(n);
   end;
 end;
 
@@ -1001,6 +1114,7 @@ var
   coll: TSMCollection;
   i: Integer;
   synthetic: TComponent;
+  extra: string;
 begin
   FBusy := True;
   try
@@ -1036,23 +1150,39 @@ begin
       else
         BuildFamilyRows(FReg);
 
+      ApplyViewAndSort;                    { R11-B：视图过滤 + 排序 }
+
       MemberListBox.Items.Insert(0, HeaderText);
       for i := 0 to High(FRows) do
       begin
         MemberListBox.Items.Add(RowText(FRows[i]));
         ComboBox1.Items.Add(FRows[i].Name);
       end;
+      SyncChecks;                          { 选中的成员号回填复选框 }
     finally
       MemberListBox.Items.EndUpdate;
     end;
 
-    Caption := FReg + ' Registry  -  ' + IntToStr(Length(FRows)) + ' members';
+    extra := '';
+    if FView = rvElement then
+      extra := extra + Format('  [view: users of slot %d]', [FViewSlot])
+    else if FView = rvSelected then
+      extra := extra + '  [view: selected only]';
+    if FSort <> rsDefault then
+      extra := extra + '  [sort: ' + SortKindName(FSort) + ']';
+    Caption := FReg + ' Registry  -  ' + IntToStr(Length(FRows)) + ' members'
+      + extra + Format('  (%d checked)', [SelCount]);
+    { .lfm 里 MIPlay 默认 Enabled=False（原版只在声音注册表里才亮）。
+      族切到 Sound 且有成员时把它放开，播放 handler 才有真实入口。 }
+    MIPlay.Enabled := (FReg = 'Sound') and (Length(FRows) > 0);
     FSelected := -1;
     if MemberListBox.Items.Count > 1 then
     begin
       MemberListBox.ItemIndex := 1;
       FSelected := 1;
-    end;
+    end
+    else
+      MemberListBox.ItemIndex := -1;
     UpdateStatus;
   finally
     FBusy := False;
@@ -1347,6 +1477,1143 @@ begin
   end;
 end;
 
+{ ==================================================================
+  R11-B：选择 / 排序 / 浏览 / 删除 / 导入导出
+  ------------------------------------------------------------------
+  四件套的字节层全在 smregistryops（格式见那个单元的头注释）；
+  Template 族的模板编辑仍走上面的 Op*Template。
+  ================================================================== }
+
+function RegFileSize(const APath: string): Int64;
+var
+  fs: TFileStream;
+begin
+  Result := 0;
+  if not FileExists(APath) then
+    Exit;
+  try
+    fs := TFileStream.Create(APath, fmOpenRead or fmShareDenyNone);
+    try
+      Result := fs.Size;
+    finally
+      fs.Free;
+    end;
+  except
+    Result := 0;
+  end;
+end;
+
+function ByteCountOf(const D: TBytes; AB: Byte): Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 0 to High(D) do
+    if D[i] = AB then
+      Inc(Result);
+end;
+
+function SortKindName(AKind: TRegSortKind): string;
+begin
+  case AKind of
+    rsSize: Result := 'size';
+    rsUse: Result := 'useCount';
+  else
+    Result := 'default(member)';
+  end;
+end;
+
+{ ---------------------------------------------------------------- 选中集合 }
+
+function TRegistryForm.IsSel(Member: Integer): Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  for i := 0 to High(FChecked) do
+    if FChecked[i] = Member then
+      Exit(True);
+end;
+
+procedure TRegistryForm.SelSet(Member: Integer; AValue: Boolean);
+var
+  i, n: Integer;
+  found: Boolean;
+begin
+  if Member < 1 then
+    Exit;
+  found := False;
+  for i := 0 to High(FChecked) do
+    if FChecked[i] = Member then
+    begin
+      found := True;
+      Break;
+    end;
+  if AValue then
+  begin
+    if not found then
+    begin
+      n := Length(FChecked);
+      SetLength(FChecked, n + 1);
+      FChecked[n] := Member;
+    end;
+  end
+  else if found then
+  begin
+    n := 0;
+    for i := 0 to High(FChecked) do
+      if FChecked[i] <> Member then
+      begin
+        FChecked[n] := FChecked[i];
+        Inc(n);
+      end;
+    SetLength(FChecked, n);
+  end;
+end;
+
+procedure TRegistryForm.SelClear;
+begin
+  SetLength(FChecked, 0);
+end;
+
+function TRegistryForm.SelCount: Integer;
+begin
+  Result := Length(FChecked);
+end;
+
+function TRegistryForm.SelectedMembers: TSMIntArray;
+begin
+  Result := Copy(FChecked, 0, Length(FChecked));
+end;
+
+{ 把 FChecked 回填到复选框。第 0 行是表头，永远不选。 }
+procedure TRegistryForm.SyncChecks;
+var
+  i: Integer;
+begin
+  if MemberListBox.Items.Count = 0 then
+    Exit;
+  MemberListBox.Checked[0] := False;
+  for i := 0 to High(FRows) do
+    if i + 1 < MemberListBox.Items.Count then
+      MemberListBox.Checked[i + 1] := IsSel(FRows[i].Member);
+end;
+
+function TRegistryForm.RowOfMember(Member: Integer): Integer;
+var
+  i: Integer;
+begin
+  Result := -1;
+  for i := 0 to High(FRows) do
+    if FRows[i].Member = Member then
+      Exit(i);
+end;
+
+procedure TRegistryForm.JumpToRow(ARow: Integer);
+begin
+  if (ARow < 0) or (ARow > High(FRows)) then
+    Exit;
+  FBusy := True;
+  try
+    MemberListBox.ItemIndex := ARow + 1;
+    FSelected := ARow + 1;
+  finally
+    FBusy := False;
+  end;
+  UpdateStatus;
+end;
+
+function TRegistryForm.GetRowCount: Integer;
+begin
+  Result := Length(FRows);
+end;
+
+function TRegistryForm.RowMember(AIndex: Integer): Integer;
+begin
+  if (AIndex < 0) or (AIndex > High(FRows)) then
+    Result := 0
+  else
+    Result := FRows[AIndex].Member;
+end;
+
+function TRegistryForm.RowSize(AIndex: Integer): Integer;
+begin
+  if (AIndex < 0) or (AIndex > High(FRows)) then
+    Result := 0
+  else
+    Result := FRows[AIndex].RtxLength;
+end;
+
+function TRegistryForm.RowUseCount(AIndex: Integer): Integer;
+begin
+  if (AIndex < 0) or (AIndex > High(FRows)) then
+    Result := 0
+  else
+    Result := FRows[AIndex].UseCount;
+end;
+
+procedure TRegistryForm.SetRegistryFamily(const AFamily: string);
+begin
+  if (AFamily = 'Template') or (AFamily = 'Text') or (AFamily = 'Image')
+    or (AFamily = 'Sound') or (AFamily = 'Video') then
+  begin
+    SelClear;
+    FView := rvAll;
+    FViewSlot := 0;
+    FSort := rsDefault;
+    FFindText := '';
+    FReg := AFamily;
+    Rebuild;
+  end;
+end;
+
+{ ---------------------------------------------------------------- 视图/排序 }
+
+function TRegistryForm.RegRowBefore(const A, B: TRegRow): Boolean;
+begin
+  case FSort of
+    rsSize:
+      begin
+        if A.RtxLength <> B.RtxLength then
+          Exit(A.RtxLength > B.RtxLength);
+        Result := A.Member < B.Member;
+      end;
+    rsUse:
+      begin
+        if A.UseCount <> B.UseCount then
+          Exit(A.UseCount > B.UseCount);
+        Result := A.Member < B.Member;
+      end;
+  else
+    Result := A.Member < B.Member;
+  end;
+end;
+
+{ 插入排序：成员数只有几百，稳定且不用拉泛型容器进来。 }
+procedure TRegistryForm.SortRows;
+var
+  i, j: Integer;
+  cur: TRegRow;
+begin
+  if Length(FRows) < 2 then
+    Exit;
+  for i := 1 to High(FRows) do
+  begin
+    cur := FRows[i];
+    j := i - 1;
+    while (j >= 0) and RegRowBefore(cur, FRows[j]) do
+    begin
+      FRows[j + 1] := FRows[j];
+      Dec(j);
+    end;
+    FRows[j + 1] := cur;
+  end;
+end;
+
+{ 过滤（rvElement 时按元素槽位的引用链）+ 排序。重建列表后调用。 }
+procedure TRegistryForm.ApplyViewAndSort;
+var
+  tmp: TRegRows;
+  lst: TBytes;
+  slots: TSMIntArray;
+  i, j, n: Integer;
+  keepRow: Boolean;
+begin
+  if FView <> rvAll then
+  begin
+    SetLength(lst, 0);
+    if FView = rvElement then
+      RLoad(RRegPath(FRoot, FReg, 'lst'), lst);
+    SetLength(tmp, 0);
+    n := 0;
+    for i := 0 to High(FRows) do
+    begin
+      if FView = rvSelected then
+        keepRow := IsSel(FRows[i].Member)
+      else
+      begin
+        keepRow := False;
+        if FRows[i].LstRelated <> 0 then
+        begin
+          slots := ChainSlots(lst, FRows[i].LstRelated);
+          for j := 0 to High(slots) do
+            if slots[j] = FViewSlot then
+            begin
+              keepRow := True;
+              Break;
+            end;
+        end;
+      end;
+      if keepRow then
+      begin
+        SetLength(tmp, n + 1);
+        tmp[n] := FRows[i];
+        Inc(n);
+      end;
+    end;
+    FRows := tmp;
+  end;
+  SortRows;
+end;
+
+{ ---------------------------------------------------------------- 对话框 }
+
+function TRegistryForm.RegSilent: Boolean;
+begin
+  Result := RegAutoSilent;
+end;
+
+procedure TRegistryForm.RegNote(const S: string);
+begin
+  RegLogLine(S);
+  LogLine('registry: ' + S);
+end;
+
+procedure TRegistryForm.WiredAction(Sender: TObject; const AHandler: string);
+begin
+  { 动作已经真实执行；保留 DispatchAction 调用点，但别让占位消息框挡住界面。 }
+  Inc(SuppressActions);
+  try
+    DispatchAction(Sender, AHandler);
+  finally
+    Dec(SuppressActions);
+  end;
+end;
+
+function TRegistryForm.ConfirmOp(const ATitle, AMsg: string): Boolean;
+begin
+  if RegSilent then
+  begin
+    Result := RegAutoYes;
+    if Result then
+      RegNote(Format('[confirm] %s: YES (auto)  %s', [ATitle, AMsg]))
+    else
+      RegNote(Format('[confirm] %s: NO (silent, no --auto-regyes)  %s', [ATitle, AMsg]));
+    Exit;
+  end;
+  Result := MessageDlg(ATitle, AMsg, mtConfirmation, [mbYes, mbNo], 0) = mrYes;
+  if Result then
+    RegNote(Format('[confirm] %s: YES  %s', [ATitle, AMsg]))
+  else
+    RegNote(Format('[confirm] %s: NO  %s', [ATitle, AMsg]));
+end;
+
+function TRegistryForm.AskInt(const ATitle, APrompt: string; ADefault: Integer;
+  out AValue: Integer): Boolean;
+var
+  s: string;
+begin
+  AValue := ADefault;
+  if RegSilent then
+  begin
+    AValue := RegNextNumber(ADefault);
+    RegNote(Format('[ask] %s -> %d (auto)', [ATitle, AValue]));
+    Result := True;
+    Exit;
+  end;
+  s := IntToStr(ADefault);
+  Result := InputQuery(ATitle, APrompt, s);
+  if Result then
+    AValue := StrToIntDef(Trim(s), ADefault);
+end;
+
+function TRegistryForm.AskText(const ATitle, APrompt, ADefault: string;
+  out AValue: string): Boolean;
+var
+  s: string;
+begin
+  AValue := ADefault;
+  if RegSilent then
+  begin
+    AValue := RegNextText(ADefault);
+    RegNote(Format('[ask] %s -> "%s" (auto)', [ATitle, AValue]));
+    Result := True;
+    Exit;
+  end;
+  s := ADefault;
+  Result := InputQuery(ATitle, APrompt, s);
+  if Result then
+    AValue := s;
+end;
+
+function TRegistryForm.AskSavePath(const ATitle, ADefaultName: string;
+  out APath: string): Boolean;
+begin
+  APath := '';
+  if RegSilent then
+  begin
+    APath := RegAutoFile;
+    Result := APath <> '';
+    if not Result then
+      RegNote('[save] ' + ATitle + ': no --auto-regfile, skipped');
+    Exit;
+  end;
+  SaveDialog1.Title := ATitle;
+  SaveDialog1.FileName := ADefaultName;
+  Result := SaveDialog1.Execute;
+  if Result then
+    APath := SaveDialog1.FileName;
+end;
+
+function TRegistryForm.AskOpenPath(const ATitle: string; out APath: string): Boolean;
+var
+  dlg: TOpenDialog;
+begin
+  APath := '';
+  if RegSilent then
+  begin
+    APath := RegAutoFile;
+    Result := APath <> '';
+    if not Result then
+      RegNote('[open] ' + ATitle + ': no --auto-regfile, skipped');
+    Exit;
+  end;
+  dlg := TOpenDialog.Create(Self);
+  try
+    dlg.Title := ATitle;
+    dlg.Options := dlg.Options + [ofFileMustExist];
+    Result := dlg.Execute;
+    if Result then
+      APath := dlg.FileName;
+  finally
+    dlg.Free;
+  end;
+end;
+
+{ 成员在注册表里的物理位置（路径 / mem 记录偏移 / rtx 偏移与长度 / 文件槽位）。 }
+function TRegistryForm.PathLineOf(ARow: Integer): string;
+var
+  mem, rtx, lst, ptr: TBytes;
+  member, base, off, len, rel, slotv: Integer;
+  P: TSMRegPaths;
+  coll: TSMCollection;
+  kind: TSMMediaKind;
+  fpath: string;
+  ok: Boolean;
+begin
+  Result := '';
+  if (ARow < 0) or (ARow > High(FRows)) then
+    Exit;
+  member := FRows[ARow].Member;
+  P := RegPathsOf(FRoot, FReg);
+  RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr);
+  base := (member - 1) * SM_REG_MEMREC;
+  off := 0;
+  len := 0;
+  rel := 0;
+  slotv := 0;
+  if base + SM_REG_MEMREC <= Length(mem) then
+  begin
+    off := RegGetI32(mem, base + 10);
+    len := RegGetI32(mem, base + 14);
+    rel := RegGetI32(mem, base + 18);
+    slotv := RegGetI32(mem, base + 22);
+  end;
+  Result := Format('%s member %d: %s (mem record at byte %d, %d B); ' +
+    'rtxOffset=%d rtxLength=%d lstRelated=%d slot=%d',
+    [FReg, member, P.Mem, base, SM_REG_MEMREC, off, len, rel, slotv]);
+  if (off >= 1) and (len > 0) then
+    Result := Result + Format('; rtx record %d..%d in %s',
+      [off, off + len - 1, P.Rtx]);
+  if (FReg = 'Image') or (FReg = 'Sound') or (FReg = 'Video') then
+  begin
+    if FReg = 'Image' then kind := mkImage
+    else if FReg = 'Sound' then kind := mkSound
+    else kind := mkVideo;
+    coll := TSMCollection.Create(FRoot);
+    try
+      ok := coll.Load and MediaFilePath(coll, kind, member, fpath);
+    finally
+      coll.Free;
+    end;
+    if ok then
+      Result := Result + '; file ' + fpath + Format(' (%d B)', [RegFileSize(fpath)])
+    else
+      Result := Result + '; file (missing)';
+  end;
+end;
+
+{ ---------------------------------------------------------------- 选择动作 }
+
+procedure TRegistryForm.DoSelectByExts(const AExts: array of string;
+  const ATitle: string);
+var
+  i, j, n: Integer;
+  s: string;
+  hit: Boolean;
+  exts: string;
+begin
+  n := 0;
+  exts := '';
+  for j := 0 to High(AExts) do
+  begin
+    if exts <> '' then
+      exts := exts + '/';
+    exts := exts + AExts[j];
+  end;
+  for i := 0 to High(FRows) do
+  begin
+    { 成员文本可能是整段正文（Text 族），末尾常有空白，先 Trim 再比后缀 }
+    s := UpperCase(Trim(FRows[i].Name));
+    hit := False;
+    for j := 0 to High(AExts) do
+      if (AExts[j] <> '') and (Length(s) >= Length(AExts[j]))
+        and (Copy(s, Length(s) - Length(AExts[j]) + 1, MaxInt)
+          = UpperCase(AExts[j])) then
+      begin
+        hit := True;
+        Break;
+      end;
+    if hit then
+    begin
+      SelSet(FRows[i].Member, True);
+      Inc(n);
+    end;
+  end;
+  SyncChecks;
+  RegNote(Format('[%s] family=%s exts=%s matched=%d checked=%d of %d',
+    [ATitle, FReg, exts, n, SelCount, Length(FRows)]));
+end;
+
+procedure TRegistryForm.DoSelectRange(const ATitle, APrompt: string;
+  AByMember: Boolean);
+var
+  a, b, i, n, maxv: Integer;
+  hit: Boolean;
+begin
+  if Length(FRows) = 0 then
+  begin
+    ShowInfo(ATitle, 'The registry view is empty.', mtInformation);
+    Exit;
+  end;
+  if AByMember then
+    maxv := FRows[High(FRows)].Member
+  else
+    maxv := Length(FRows);
+  { 默认取整个范围：位置区间 = 第一个..最后一个成员号 }
+  if AByMember then
+    a := FRows[0].Member
+  else
+    a := 1;
+  b := maxv;
+  if not AskInt(ATitle, APrompt + ' (first):', a, a) then
+    Exit;
+  if not AskInt(ATitle, APrompt + ' (last):', b, b) then
+    Exit;
+  if a > b then
+  begin
+    i := a;
+    a := b;
+    b := i;
+  end;
+  n := 0;
+  for i := 0 to High(FRows) do
+  begin
+    if AByMember then
+      hit := (FRows[i].Member >= a) and (FRows[i].Member <= b)
+    else
+      hit := (i + 1 >= a) and (i + 1 <= b);
+    if hit then
+    begin
+      SelSet(FRows[i].Member, True);
+      Inc(n);
+    end;
+  end;
+  SyncChecks;
+  RegNote(Format('[%s] family=%s range=%d..%d matched=%d checked=%d of %d',
+    [ATitle, FReg, a, b, n, SelCount, Length(FRows)]));
+end;
+
+procedure TRegistryForm.DoSortTo(AKind: TRegSortKind);
+var
+  i, lim: Integer;
+  order: string;
+begin
+  FSort := AKind;
+  Rebuild;
+  order := '';
+  lim := High(FRows);
+  if lim > 9 then
+    lim := 9;
+  for i := 0 to lim do
+  begin
+    if order <> '' then
+      order := order + ' | ';
+    order := order + FRows[i].Name;
+  end;
+  RegNote(Format('[sort] family=%s kind=%s rows=%d order=%s',
+    [FReg, SortKindName(AKind), Length(FRows), order]));
+end;
+
+function TRegistryForm.DoBrowseTo(AKind: TRegViewKind): Boolean;
+var
+  slot: Integer;
+begin
+  Result := False;
+  slot := 0;
+  if AKind = rvElement then
+  begin
+    slot := 1;
+    if not AskInt('Browse current', 'Element slot (1-based):', slot, slot) then
+      Exit;
+    if slot < 1 then
+      Exit;
+    FViewSlot := slot;
+  end;
+  FView := AKind;
+  Rebuild;
+  RegNote(Format('[browse] family=%s view=%s slot=%d rows=%d',
+    [FReg, IntToStr(Ord(AKind)), FViewSlot, Length(FRows)]));
+  Result := True;
+end;
+
+procedure TRegistryForm.DoFind(ANextOnly: Boolean);
+var
+  i, start: Integer;
+  needle: string;
+  found: Boolean;
+begin
+  if ANextOnly then
+    needle := FFindText
+  else
+  begin
+    needle := FFindText;
+    if not AskText('Find texts', 'Find members containing:', needle, needle) then
+      Exit;
+    FFindText := needle;
+  end;
+  if Trim(needle) = '' then
+  begin
+    ShowInfo('Find', 'Type a substring to look for first.', mtInformation);
+    Exit;
+  end;
+  start := 0;
+  if ANextOnly and (SelRow >= 0) then
+    start := SelRow + 1;
+  found := False;
+  for i := start to High(FRows) do
+    if Pos(UpperCase(needle), UpperCase(FRows[i].Name)) > 0 then
+    begin
+      SelSet(FRows[i].Member, True);
+      SyncChecks;
+      JumpToRow(i);
+      RegNote(Format('[find] "%s" -> member %d (view index %d)',
+        [needle, FRows[i].Member, i + 1]));
+      found := True;
+      Break;
+    end;
+  if not found then
+    ShowInfo('Find', Format('No member contains "%s" after the current position.',
+      [needle]), mtInformation);
+end;
+
+{ ---------------------------------------------------------------- 删除 }
+
+procedure TRegistryForm.DoDeleteMembers(const AMembers: TSMIntArray;
+  const ATitle: string; AConfirmed: Boolean);
+var
+  mem, rtx, lst, ptr: TBytes;
+  i, n, slotv, done, failed: Integer;
+  fchanged, err, mmsg: string;
+  coll: TSMCollection;
+  kind: TSMMediaKind;
+  nameonly: Boolean;
+begin
+  n := Length(AMembers);
+  if n = 0 then
+  begin
+    ShowInfo(ATitle, 'Nothing to delete.', mtInformation);
+    Exit;
+  end;
+  if not AConfirmed then
+    if not ConfirmOp(ATitle, Format('Delete %d of %d member(s) from the %s registry? '
+      + 'This cannot be undone.', [n, Length(FRows), FReg])) then
+      Exit;
+
+  if (FReg = 'Image') or (FReg = 'Sound') or (FReg = 'Video') then
+  begin
+    if FReg = 'Image' then kind := mkImage
+    else if FReg = 'Sound' then kind := mkSound
+    else kind := mkVideo;
+    done := 0;
+    failed := 0;
+    coll := TSMCollection.Create(FRoot);
+    try
+      if not coll.Load then
+      begin
+        ShowInfo(ATitle, 'Cannot load collection: ' + FRoot, mtError);
+        Exit;
+      end;
+      for i := 0 to n - 1 do
+        if DeleteMedia(coll, kind, AMembers[i], mmsg) then
+          Inc(done)
+        else
+        begin
+          Inc(failed);
+          RegNote(Format('[delete] media member %d: %s', [AMembers[i], mmsg]));
+        end;
+    finally
+      coll.Free;
+    end;
+    for i := 0 to n - 1 do
+      SelSet(AMembers[i], False);
+    RegNote(Format('[%s] family=%s deleted=%d failed=%d', [ATitle, FReg, done, failed]));
+    Rebuild;
+    Exit;
+  end;
+
+  if not RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr) then
+  begin
+    ShowInfo(ATitle, 'Cannot read the ' + FReg + ' registry (registry\' + FReg + '.mem).',
+      mtError);
+    Exit;
+  end;
+  if FReg = 'Template' then
+    slotv := -1                       { Template.mem +22 = componPos，墓碑写 -1 }
+  else
+    slotv := 0;
+  nameonly := FReg = 'Template';      { Template.rtx 顺序解析，只能填名字字节 }
+  done := 0;
+  for i := 0 to n - 1 do
+    if RegIsLive(mem, AMembers[i]) then
+    begin
+      RegTombstone(mem, rtx, ptr, AMembers[i], slotv, nameonly);
+      Inc(done);
+    end;
+  if done = 0 then
+  begin
+    ShowInfo(ATitle, 'Those members are already deleted.', mtInformation);
+    Exit;
+  end;
+  if not RegWriteFamily(FRoot, FReg, mem, rtx, lst, ptr, fchanged, err) then
+  begin
+    ShowInfo(ATitle, 'Cannot write the ' + FReg + ' registry: ' + err, mtError);
+    Exit;
+  end;
+  for i := 0 to n - 1 do
+    SelSet(AMembers[i], False);
+  RegNote(Format('[%s] family=%s tombstoned=%d files=%s (use=0 off=0 len kept, '
+    + 'rtx 0x02, ptr removed)', [ATitle, FReg, done, fchanged]));
+  Rebuild;
+end;
+
+procedure TRegistryForm.DoDeleteUnused;
+var
+  ids: TSMIntArray;
+  i, n: Integer;
+begin
+  ids := nil;
+  n := 0;
+  for i := 0 to High(FRows) do
+    if FRows[i].UseCount = 0 then
+    begin
+      SetLength(ids, n + 1);
+      ids[n] := FRows[i].Member;
+      Inc(n);
+    end;
+  RegNote(Format('[delete-unused] family=%s unused=%d of %d', [FReg, n, Length(FRows)]));
+  if n = 0 then
+  begin
+    ShowInfo('Delete unused', 'Every member in this registry view has useCount > 0.',
+      mtInformation);
+    Exit;
+  end;
+  DoDeleteMembers(ids, 'Delete unused', False);
+end;
+
+procedure TRegistryForm.DoDeleteSubset;
+var
+  ids, sel: TSMIntArray;
+  i, n: Integer;
+begin
+  sel := SelectedMembers;
+  { 只删当前视图里还看得见的选中成员（视图外的成员号不该被顺手删掉） }
+  SetLength(ids, 0);
+  n := 0;
+  for i := 0 to High(sel) do
+    if RowOfMember(sel[i]) >= 0 then
+    begin
+      SetLength(ids, n + 1);
+      ids[n] := sel[i];
+      Inc(n);
+    end;
+  if n = 0 then
+  begin
+    ShowInfo('Delete subset', 'Select (check) at least one member first.', mtInformation);
+    Exit;
+  end;
+  RegNote(Format('[delete-subset] family=%s checked=%d in-view=%d of %d',
+    [FReg, SelCount, n, Length(FRows)]));
+  DoDeleteMembers(ids, 'Delete subset', False);
+end;
+
+procedure TRegistryForm.DoDeleteAll;
+var
+  ids: TSMIntArray;
+  i: Integer;
+begin
+  if Length(FRows) = 0 then
+  begin
+    ShowInfo('Delete all members', 'The registry view is empty.', mtInformation);
+    Exit;
+  end;
+  if not ConfirmOp('Delete all members',
+    Format('Delete ALL %d members of the %s registry?', [Length(FRows), FReg])) then
+    Exit;
+  if not ConfirmOp('Delete all members',
+    'Second confirmation: every member becomes a tombstone and the operation '
+    + 'cannot be undone. Really delete all of them?') then
+    Exit;
+  SetLength(ids, Length(FRows));
+  for i := 0 to High(FRows) do
+    ids[i] := FRows[i].Member;
+  DoDeleteMembers(ids, 'Delete all members', True);
+end;
+
+{ ---------------------------------------------------------------- 导出/导入 }
+
+procedure TRegistryForm.DoExportText(const ATitle: string);
+var
+  ids: TSMIntArray;
+  mem, rtx, lst, ptr: TBytes;
+  i, n: Integer;
+  path, body, msg: string;
+begin
+  ids := SelectedMembers;
+  if Length(ids) = 0 then
+  begin
+    { 没有勾选就导出当前视图的全部成员 }
+    SetLength(ids, Length(FRows));
+    for i := 0 to High(FRows) do
+      ids[i] := FRows[i].Member;
+  end;
+  n := Length(ids);
+  if n = 0 then
+  begin
+    ShowInfo(ATitle, 'Nothing to export.', mtInformation);
+    Exit;
+  end;
+  if not RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr) then
+  begin
+    ShowInfo(ATitle, 'Cannot read the ' + FReg + ' registry.', mtError);
+    Exit;
+  end;
+  body := '; SuperMemo 19 registry export' + LineEnding
+    + '; family: ' + FReg + LineEnding
+    + '; members: ' + IntToStr(n) + LineEnding + LineEnding;
+  for i := 0 to n - 1 do
+    body := body + '[' + IntToStr(ids[i]) + '] ' + RegMemberName(mem, rtx, ids[i])
+      + LineEnding;
+  if not AskSavePath(ATitle, FReg + '_export.txt', path) then
+    Exit;
+  if not RegWriteFile(path, RStrBytes(body), msg) then
+  begin
+    ShowInfo(ATitle, 'Cannot write ' + path + ': ' + msg, mtError);
+    Exit;
+  end;
+  RegNote(Format('[%s] family=%s members=%d bytes=%d file=%s',
+    [ATitle, FReg, n, Length(body), path]));
+end;
+
+procedure TRegistryForm.DoExportMember;
+var
+  row, member, kindv: Integer;
+  mem, rtx, lst, ptr, data: TBytes;
+  coll: TSMCollection;
+  kind: TSMMediaKind;
+  path, msg, fpath, s: string;
+begin
+  row := SelRow;
+  if (row < 0) or (row > High(FRows)) then
+  begin
+    ShowInfo('Export member', 'Select a member first.', mtInformation);
+    Exit;
+  end;
+  member := FRows[row].Member;
+  if not AskSavePath('Export member', FReg + IntToStr(member) + '.dat', path) then
+    Exit;
+  if (FReg = 'Image') or (FReg = 'Sound') or (FReg = 'Video') then
+  begin
+    if FReg = 'Image' then kind := mkImage
+    else if FReg = 'Sound' then kind := mkSound
+    else kind := mkVideo;
+    fpath := '';
+    coll := TSMCollection.Create(FRoot);
+    try
+      if not coll.Load then
+      begin
+        ShowInfo('Export member', 'Cannot load collection: ' + FRoot, mtError);
+        Exit;
+      end;
+      if not MediaFilePath(coll, kind, member, fpath) then
+      begin
+        ShowInfo('Export member', Format('Member %d has no file in elements\.', [member]),
+          mtInformation);
+        Exit;
+      end;
+    finally
+      coll.Free;
+    end;
+    if not RegReadFile(fpath, data) then
+    begin
+      ShowInfo('Export member', 'Cannot read ' + fpath, mtError);
+      Exit;
+    end;
+    if not RegWriteFile(path, data, msg) then
+    begin
+      ShowInfo('Export member', 'Cannot write ' + path + ': ' + msg, mtError);
+      Exit;
+    end;
+    RegNote(Format('[export-member] family=%s member=%d src=%s dst=%s bytes=%d',
+      [FReg, member, fpath, path, Length(data)]));
+    Exit;
+  end;
+
+  if not RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr) then
+  begin
+    ShowInfo('Export member', 'Cannot read the ' + FReg + ' registry.', mtError);
+    Exit;
+  end;
+  s := RegMemberName(mem, rtx, member);
+  if not RegWriteFile(path, RStrBytes(s), msg) then
+  begin
+    ShowInfo('Export member', 'Cannot write ' + path + ': ' + msg, mtError);
+    Exit;
+  end;
+  RegNote(Format('[export-member] family=%s member=%d dst=%s bytes=%d',
+    [FReg, member, path, Length(s)]));
+end;
+
+procedure TRegistryForm.DoImportText;
+var
+  txt, err, fchanged: string;
+  mem, rtx, lst, ptr: TBytes;
+  member, row: Integer;
+begin
+  if FReg <> 'Text' then
+  begin
+    ShowInfo('Import text', 'Importing text is wired for the Text registry; this is the '
+      + FReg + ' registry.', mtInformation);
+    Exit;
+  end;
+  txt := Clipboard.AsText;
+  if not AskText('Import text', 'Text to register as a new member:', txt, txt) then
+    Exit;
+  if txt = '' then
+  begin
+    ShowInfo('Import text', 'The text is empty.', mtInformation);
+    Exit;
+  end;
+  if not RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr) then
+  begin
+    ShowInfo('Import text', 'Cannot read the Text registry.', mtError);
+    Exit;
+  end;
+  if not RegAddTextMember(mem, rtx, lst, ptr, RStrBytes(txt), SM_TEXT_LINK_INLINE,
+    member, err) then
+  begin
+    ShowInfo('Import text', err, mtError);
+    Exit;
+  end;
+  if not RegWriteFamily(FRoot, FReg, mem, rtx, lst, ptr, fchanged, err) then
+  begin
+    ShowInfo('Import text', 'Cannot write the Text registry: ' + err, mtError);
+    Exit;
+  end;
+  RegNote(Format('[import-text] family=Text new member=%d bytes=%d files=%s',
+    [member, Length(txt), fchanged]));
+  Rebuild;
+  row := RowOfMember(member);
+  if row >= 0 then
+    JumpToRow(row);
+end;
+
+procedure TRegistryForm.DoImportFile;
+var
+  path, ext, err, fchanged, mmsg: string;
+  mem, rtx, lst, ptr, data: TBytes;
+  coll: TSMCollection;
+  kind: TSMMediaKind;
+  member, row: Integer;
+  txt: string;
+begin
+  if RegAutoFile = '' then
+    RegNote('[import-file] waiting for the file dialog');
+  if not AskOpenPath('Import files', path) then
+    Exit;
+  ext := UpperCase(ExtractFileExt(path));
+  if (FReg = 'Image') or (FReg = 'Sound') or (FReg = 'Video') then
+  begin
+    if FReg = 'Image' then kind := mkImage
+    else if FReg = 'Sound' then kind := mkSound
+    else kind := mkVideo;
+    member := 0;
+    coll := TSMCollection.Create(FRoot);
+    try
+      if not coll.Load then
+      begin
+        ShowInfo('Import files', 'Cannot load collection: ' + FRoot, mtError);
+        Exit;
+      end;
+      if not AddMedia(coll, kind, path, member, mmsg) then
+      begin
+        ShowInfo('Import files', mmsg, mtError);
+        Exit;
+      end;
+    finally
+      coll.Free;
+    end;
+    RegNote(Format('[import-file] family=%s src=%s new member=%d',
+      [FReg, path, member]));
+    Rebuild;
+    row := RowOfMember(member);
+    if row >= 0 then
+      JumpToRow(row);
+    Exit;
+  end;
+
+  if FReg = 'Template' then
+  begin
+    ShowInfo('Import files', 'Importing a file as a template is not reconstructed: '
+      + 'a template also needs a component group in info\compon.dat.', mtInformation);
+    Exit;
+  end;
+
+  { Text 族：把文件内容登记成一个新成员（useCount=0） }
+  if not RegReadFile(path, data) then
+  begin
+    ShowInfo('Import files', 'Cannot read ' + path, mtError);
+    Exit;
+  end;
+  SetLength(txt, Length(data));
+  if Length(data) > 0 then
+    Move(data[0], txt[1], Length(data));
+  if not RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr) then
+  begin
+    ShowInfo('Import files', 'Cannot read the ' + FReg + ' registry.', mtError);
+    Exit;
+  end;
+  if not RegAddTextMember(mem, rtx, lst, ptr, data, SM_TEXT_LINK_INLINE, member, err) then
+  begin
+    ShowInfo('Import files', err + ' (' + path + ')', mtError);
+    Exit;
+  end;
+  if not RegWriteFamily(FRoot, FReg, mem, rtx, lst, ptr, fchanged, err) then
+  begin
+    ShowInfo('Import files', 'Cannot write the ' + FReg + ' registry: ' + err, mtError);
+    Exit;
+  end;
+  RegNote(Format('[import-file] family=%s src=%s ext=%s new member=%d bytes=%d files=%s',
+    [FReg, path, ext, member, Length(data), fchanged]));
+  Rebuild;
+  row := RowOfMember(member);
+  if row >= 0 then
+    JumpToRow(row);
+end;
+
+{ ---------------------------------------------------------------- 统计/路径 }
+
+procedure TRegistryForm.DoComputeSize;
+var
+  RP: TSMRegPaths;
+  mem, rtx, lst, ptr: TBytes;
+  m, r, l, psz, dead, holes, i: Integer;
+  s: string;
+begin
+  RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr);
+  RP := RegPathsOf(FRoot, FReg);
+  m := RegFileSize(RP.Mem);
+  r := RegFileSize(RP.Rtx);
+  l := RegFileSize(RP.Lst);
+  psz := RegFileSize(RP.Ptr);
+  dead := ByteCountOf(rtx, SM_REG_FILL);
+  holes := 0;
+  { 数 0x02 游程：原版删除成员留下的是连续 0x02 的空洞 }
+  for i := 0 to High(rtx) do
+    if (rtx[i] = SM_REG_FILL) and ((i = 0) or (rtx[i - 1] <> SM_REG_FILL)) then
+      Inc(holes);
+  s := Format('%s registry: mem %d B (%d records) + rtx %d B (%d B dead / %d 0x02 runs)'
+    + ' + lst %d B (%d nodes) + ptr %d B (%d ids) = %d B',
+    [FReg, m, Length(mem) div SM_REG_MEMREC, r, dead, holes, l,
+     Length(lst) div SM_REG_LSTREC, psz, Length(ptr) div SM_REG_PTRREC, m + r + l + psz]);
+  RegNote('[compute-size] ' + s);
+  ShowInfo('Size statistics', s, mtInformation);
+end;
+
+procedure TRegistryForm.DoShowPath;
+var
+  row: Integer;
+  s: string;
+begin
+  row := SelRow;
+  if (row < 0) or (row > High(FRows)) then
+  begin
+    ShowInfo('Path', 'Select a member first.', mtInformation);
+    Exit;
+  end;
+  s := PathLineOf(row);
+  RegNote('[show-path] ' + s);
+  ShowInfo('Path', s, mtInformation);
+end;
+
+procedure TRegistryForm.DoUseStatistics;
+var
+  body, path, msg: string;
+  i, maxuse, n: Integer;
+  counts: array of Integer;
+
+  procedure Bump(AUse: Integer);
+  begin
+    if AUse >= Length(counts) then
+      SetLength(counts, AUse + 1);
+    Inc(counts[AUse]);
+  end;
+
+begin
+  if Length(FRows) = 0 then
+  begin
+    ShowInfo('Use statistics', 'The registry view is empty.', mtInformation);
+    Exit;
+  end;
+  maxuse := 0;
+  for i := 0 to High(FRows) do
+    if FRows[i].UseCount > maxuse then
+      maxuse := FRows[i].UseCount;
+  SetLength(counts, maxuse + 1);
+  for i := 0 to maxuse do
+    counts[i] := 0;
+  for i := 0 to High(FRows) do
+    Bump(FRows[i].UseCount);
+  body := '; SuperMemo 19 registry use statistics' + LineEnding
+    + '; family: ' + FReg + LineEnding
+    + '; members: ' + IntToStr(Length(FRows)) + LineEnding
+    + '; member'#9'useCount'#9'name' + LineEnding;
+  for i := 0 to High(FRows) do
+    body := body + IntToStr(FRows[i].Member) + #9 + IntToStr(FRows[i].UseCount)
+      + #9 + FRows[i].Name + LineEnding;
+  body := body + LineEnding + '; distribution (useCount: members)' + LineEnding;
+  n := 0;
+  for i := 0 to maxuse do
+    if counts[i] > 0 then
+    begin
+      body := body + Format('%d: %d', [i, counts[i]]) + LineEnding;
+      Inc(n);
+    end;
+  if not AskSavePath('Use statistics', FReg + '_use.txt', path) then
+  begin
+    RegNote(Format('[use-statistics] family=%s members=%d buckets=%d (no file: cancelled)',
+      [FReg, Length(FRows), n]));
+    Exit;
+  end;
+  if not RegWriteFile(path, RStrBytes(body), msg) then
+  begin
+    ShowInfo('Use statistics', 'Cannot write ' + path + ': ' + msg, mtError);
+    Exit;
+  end;
+  RegNote(Format('[use-statistics] family=%s members=%d buckets=%d file=%s',
+    [FReg, Length(FRows), n, path]));
+end;
+
 { ================================================================== 事件：窗体 }
 
 procedure TRegistryForm.FormCreate(Sender: TObject);
@@ -1356,6 +2623,14 @@ begin
   FSelected := -1;
   FBusy := False;
   SetLength(FRows, 0);
+  { R11-B：视图/排序/选择的初始状态，并把 --auto-reg* 读进来 }
+  SetLength(FChecked, 0);
+  FView := rvAll;
+  FViewSlot := 0;
+  FSort := rsDefault;
+  FFindText := '';
+  RegInitFromCommandLine;
+  Randomize;
   Caption := 'Template Registry';
   MemberListBox.Style := lbStandard;
   MemberListBox.Font.Name := 'Consolas';
@@ -1439,7 +2714,18 @@ begin
 end;
 
 procedure TRegistryForm.MemberListBoxClickCheck(Sender: TObject);
+var
+  i: Integer;
 begin
+  { R11-B：复选框就是「选中」的唯一表示；表头（第 0 行）永远不选。 }
+  i := MemberListBox.ItemIndex;
+  if i = 0 then
+  begin
+    MemberListBox.Checked[0] := False;
+    Exit;
+  end;
+  if (i >= 1) and (i <= High(FRows) + 1) then
+    SelSet(FRows[i - 1].Member, MemberListBox.Checked[i]);
   SelectCurrent;
 end;
 
@@ -1543,6 +2829,13 @@ begin
   else if FReg = 'Image' then FReg := 'Sound'
   else if FReg = 'Sound' then FReg := 'Video'
   else FReg := 'Template';
+  { R11-B：成员号只在「本族」里有意义，换族必须把选中/视图/排序一起复位，
+    否则旧族的选中成员号会按同一个数字落在新族上（看起来像选错了人）。 }
+  SelClear;
+  FView := rvAll;
+  FViewSlot := 0;
+  FSort := rsDefault;
+  FFindText := '';
   Rebuild;
 end;
 
@@ -1623,22 +2916,91 @@ end;
 
 procedure TRegistryForm.ClearClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ClearClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ClearClick');
+    Exit;
+  end;
+  if Trim(ComboBox1.Text) <> '' then
+  begin
+    ComboBox1.Text := '';
+    RegNote('[ClearClick] combo box cleared');
+  end
+  else
+  begin
+    SelClear;
+    SyncChecks;
+    RegNote(Format('[ClearClick] selection cleared (%d rows in view)', [Length(FRows)]));
+  end;
+  WiredAction(Sender, 'ClearClick');
 end;
 
 procedure TRegistryForm.ExportButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ExportButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ExportButtonClick');
+    Exit;
+  end;
+  DoExportMember;
+  WiredAction(Sender, 'ExportButtonClick');
 end;
 
 procedure TRegistryForm.FontButtonClick(Sender: TObject);
+var
+  dlg: TFontDialog;
 begin
-  DispatchAction(Sender, 'FontButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'FontButtonClick');
+    Exit;
+  end;
+  if RegSilent then
+  begin
+    RegNote('[FontButtonClick] silent: font dialog skipped');
+  WiredAction(Sender, 'FontButtonClick');
+    Exit;
+  end;
+  dlg := TFontDialog.Create(Self);
+  try
+    dlg.Font := MemberListBox.Font;
+    if dlg.Execute then
+    begin
+      MemberListBox.Font.Assign(dlg.Font);
+      RegNote(Format('[FontButtonClick] list font -> %s %d',
+        [MemberListBox.Font.Name, MemberListBox.Font.Size]));
+    end;
+  finally
+    dlg.Free;
+  end;
+  WiredAction(Sender, 'FontButtonClick');
 end;
 
 procedure TRegistryForm.GoClick(Sender: TObject);
+var
+  v, row: Integer;
 begin
-  DispatchAction(Sender, 'GoClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'GoClick');
+    Exit;
+  end;
+  v := 1;
+  if SelRow >= 0 then
+    v := FRows[SelRow].Member;
+  if AskInt('Go to', 'Member number:', v, v) then
+  begin
+    row := RowOfMember(v);
+    if row >= 0 then
+    begin
+      JumpToRow(row);
+      RegNote(Format('[GoClick] member %d -> view index %d', [v, row + 1]));
+    end
+    else
+      ShowInfo('Go to', Format('Member %d is not in the current %s view.',
+        [v, FReg]), mtInformation);
+  end;
+  WiredAction(Sender, 'GoClick');
 end;
 
 procedure TRegistryForm.GoNeuralBtnClick(Sender: TObject);
@@ -1663,47 +3025,113 @@ end;
 
 procedure TRegistryForm.MIBrowseAllClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseAllClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIBrowseAllClick');
+    Exit;
+  end;
+  DoBrowseTo(rvAll);
+  WiredAction(Sender, 'MIBrowseAllClick');
 end;
 
 procedure TRegistryForm.MIBrowseCurrentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseCurrentClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIBrowseCurrentClick');
+    Exit;
+  end;
+  DoBrowseTo(rvElement);
+  WiredAction(Sender, 'MIBrowseCurrentClick');
 end;
 
 procedure TRegistryForm.MIBrowseSelectedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowseSelectedClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIBrowseSelectedClick');
+    Exit;
+  end;
+  DoBrowseTo(rvSelected);
+  WiredAction(Sender, 'MIBrowseSelectedClick');
 end;
 
 procedure TRegistryForm.MICloseClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICloseClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MICloseClick');
+    Exit;
+  end;
+  RegNote('[MICloseClick] close the registry window');
+  WiredAction(Sender, 'MICloseClick');
+  Close;
 end;
 
 procedure TRegistryForm.MIComputeSizeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIComputeSizeClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIComputeSizeClick');
+    Exit;
+  end;
+  DoComputeSize;
+  WiredAction(Sender, 'MIComputeSizeClick');
 end;
 
 procedure TRegistryForm.MICopyPathClick(Sender: TObject);
+var
+  row: Integer;
+  s: string;
 begin
-  DispatchAction(Sender, 'MICopyPathClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MICopyPathClick');
+    Exit;
+  end;
+  row := SelRow;
+  if (row < 0) or (row > High(FRows)) then
+    ShowInfo('Copy path', 'Select a member first.', mtInformation)
+  else
+  begin
+    s := PathLineOf(row);
+    Clipboard.AsText := s;
+    RegNote('[MICopyPathClick] clipboard <- ' + s);
+  end;
+  WiredAction(Sender, 'MICopyPathClick');
 end;
 
 procedure TRegistryForm.MIDeleteAllMembersClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteAllMembersClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIDeleteAllMembersClick');
+    Exit;
+  end;
+  DoDeleteAll;
+  WiredAction(Sender, 'MIDeleteAllMembersClick');
 end;
 
 procedure TRegistryForm.MIDeleteSubsetClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteSubsetClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIDeleteSubsetClick');
+    Exit;
+  end;
+  DoDeleteSubset;
+  WiredAction(Sender, 'MIDeleteSubsetClick');
 end;
 
 procedure TRegistryForm.MIDeleteUnusedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteUnusedClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIDeleteUnusedClick');
+    Exit;
+  end;
+  DoDeleteUnused;
+  WiredAction(Sender, 'MIDeleteUnusedClick');
 end;
 
 procedure TRegistryForm.MIEditMenuClick(Sender: TObject);
@@ -1718,7 +3146,13 @@ end;
 
 procedure TRegistryForm.MIExportTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIExportTextClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIExportTextClick');
+    Exit;
+  end;
+  DoExportText('Export as text');
+  WiredAction(Sender, 'MIExportTextClick');
 end;
 
 procedure TRegistryForm.MIExternalizeClick(Sender: TObject);
@@ -1727,18 +3161,63 @@ begin
 end;
 
 procedure TRegistryForm.MIFindAllClick(Sender: TObject);
+var
+  i, n, first: Integer;
+  needle: string;
 begin
-  DispatchAction(Sender, 'MIFindAllClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIFindAllClick');
+    Exit;
+  end;
+  needle := FFindText;
+  if not AskText('Find texts', 'Select every member containing:', needle, needle) then
+  begin
+  WiredAction(Sender, 'MIFindAllClick');
+    Exit;
+  end;
+  FFindText := needle;
+  n := 0;
+  first := -1;
+  for i := 0 to High(FRows) do
+    if (Trim(needle) <> '') and
+       (Pos(UpperCase(needle), UpperCase(FRows[i].Name)) > 0) then
+    begin
+      SelSet(FRows[i].Member, True);
+      Inc(n);
+      if first < 0 then
+        first := i;
+    end;
+  SyncChecks;
+  if first >= 0 then
+    JumpToRow(first);
+  RegNote(Format('[MIFindAllClick] family=%s needle="%s" matched=%d checked=%d of %d',
+    [FReg, needle, n, SelCount, Length(FRows)]));
+  if n = 0 then
+    ShowInfo('Find texts', Format('No member contains "%s".', [needle]), mtInformation);
+  WiredAction(Sender, 'MIFindAllClick');
 end;
 
 procedure TRegistryForm.MIFindFirstClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFindFirstClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIFindFirstClick');
+    Exit;
+  end;
+  DoFind(False);
+  WiredAction(Sender, 'MIFindFirstClick');
 end;
 
 procedure TRegistryForm.MIFindNextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFindNextClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIFindNextClick');
+    Exit;
+  end;
+  DoFind(True);
+  WiredAction(Sender, 'MIFindNextClick');
 end;
 
 procedure TRegistryForm.MIGenerateCollectionClick(Sender: TObject);
@@ -1758,12 +3237,24 @@ end;
 
 procedure TRegistryForm.MIImportFileClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImportFileClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIImportFileClick');
+    Exit;
+  end;
+  DoImportFile;
+  WiredAction(Sender, 'MIImportFileClick');
 end;
 
 procedure TRegistryForm.MIImportTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImportTextClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIImportTextClick');
+    Exit;
+  end;
+  DoImportText;
+  WiredAction(Sender, 'MIImportTextClick');
 end;
 
 procedure TRegistryForm.MIInternalizeClick(Sender: TObject);
@@ -1787,8 +3278,49 @@ begin
 end;
 
 procedure TRegistryForm.MIPlayClick(Sender: TObject);
+var
+  row, member: Integer;
+  coll: TSMCollection;
+  fpath: string;
+  ok: Boolean;
 begin
-  DispatchAction(Sender, 'MIPlayClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIPlayClick');
+    Exit;
+  end;
+  if FReg <> 'Sound' then
+  begin
+    ShowInfo('Play', 'Play is wired for the Sound registry; this is the '
+      + FReg + ' registry.', mtInformation);
+  WiredAction(Sender, 'MIPlayClick');
+    Exit;
+  end;
+  row := SelRow;
+  member := 0;
+  if (row >= 0) and (row <= High(FRows)) then
+    member := FRows[row].Member;
+  ok := False;
+  fpath := '';
+  if member > 0 then
+  begin
+    coll := TSMCollection.Create(FRoot);
+    try
+      ok := coll.Load and MediaFilePath(coll, mkSound, member, fpath);
+    finally
+      coll.Free;
+    end;
+  end;
+  if not ok then
+    ShowInfo('Play', 'No sound file is associated with the selected member.',
+      mtInformation)
+  else
+  begin
+    RegNote(Format('[MIPlayClick] member %d file=%s', [member, fpath]));
+    if not RegSilent then
+      OpenDocument(fpath);
+  end;
+  WiredAction(Sender, 'MIPlayClick');
 end;
 
 procedure TRegistryForm.MIRecoverClick(Sender: TObject);
@@ -1802,63 +3334,193 @@ begin
 end;
 
 procedure TRegistryForm.MISelectAllMembersClick(Sender: TObject);
+var
+  i: Integer;
 begin
-  DispatchAction(Sender, 'MISelectAllMembersClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectAllMembersClick');
+    Exit;
+  end;
+  for i := 0 to High(FRows) do
+    SelSet(FRows[i].Member, True);
+  SyncChecks;
+  RegNote(Format('[MISelectAllMembersClick] family=%s selected=%d of %d',
+    [FReg, SelCount, Length(FRows)]));
+  WiredAction(Sender, 'MISelectAllMembersClick');
 end;
 
 procedure TRegistryForm.MISelectBMPClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISelectBMPClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectBMPClick');
+    Exit;
+  end;
+  DoSelectByExts(['.BMP'], 'MISelectBMPClick');
+  WiredAction(Sender, 'MISelectBMPClick');
 end;
 
 procedure TRegistryForm.MISelectBySizeRangeClick(Sender: TObject);
+var
+  a, b, i, n, maxsz: Integer;
 begin
-  DispatchAction(Sender, 'MISelectBySizeRangeClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectBySizeRangeClick');
+    Exit;
+  end;
+  maxsz := 0;
+  for i := 0 to High(FRows) do
+    if FRows[i].RtxLength > maxsz then
+      maxsz := FRows[i].RtxLength;
+  a := 0;
+  b := maxsz;
+  if not AskInt('Select by size range', 'Minimum size (bytes):', a, a) then
+  begin
+  WiredAction(Sender, 'MISelectBySizeRangeClick');
+    Exit;
+  end;
+  if not AskInt('Select by size range', 'Maximum size (bytes):', b, b) then
+  begin
+  WiredAction(Sender, 'MISelectBySizeRangeClick');
+    Exit;
+  end;
+  if a > b then
+  begin
+    i := a;
+    a := b;
+    b := i;
+  end;
+  n := 0;
+  for i := 0 to High(FRows) do
+    if (FRows[i].RtxLength >= a) and (FRows[i].RtxLength <= b) then
+    begin
+      SelSet(FRows[i].Member, True);
+      Inc(n);
+    end;
+  SyncChecks;
+  RegNote(Format('[MISelectBySizeRangeClick] family=%s size=%d..%d matched=%d of %d',
+    [FReg, a, b, n, Length(FRows)]));
+  WiredAction(Sender, 'MISelectBySizeRangeClick');
 end;
 
 procedure TRegistryForm.MISelectEMLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISelectEMLClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectEMLClick');
+    Exit;
+  end;
+  DoSelectByExts(['.EML'], 'MISelectEMLClick');
+  WiredAction(Sender, 'MISelectEMLClick');
 end;
 
 procedure TRegistryForm.MISelectGIFClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISelectGIFClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectGIFClick');
+    Exit;
+  end;
+  DoSelectByExts(['.GIF'], 'MISelectGIFClick');
+  WiredAction(Sender, 'MISelectGIFClick');
 end;
 
 procedure TRegistryForm.MISelectHTMLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISelectHTMLClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectHTMLClick');
+    Exit;
+  end;
+  DoSelectByExts(['.HTM', '.HTML'], 'MISelectHTMLClick');
+  WiredAction(Sender, 'MISelectHTMLClick');
 end;
 
 procedure TRegistryForm.MISelectIndexRangeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISelectIndexRangeClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectIndexRangeClick');
+    Exit;
+  end;
+  DoSelectRange('Select index range', 'View index (1-based)', False);
+  WiredAction(Sender, 'MISelectIndexRangeClick');
 end;
 
 procedure TRegistryForm.MISelectJPGClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISelectJPGClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectJPGClick');
+    Exit;
+  end;
+  DoSelectByExts(['.JPG', '.JPEG'], 'MISelectJPGClick');
+  WiredAction(Sender, 'MISelectJPGClick');
 end;
 
 procedure TRegistryForm.MISelectPositionClick(Sender: TObject);
+var
+  v, row: Integer;
 begin
-  DispatchAction(Sender, 'MISelectPositionClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectPositionClick');
+    Exit;
+  end;
+  v := 1;
+  if SelRow >= 0 then
+    v := FRows[SelRow].Member;
+  if AskInt('Select position', 'Registry position (member number):', v, v) then
+  begin
+    row := RowOfMember(v);
+    if row < 0 then
+      ShowInfo('Select position', Format('Member %d is not in the current %s view.',
+        [v, FReg]), mtInformation)
+    else
+    begin
+      SelSet(v, True);
+      SyncChecks;
+      JumpToRow(row);
+      RegNote(Format('[MISelectPositionClick] member %d -> view index %d; selected=%d',
+        [v, row + 1, SelCount]));
+    end;
+  end;
+  WiredAction(Sender, 'MISelectPositionClick');
 end;
 
 procedure TRegistryForm.MISelectPositionRangeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISelectPositionRangeClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectPositionRangeClick');
+    Exit;
+  end;
+  DoSelectRange('Select position range', 'Member number', True);
+  WiredAction(Sender, 'MISelectPositionRangeClick');
 end;
 
 procedure TRegistryForm.MISelectRTFClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISelectRTFClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectRTFClick');
+    Exit;
+  end;
+  DoSelectByExts(['.RTF'], 'MISelectRTFClick');
+  WiredAction(Sender, 'MISelectRTFClick');
 end;
 
 procedure TRegistryForm.MISelectTXTClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISelectTXTClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectTXTClick');
+    Exit;
+  end;
+  DoSelectByExts(['.TXT'], 'MISelectTXTClick');
+  WiredAction(Sender, 'MISelectTXTClick');
 end;
 
 procedure TRegistryForm.MISelectUntranslatedClick(Sender: TObject);
@@ -1873,27 +3535,72 @@ end;
 
 procedure TRegistryForm.MIShowPathClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIShowPathClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIShowPathClick');
+    Exit;
+  end;
+  DoShowPath;
+  WiredAction(Sender, 'MIShowPathClick');
 end;
 
 procedure TRegistryForm.MISortClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISortClick');
+    Exit;
+  end;
+  DoSortTo(rsDefault);
+  WiredAction(Sender, 'MISortClick');
 end;
 
 procedure TRegistryForm.MISortPriorityClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortPriorityClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISortPriorityClick');
+    Exit;
+  end;
+  DoSortTo(rsUse);
+  WiredAction(Sender, 'MISortPriorityClick');
 end;
 
 procedure TRegistryForm.MISortSizeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortSizeClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISortSizeClick');
+    Exit;
+  end;
+  DoSortTo(rsSize);
+  WiredAction(Sender, 'MISortSizeClick');
 end;
 
 procedure TRegistryForm.MISwapSelectionClick(Sender: TObject);
+var
+  i, n: Integer;
 begin
-  DispatchAction(Sender, 'MISwapSelectionClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISwapSelectionClick');
+    Exit;
+  end;
+  n := 0;
+  for i := 0 to High(FRows) do
+  begin
+    if IsSel(FRows[i].Member) then
+    begin
+      SelSet(FRows[i].Member, False);
+      Inc(n);
+    end
+    else
+      SelSet(FRows[i].Member, True);
+  end;
+  SyncChecks;
+  RegNote(Format('[MISwapSelectionClick] family=%s unselected=%d selected=%d of %d',
+    [FReg, n, SelCount, Length(FRows)]));
+  WiredAction(Sender, 'MISwapSelectionClick');
 end;
 
 procedure TRegistryForm.MIUTF8codesClick(Sender: TObject);
@@ -1903,12 +3610,27 @@ end;
 
 procedure TRegistryForm.MIUnslectAllClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUnslectAllClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIUnslectAllClick');
+    Exit;
+  end;
+  SelClear;
+  SyncChecks;
+  RegNote(Format('[MIUnslectAllClick] family=%s all %d members unselected',
+    [FReg, Length(FRows)]));
+  WiredAction(Sender, 'MIUnslectAllClick');
 end;
 
 procedure TRegistryForm.MIUseStatisticsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUseStatisticsClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIUseStatisticsClick');
+    Exit;
+  end;
+  DoUseStatistics;
+  WiredAction(Sender, 'MIUseStatisticsClick');
 end;
 
 procedure TRegistryForm.MIViewReferenceClick(Sender: TObject);
@@ -1923,12 +3645,33 @@ end;
 
 procedure TRegistryForm.PNG1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'PNG1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'PNG1Click');
+    Exit;
+  end;
+  DoSelectByExts(['.PNG'], 'PNG1Click');
+  WiredAction(Sender, 'PNG1Click');
 end;
 
 procedure TRegistryForm.PopUpButtonClick(Sender: TObject);
+var
+  p: TPoint;
 begin
-  DispatchAction(Sender, 'PopUpButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'PopUpButtonClick');
+    Exit;
+  end;
+  if RegSilent then
+  begin
+    RegNote('[PopUpButtonClick] silent: context menu not shown');
+  WiredAction(Sender, 'PopUpButtonClick');
+    Exit;
+  end;
+  p := MenuBtn.ClientToScreen(Point(0, MenuBtn.Height));
+  PopupMenu1.PopUp(p.X, p.Y);
+  WiredAction(Sender, 'PopUpButtonClick');
 end;
 
 procedure TRegistryForm.PopupMenu1Popup(Sender: TObject);
@@ -1937,8 +3680,26 @@ begin
 end;
 
 procedure TRegistryForm.RandomButtonClick(Sender: TObject);
+var
+  row: Integer;
 begin
-  DispatchAction(Sender, 'RandomButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'RandomButtonClick');
+    Exit;
+  end;
+  if Length(FRows) = 0 then
+    ShowInfo('Random pick', 'The registry view is empty.', mtInformation)
+  else
+  begin
+    row := Random(Length(FRows));
+    JumpToRow(row);
+    SelSet(FRows[row].Member, True);
+    SyncChecks;
+    RegNote(Format('[RandomButtonClick] family=%s random member %d (view index %d of %d)',
+      [FReg, FRows[row].Member, row + 1, Length(FRows)]));
+  end;
+  WiredAction(Sender, 'RandomButtonClick');
 end;
 
 procedure TRegistryForm.RightPanelClick(Sender: TObject);
