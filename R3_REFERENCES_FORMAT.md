@@ -380,3 +380,73 @@ python 'F:\Projects\逆向\work\r3c\dump_after_delete.py'
 3. `reference.dat` `+0` 字段与 7 个 label 槽位的完整触发方式
    （需要先用 `Select` 把正文选中片段标成 Author/Date/… 再 Edit，才能看到 +8..+0x1C）。
 4. `+114..117` 的语义（已排除 references 嫌疑）。
+
+---
+
+# R8 调研的三处修正（2026-12-02，agent-37 复核字节级证据）
+
+原报告在下面三点上表述不准，实现时应按这一版：
+
+## 1. 建引用时标题文本要注册**两次**
+
+原报告只写了「Text 注册表里作为元素标题的那份活文本」，实际是**两个同槽位节点**：
+
+```
+证据 work/r3c/evidence/registry_Text.mem 的 T18：use=2 lst=52
+     Text.lst node52 = (7, 51) -> node51 = (7, 0)   链 = [7, 7]
+```
+
+所以写实现时 `useCount` 要置 **2**、`lstRelated` 链上要挂 **2 个同槽位节点**。
+只注册一次的话原版读到的链长不对。
+
+## 2. 删引用时 `Reference.rtx` 会被墓碑化（不是「不变」）
+
+原报告说「`.rtx` / `.lst` / `reference.dat` / Text / 标题都不变」，**只对了尺寸**：
+
+```
+registry_Reference.rtx   174 B，第 2 成员那 45 字节 = 45 个 0x02
+registry_Reference.mem   rec2 = use=0, off=0, **len=45 保留**, lst=0
+```
+
+即：**`rtxLength` 不清零**（保留 45），物理字节被 `0x02` 覆盖。
+这与 `smmedia.DeleteMedia` 的注释「rtx 里对应名字字节填 0x02」是同一套约定。
+
+**通用规则**（agent-37 顺带发现）：`registry/*.rtx` 用 **`0x02` 当空洞填充**。
+EXTEST 的 `Text.rtx` 里就有 5 段 `0x02` 长游程（最长 1918 B）；
+`Text.mem` 中 `off=0` 且 `len>0` 的记录就是墓碑 —— 物理字节被覆盖但长度保留。
+**写实现时必须沿用这个约定，否则原版校验会看到脏区。**
+
+## 3. 删引用会改 `Text.mem`
+
+```
+r3c_after3 vs r3c_after4：只有 Text.mem 的哈希变了（尺寸都没变）
+```
+
+含义是标题文本 `useCount 2 -> 1`，`lstRelated` 从 55（链长 2）挪到 54（链长 1）使其自洽。
+`Text.rtx` / `Text.lst` / `Text.ptr` 与元素标题本身不变。
+
+所以「删引用」的完整写入集合是：
+
+```
+info/ElementInfo.dat        +44 -> 0（+2 title 不变）
+registry/Reference.mem      rec 墓碑化：use=0, rtxOff=0, rtxLen**保留**, lst=0
+registry/Reference.rtx      该成员那段字节填 0x02
+registry/Reference.ptr      移除成员号
+registry/Text.mem           标题成员 useCount -1、lstRelated 挪到短链
+```
+
+## 4. 附带发现：原版会复用被释放的 Text 成员
+
+证据里 T15 在第一次 Edit 时被释放（`use=1->0, off=0, len=40`），
+随后「新建元素 14」时又被重新启用（`off=3583, len=45`，内容换成 THIRD 文本）。
+我们的实现如果一律追加新成员，**语义仍然正确但不逐字节相同**。
+这一条写进报告备查，不算 bug。
+
+## 5. 图片组的现实：没有可复用的实现
+
+- 可复用的是**路径查找**：`smelwindmedia.ElMediaImagePath(AColl, RegistryId, Path)`、
+  `smmedia.MediaFilePath(mkImage, ...)`（按 `Image.mem +22 fileSlot` 找 `elements\<slot>.<ext>`）
+- `ElWindReadComponents` / `ElWindWriteComponentsEx` 可以读写 `compon.dat`
+- **`uImgScaler` / `uRotateForm` / `uImgDown` 目前全是 `DispatchAction` 空壳** ——
+  不要把「有这个名字的单元」误当成「有实现」
+- 缩放/裁剪/转码要用 `TBitmap` + `StretchDraw` + `TJPEGImage`/`TPortableNetworkGraphic` 自己写
