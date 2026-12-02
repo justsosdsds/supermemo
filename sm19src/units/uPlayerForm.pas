@@ -285,7 +285,6 @@ var
   typ, err, ext: string;
 begin
   Result := False;
-  PlrLog('DBG enter PlrOpenFile path=' + APath);
   if (APath = '') or (not FileExists(APath)) then
   begin
     PlrSetStatus('open failed: file not found "' + APath + '"');
@@ -663,7 +662,6 @@ end;
 
 procedure TPlayerForm.FormCreate(Sender: TObject);
 begin
-  PlrLog('DBG FormCreate enter');
   GForm := Self;
   { 真实初始化：补 .lfm 里缺的播放器面板可见性/TrackBar 范围/定时器，
     并把 .lfm 默认 Visible=False 的 SliderPanel / ExtractPanel / ExtractBar /
@@ -1150,7 +1148,13 @@ procedure TPlayerForm.MediaPlayer1Click(Sender: TObject);
 begin
   { TMediaPlayer 在 compat.pas 里是 TPanel 桩，只有 OnClick；语义就是
     “点播放器面板 = 播放/暂停切换”。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MediaPlayer1Click');
+    Exit;
+  end;
   PlayPauseClick(Sender);
+  WiredAction(Sender, 'MediaPlayer1Click');
 end;
 
 procedure TPlayerForm.PaintBarDblClick(Sender: TObject);

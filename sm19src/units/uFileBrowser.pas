@@ -249,6 +249,9 @@ var
   i: Integer;
 begin
   clean := ExcludeTrailingPathDelimiter(ADir);
+  { 'C:\' 去掉尾部反斜杠会变成 'C:'，那不是目录 —— 补回根目录的分隔符 }
+  if (Length(clean) = 2) and (clean[2] = ':') then
+    clean := clean + PathDelim;
   if (clean = '') or (not DirectoryExists(clean)) then
   begin
     if ALog then
@@ -529,6 +532,7 @@ procedure TFileBrowser.FormCreate(Sender: TObject);
 var
   initDir: string;
 begin
+  GForm := Self;
   { .lfm 里 DirBox/FileBox/DriveBox/FilterBox 之间没有任何连线（原版是代码里
     接的），这里补上，并给 FilterBox 一个真实过滤器列表。 }
   Inc(SuppressActions);

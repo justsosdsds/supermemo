@@ -1,0 +1,36 @@
+22:46:51.912  FileBrowser  FormCreate: start dir C:\sm19probe\r14harness\fbdir
+22:46:51.924  FileBrowser  preview image b.bmp  4x4
+22:46:51.934  FileBrowser  preview text a.txt  2 lines
+22:46:51.943  FileBrowser  hidden files shown -> 6 files
+22:46:51.944  FileBrowser  hidden files shown -> 6 files
+22:46:51.952  FileBrowser  1 files in C:\sm19probe\r14harness\fbdir\sub1
+22:46:51.958  FileBrowser  6 files in C:\sm19probe\r14harness\fbdir
+22:46:51.958  FileBrowser  up: C:\sm19probe\r14harness\fbdir
+22:46:51.973  FileBrowser  3 files in C:\
+22:46:51.982  FileBrowser  6 files in C:\sm19probe\r14harness\fbdir
+22:46:51.982  FileBrowser  FormShow: 6 files in C:\sm19probe\r14harness\fbdir
+22:46:51.984  FileBrowser  preview text a.txt  2 lines
+22:46:51.984  FileBrowser  preview text a.txt  2 lines
+22:46:51.986  FileBrowser  search "*d.txt*": 1 hit(s), first=d.txt
+22:46:52.003  FileBrowser  Rename: ren.txt -> new.txt
+22:46:52.003  FileBrowser  no file selected for preview
+22:46:52.010  FileBrowser  Delete: removed del.txt
+22:46:52.092  FileBrowser  Play: c.wav, len=2000 ms, rc=0
+22:46:52.349  FileBrowser  Stop: media closed
+22:46:52.351  FileBrowser  stretch = no
+22:46:52.351  FileBrowser  stretch = no
+22:46:52.354  FileBrowser  preview off
+22:46:52.354  FileBrowser  preview off
+22:46:52.356  FileBrowser  preview on
+22:46:52.358  FileBrowser  media file c.wav (32044 bytes) - press Play
+22:46:52.358  FileBrowser  preview on
+22:46:52.364  FileBrowser  media file c.wav (32044 bytes) - press Play
+22:46:52.364  FileBrowser  menu: file=c.wav exists=yes
+22:46:52.375  FileBrowser  30 files in C:\sm19probe\r14harness
+22:46:52.377  FileBrowser  up: C:\sm19probe\r14harness
+22:46:52.379  FileBrowser  5 files in C:\sm19probe\r14harness\fbdir
+22:46:52.381  FileBrowser  FormShow: 5 files in C:\sm19probe\r14harness\fbdir
+22:46:52.382  FileBrowser  preview text a.txt  2 lines
+22:46:52.384  FileBrowser  preview text a.txt  2 lines
+22:46:52.384  FileBrowser  OK: selected C:\sm19probe\r14harness\fbdir\a.txt
+22:46:52.386  FileBrowser  Cancel: mrCancel

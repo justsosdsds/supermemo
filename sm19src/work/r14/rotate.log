@@ -1,0 +1,39 @@
+22:46:49.403  RotateForm  FormCreate: state initialised
+22:46:49.444  RotateForm  loaded C:\sm19probe\R14_ROT  (alg17: SInc=9261 cases=9261 recall=9261 recallCases=9261)
+22:46:49.446  RotateForm  FormShow: loaded=yes
+22:46:49.465  RotateForm  min cases = 7
+22:46:49.465  RotateForm  min cases = 7
+22:46:49.472  RotateForm  pitch = 30.0 deg (track=120)
+22:46:49.472  RotateForm  yaw = 40 deg
+22:46:49.502  RotateForm  Export: wrote rotate_p120_y40_s10.bmp (1501554 bytes) and rotate_p120_y40_s10.csv
+22:46:49.504  RotateForm  yaw = 160 deg
+22:46:49.504  RotateForm  yaw = 160 deg
+22:46:49.544  RotateForm  Export: wrote rotate_p120_y160_s10.bmp (1501554 bytes) and rotate_p120_y160_s10.csv
+22:46:49.882  RotateForm  Export: wrote rotate_p120_y160_s10.bmp (1501554 bytes) and rotate_p120_y160_s10.csv
+22:46:49.886  RotateForm  Compute: reloading alg17 from C:\sm19probe\R14_ROT\alg17\
+22:46:49.893  RotateForm  loaded C:\sm19probe\R14_ROT  (alg17: SInc=9261 cases=9261 recall=9261 recallCases=9261)
+22:46:49.893  RotateForm  Compute: done, loaded=yes
+22:46:49.897  RotateForm  difficulty slice = 1
+22:46:49.897  RotateForm  Parameter optimization: optimum D=1 (mean SInc=3.657321, unweighted (no case counts in this collection))
+22:46:49.907  RotateForm  Smoothing: mean 1.462722 -> 1.475513 (9261 cells)
+22:46:49.917  RotateForm  Average = on (smoothed copy 9261 cells)
+22:46:49.917  RotateForm  Average = on (smoothed copy 9261 cells)
+22:46:49.928  RotateForm  Average = off (smoothed copy 9261 cells)
+22:46:49.928  RotateForm  matrix tab = 9 (Cases), backing file StabilityIncreaseCases.dat
+22:46:49.937  RotateForm  matrix tab = 0 (S90), backing file StabilityIncrease.dat
+22:46:49.937  RotateForm  graph tab = 1 (Stabilization)
+22:46:49.939  RotateForm  graph tab = 0 (Matrices)
+22:46:49.939  RotateForm  pitch = 30.3 deg (track=121)
+22:46:49.941  RotateForm  TrackBar1 key: position=121
+22:46:49.949  RotateForm  yaw = 180 deg
+22:46:49.949  RotateForm  TrackBar2 key: position=180
+22:46:49.959  RotateForm  pitch = 30.0 deg (track=120)
+22:46:49.962  RotateForm  yaw = 40 deg
+22:46:49.962  RotateForm  drag start at 100,100
+22:46:49.962  RotateForm  drag -> rot=(140,70)
+22:46:49.962  RotateForm  drag end: rot=(140,70)
+22:46:49.970  RotateForm  Reset: view and slices restored
+22:46:49.980  RotateForm  min cases = 33
+22:46:49.980  RotateForm  min cases = 0
+22:46:49.980  RotateForm  Reset Cases: min cases = 0
+22:46:49.992  RotateForm  Cancel: mrCancel

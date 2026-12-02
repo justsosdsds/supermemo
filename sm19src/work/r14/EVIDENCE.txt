@@ -1,0 +1,29 @@
+== R14 rotate BMP diff ==
+before: rotate_p120_y40_s10.bmp  1501554 bytes  1300x385 24bpp
+after : rotate_p120_y160_s10.bmp  1501554 bytes  1300x385 24bpp
+same dimensions: True
+identical bytes: False
+pixel samples (every 4th px): 31525, differing: 275 (0.87%), max channel delta: 255
+csv lines: before=446 after=446
+
+== R14 player Extract WAV ==
+source: sample.wav 32044 bytes, extracted: extract_1200_1700.wav 8044 bytes
+selection 1200..1700 ms = 4000 frames * 2 bytes + 44 header = 8044
+extracted data == source slice at 1200 ms: True
+sha1 source slice: 67a216b42b6be58f3feb8f2ce6a7753f547fe0c7
+sha1 extracted   : 67a216b42b6be58f3feb8f2ce6a7753f547fe0c7
+
+== R14 file browser real file ops ==
+ren.txt exists: False ; new.txt exists: True
+del.txt exists: False
+
+== R14 webdlg import ==
+ElementInfo.dat: 1534 bytes = 13 records (11 live before import, 13 after; empty slots are reused so the file size does not change)
+registry/Text.rtx contains b'One again': True
+registry/Text.rtx contains b'Second doc': True
+
+== empty-event summary (DispatchAction call sites, incl. the helper) ==
+uRotateForm.pas    2
+uPlayerForm.pas    4
+uFileBrowser.pas   1
+uWebDlg.pas        8

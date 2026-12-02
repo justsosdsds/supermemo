@@ -1,0 +1,138 @@
+22:46:49.339  harness start, exe=C:\sm19probe\r14harness\r14h.exe
+22:46:49.403  AboutBox created (image list host)
+22:46:49.403  --- TRotateForm ---
+22:46:49.403  created: FormCreate: state initialised
+22:46:49.412  labels: [Cases >= 0] [Difficulty 5] [Slice 10]
+22:46:49.413  PASS  rotate-create  PaintBox1 exists
+22:46:49.413  PASS  rotate-formcreate  track1=120 track2=40 slice=10
+22:46:49.447  after FormShow: FormShow: loaded=yes
+22:46:49.447  data: root=C:\sm19probe\R14_ROT cells=9261 sInc=9261 cases=9261 recall=9261 recallCases=9261
+22:46:49.447  PASS  rotate-load  root=C:\sm19probe\R14_ROT cells=9261 sInc=9261 cases=9261 recall=9261 recallCases=9261
+22:46:49.456  PASS  rotate-load-cells  root=C:\sm19probe\R14_ROT cells=9261 sInc=9261 cases=9261 recall=9261 recallCases=9261
+22:46:49.465  PASS  rotate-casesbar  Cases >= 0 -> Cases >= 7
+22:46:49.470  PASS  rotate-casesbar-status  min cases = 7
+22:46:49.504  PASS  rotate-export-before  rotate_p120_y40_s10.bmp = 1501554 bytes
+22:46:49.504  PASS  rotate-yaw-changed  yaw 40 -> 160; yaw = 160 deg
+22:46:49.544  PASS  rotate-export-after  rotate_p120_y160_s10.bmp = 1501554 bytes
+22:46:49.858  PASS  rotate-bmp-diff  samples=31525 differing=119 maxChannelDelta=255
+22:46:49.858  PASS  rotate-bmp-diff-real  pixel diff 119 > 100, maxdelta 255 > 10
+22:46:49.886  PASS  rotate-exportbtn-bmp  Export: wrote rotate_p120_y160_s10.bmp (1501554 bytes) and rotate_p120_y160_s10.csv
+22:46:49.886  PASS  rotate-exportbtn-csv  Export: wrote rotate_p120_y160_s10.bmp (1501554 bytes) and rotate_p120_y160_s10.csv
+22:46:49.895  PASS  rotate-compute  Compute: done, loaded=yes
+22:46:49.897  PASS  rotate-optimize  DiffBar 5 -> 1; Parameter optimization: optimum D=1 (mean SInc=3.657321, unweighted (no case counts in this collection))
+22:46:49.910  PASS  rotate-smoothing  Smoothing: mean 1.462722 -> 1.475513 (9261 cells)
+22:46:49.917  PASS  rotate-average  Average = on (smoothed copy 9261 cells)
+22:46:49.928  PASS  rotate-matrix-tab  matrix tab = 9 (Cases), backing file StabilityIncreaseCases.dat
+22:46:49.939  PASS  rotate-graph-tab  graph tab = 1 (Stabilization)
+22:46:49.941  PASS  rotate-key-pitch  position=121
+22:46:49.949  PASS  rotate-key-yaw  position=180
+22:46:49.964  PASS  rotate-drag  after drag rot=(140,70)
+22:46:49.970  PASS  rotate-reset  Reset: view and slices restored
+22:46:49.980  PASS  rotate-resetcases  Reset Cases: min cases = 0
+22:46:49.992  PASS  rotate-cancel  ModalResult=2
+22:46:50.003  TRotateForm done
+22:46:50.014  --- TPlayerForm ---
+22:46:50.027  created, status=FormCreate: panels initialised
+22:46:50.032  created: compcount=46 controlcount=8
+22:46:50.037  oncreate assigned=yes
+22:46:50.041  paintbar assigned=yes
+22:46:50.053  paintbar visible=yes
+22:46:50.059  sliderpanel assigned=yes
+22:46:50.064  timer assigned=yes
+22:46:50.133  FormShow ok: FormShow: file=sample.wav open=yes len=2000
+22:46:50.205  Show ok: FormShow: file=sample.wav open=yes len=2000
+22:46:50.208  PASS  player-formcreate  SliderBar.Max=2000 ExtractPanel.Visible=yes PaintBar.Visible=yes
+22:46:50.208  PASS  player-open  file=C:\sm19probe\r14harness\sample.wav len=2000 status=FormShow: file=sample.wav open=yes len=2000
+22:46:50.208  PASS  player-length  MCI length=2000 ms (source sample is 2.000 s)
+22:46:51.037  PASS  player-play  position 0 -> 502 ms; PlayPause.Caption=0: 0
+22:46:51.424  PASS  player-pause  paused at 524, still 524
+22:46:51.470  PASS  player-seek  seek to 1000 -> 1000 ms; SliderBar: seek to 1000 ms (status position=1000)
+22:46:51.479  extract status: Extract: wrote extract_1200_1700.wav (4000 frames, 8000 Hz, 1 ch, 16 bit -> 8044 bytes); element creation not reconstructed
+22:46:51.479  PASS  player-extract  extract_1200_1700.wav = 8044 bytes (expect 8044: 500 ms * 8000 Hz * 2 bytes + 44)
+22:46:51.479  PASS  player-extract-status  Extract: wrote extract_1200_1700.wav (4000 frames, 8000 Hz, 1 ch, 16 bit -> 8044 bytes); element creation not reconstructed
+22:46:51.482  PASS  player-reset  ExtractBar=0 EndUpDown=2 s
+22:46:51.492  PASS  player-extractbar  ExtractBar: start = 0 ms (end=2000)
+22:46:51.497  PASS  player-resetstart  ResetStart: 0 ms
+22:46:51.497  PASS  player-resetend  ResetEnd: 2000 ms
+22:46:51.501  PASS  player-frame  frame forward 40 ms -> 1040 ms
+22:46:51.671  PASS  player-test  Test: playing 0..2000 ms
+22:46:51.738  PASS  player-stop  after stop position=0
+22:46:51.739  PASS  player-paintbar-toggle  PaintBar visible = no
+22:46:51.750  PASS  player-paintbar  PaintBar click: seek to 307 ms
+22:46:51.766  PASS  player-fullscreen  FullScreen: on (wsMaximized + fsStayOnTop)
+22:46:51.874  PASS  player-fullscreen-off  FullScreen: off (restored)
+22:46:51.897  TPlayerForm done
+22:46:51.897  --- TFileBrowser ---
+22:46:51.912  created: dir=C:\sm19probe\r14harness\fbdir status=FormCreate: start dir C:\sm19probe\r14harness\fbdir
+22:46:51.915  lists: files=5 dirs=2 drives=3
+22:46:51.918  PASS  fb-create  CurrentDir=C:\sm19probe\r14harness\fbdir
+22:46:51.918  PASS  fb-filelist  5 files listed
+22:46:51.918  PASS  fb-dirlist  2 dirs, sub1 found=yes
+22:46:51.918  PASS  fb-drivelist  3 drives: C:
+F:
+G:
+
+22:46:51.924  PASS  fb-preview-image  Image1 vis=yes 4x4 status=preview image b.bmp  4x4
+22:46:51.934  PASS  fb-preview-text  2 lines, status=preview text a.txt  2 lines
+22:46:51.944  PASS  fb-hidden  files 5 -> 6 after showing hidden; hidden files shown -> 6 files
+22:46:51.952  PASS  fb-enter-subdir  CurrentDir=C:\sm19probe\r14harness\fbdir\sub1
+22:46:51.958  PASS  fb-updir  CurrentDir=C:\sm19probe\r14harness\fbdir
+22:46:51.973  PASS  fb-drive  CurrentDir=C:\
+22:46:51.985  PASS  fb-formshow-redir  CurrentDir=C:\sm19probe\r14harness\fbdir
+22:46:51.986  PASS  fb-search  search "*d.txt*": 1 hit(s), first=d.txt
+22:46:52.003  PASS  fb-rename  no file selected for preview
+22:46:52.012  PASS  fb-delete  Delete: removed del.txt
+22:46:52.299  PASS  fb-media-play  Play: c.wav, len=2000 ms, rc=0
+22:46:52.300  PASS  fb-media-progress  progress=9%
+22:46:52.349  PASS  fb-media-stop  Stop: media closed
+22:46:52.351  PASS  fb-stretch  stretch = no
+22:46:52.354  PASS  fb-preview-off  preview off
+22:46:52.365  PASS  fb-menu  menu: file=c.wav exists=yes
+22:46:52.377  PASS  fb-backspace  CurrentDir=C:\sm19probe\r14harness
+22:46:52.384  PASS  fb-ok  ModalResult=1 selected=C:\sm19probe\r14harness\fbdir\a.txt
+22:46:52.386  PASS  fb-cancel  ModalResult=2
+22:46:52.408  TFileBrowser done
+22:46:52.410  --- TWebDlg ---
+22:46:52.473  created: root/status=FormCreate: root=C:\sm19probe\R14_WEB
+22:46:52.473  concepts: EXTEST
+
+22:46:52.473  PASS  web-create  FormCreate: root=C:\sm19probe\R14_WEB
+22:46:52.488  PASS  web-load  articles=5 list=5 path=C:\sm19probe\R14_WEB\webimport.txt
+22:46:52.488  PASS  web-titles  Example
+One again
+One doc   [duplicate]
+Second doc
+Wiki
+
+22:46:52.498  PASS  web-checked-all  5 checked
+22:46:52.507  PASS  web-filter-youtube  filter 3 (&YouTube): 0 article(s) shown
+22:46:52.514  PASS  web-filter-wiki  filter 2 (&Wikipedia): 1 article(s) shown
+22:46:52.526  PASS  web-filter-all  filter 0 (All): 5 article(s) shown
+22:46:52.534  PASS  web-swap  swap checked: now 0/5 checked
+22:46:52.542  PASS  web-checkall  check all: 5/5 checked
+22:46:52.554  PASS  web-checkdup  check duplicates: 1 duplicate(s) checked
+22:46:52.564  PASS  web-sift  Sift: removed 1 duplicate(s), 4 left
+22:46:52.570  PASS  web-mode-3  import mode 3 (Local pages with images) -> html; picture edits enabled=yes
+22:46:52.576  PASS  web-mode-5  import mode 5 (Page of images) -> images; picture edits enabled=yes
+22:46:52.587  PASS  web-mode-0  import mode 0 (&Links only) -> link; picture edits enabled=no
+22:46:52.591  PASS  web-maxprio  max priority = 55
+22:46:52.598  PASS  web-minprio  min priority = 15
+22:46:52.606  PASS  web-tab  tab = 1 (Picture parameters)
+22:46:52.606  PASS  web-location  location 2 -> Chil&d (parent slot 0)
+22:46:52.618  concept after click: "EXTEST"
+22:46:52.625  PASS  web-space  space toggled: Example
+22:46:52.668  import status: ImportPages: 2 element(s) created from 4 document(s): created 2 element(s) under the root; ignored 0, skipped 2, failed 0
+http(s) sources need the browser collector, which this build does not have [http://example.com/notfetched]
+http(s) sources need the browser collector, which this build does not have [http://en.wikipedia.org/wiki/SuperMemo]
+
+22:46:52.674  PASS  web-import  ImportPages: 2 element(s) created from 4 document(s): created 2 element(s) under the root; ignored 0, skipped 2, failed 0
+http(s) sources need the browser collector, which this build does not have [http://example.com/notfetched]
+http(s) sources need the browser collector, which this build does not have [http://en.wikipedia.org/wiki/SuperMemo]
+
+22:46:52.678  PASS  web-import-grown  live elements 11 -> 13 (file 1534 -> 1534 bytes; empty slots are reused, so count elements not bytes)
+22:46:52.689  PASS  web-import-content  the surviving one.html entry ("One again") is now in the collection
+22:46:52.702  PASS  web-import-content2  the <title> "Second doc" is now in the collection element text
+22:46:52.709  PASS  web-close  ModalResult=2
+22:46:52.719  TWebDlg done
+22:46:52.719  harness done
+22:46:52.722  RESULT: 91 passed, 0 failed

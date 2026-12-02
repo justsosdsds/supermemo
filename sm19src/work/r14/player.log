@@ -1,0 +1,47 @@
+22:46:50.026  PlayerForm  FormCreate: panels initialised
+22:46:50.133  PlayerForm  opened "sample.wav" len=2000 ms (mci= type waveaudio)
+22:46:50.133  PlayerForm  FormShow: file=sample.wav open=yes len=2000
+22:46:50.148  PlayerForm  FormShow: file=sample.wav open=yes len=2000
+22:46:50.519  PlayerForm  play: play sm19player from 0 to 2000
+22:46:50.523  PlayerForm  PlayPause: playing from 0 ms (len=2000)
+22:46:51.039  PlayerForm  Pause: position=524 ms
+22:46:51.468  PlayerForm  seek -> 1000 ms (wasPlaying=no)
+22:46:51.468  PlayerForm  SliderBar: seek to 1000 ms (status position=1000)
+22:46:51.468  PlayerForm  seek -> 1000 ms (wasPlaying=no)
+22:46:51.470  PlayerForm  SliderBar: seek to 1000 ms (status position=1000)
+22:46:51.470  PlayerForm  seek -> 1200 ms (wasPlaying=no)
+22:46:51.472  PlayerForm  SliderBar: seek to 1200 ms (status position=1200)
+22:46:51.472  PlayerForm  seek -> 1200 ms (wasPlaying=no)
+22:46:51.472  PlayerForm  SliderBar: seek to 1200 ms (status position=1200)
+22:46:51.472  PlayerForm  Start marked at 1200 ms
+22:46:51.474  PlayerForm  seek -> 1700 ms (wasPlaying=no)
+22:46:51.474  PlayerForm  SliderBar: seek to 1700 ms (status position=1700)
+22:46:51.474  PlayerForm  seek -> 1700 ms (wasPlaying=no)
+22:46:51.476  PlayerForm  SliderBar: seek to 1700 ms (status position=1700)
+22:46:51.476  PlayerForm  End marked at 1700 ms
+22:46:51.478  PlayerForm  Extract: wrote extract_1200_1700.wav (4000 frames, 8000 Hz, 1 ch, 16 bit -> 8044 bytes); element creation not reconstructed
+22:46:51.479  PlayerForm  extract bytes: 8044
+22:46:51.482  PlayerForm  Reset: selection 0..2000 ms
+22:46:51.486  PlayerForm  seek -> 700 ms (wasPlaying=no)
+22:46:51.492  PlayerForm  SliderBar: seek to 700 ms (status position=700)
+22:46:51.492  PlayerForm  seek -> 700 ms (wasPlaying=no)
+22:46:51.492  PlayerForm  SliderBar: seek to 700 ms (status position=700)
+22:46:51.492  PlayerForm  ExtractBar: start = 0 ms (end=2000)
+22:46:51.497  PlayerForm  ResetStart: 0 ms
+22:46:51.497  PlayerForm  ResetEnd: 2000 ms
+22:46:51.501  PlayerForm  seek -> 1000 ms (wasPlaying=no)
+22:46:51.501  PlayerForm  SliderBar: seek to 1000 ms (status position=1000)
+22:46:51.501  PlayerForm  seek -> 1000 ms (wasPlaying=no)
+22:46:51.501  PlayerForm  SliderBar: seek to 1000 ms (status position=1000)
+22:46:51.501  PlayerForm  seek -> 1040 ms (wasPlaying=no)
+22:46:51.501  PlayerForm  Frame forward: position=1040 ms
+22:46:51.575  PlayerForm  play: play sm19player from 0 to 2000
+22:46:51.575  PlayerForm  Test: playing 0..2000 ms
+22:46:51.736  PlayerForm  seek -> 0 ms (wasPlaying=no)
+22:46:51.736  PlayerForm  Stop: rewound to 0
+22:46:51.739  PlayerForm  PaintBar visible = no
+22:46:51.749  PlayerForm  seek -> 307 ms (wasPlaying=no)
+22:46:51.750  PlayerForm  PaintBar click: seek to 307 ms
+22:46:51.766  PlayerForm  FullScreen: on (wsMaximized + fsStayOnTop)
+22:46:51.847  PlayerForm  FormShow: file=sample.wav open=yes len=2000
+22:46:51.873  PlayerForm  FullScreen: off (restored)

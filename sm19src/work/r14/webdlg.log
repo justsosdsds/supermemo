@@ -1,0 +1,40 @@
+22:46:52.473  WebDlg  FormCreate: root=C:\sm19probe\R14_WEB
+22:46:52.486  WebDlg  duplicate scan: 5 articles
+22:46:52.487  WebDlg  loaded 5 articles from C:\sm19probe\R14_WEB\webimport.txt
+22:46:52.507  WebDlg  filter 3 (&YouTube): 0 article(s) shown
+22:46:52.507  WebDlg  filter 3 (&YouTube): 0 article(s) shown
+22:46:52.514  WebDlg  filter 2 (&Wikipedia): 1 article(s) shown
+22:46:52.514  WebDlg  filter 2 (&Wikipedia): 1 article(s) shown
+22:46:52.526  WebDlg  filter 0 (All): 5 article(s) shown
+22:46:52.526  WebDlg  filter 0 (All): 5 article(s) shown
+22:46:52.534  WebDlg  swap checked: now 0/5 checked
+22:46:52.542  WebDlg  check all: 5/5 checked
+22:46:52.550  WebDlg  duplicate scan: 5 articles
+22:46:52.554  WebDlg  check duplicates: 1 duplicate(s) checked
+22:46:52.564  WebDlg  duplicate scan: 5 articles
+22:46:52.564  WebDlg  Sift: removed 1 duplicate(s), 4 left
+22:46:52.570  WebDlg  import mode 3 (Local pages with images) -> html; picture edits enabled=yes
+22:46:52.570  WebDlg  import mode 3 (Local pages with images) -> html; picture edits enabled=yes
+22:46:52.576  WebDlg  import mode 5 (Page of images) -> images; picture edits enabled=yes
+22:46:52.576  WebDlg  import mode 5 (Page of images) -> images; picture edits enabled=yes
+22:46:52.587  WebDlg  import mode 0 (&Links only) -> link; picture edits enabled=no
+22:46:52.587  WebDlg  import mode 0 (&Links only) -> link; picture edits enabled=no
+22:46:52.591  WebDlg  max priority = 55
+22:46:52.598  WebDlg  min priority = 15
+22:46:52.606  WebDlg  tab = 1 (Picture parameters)
+22:46:52.606  WebDlg  tab = 0 (Article list)
+22:46:52.606  WebDlg  location 2 -> Chil&d (parent slot 0)
+22:46:52.606  WebDlg  location 2 -> Chil&d (parent slot 0)
+22:46:52.618  WebDlg  concept -> "EXTEST" (1 available)
+22:46:52.625  WebDlg  space toggled: Example
+22:46:52.625  WebDlg  check all: 4/4 checked
+22:46:52.668  WebDlg  import: 2 element(s) created from 4 document(s): created 2 element(s) under the root; ignored 0, skipped 2, failed 0
+http(s) sources need the browser collector, which this build does not have [http://example.com/notfetched]
+http(s) sources need the browser collector, which this build does not have [http://en.wikipedia.org/wiki/SuperMemo]
+
+22:46:52.668  WebDlg  ImportPages: 2 element(s) created from 4 document(s): created 2 element(s) under the root; ignored 0, skipped 2, failed 0
+http(s) sources need the browser collector, which this build does not have [http://example.com/notfetched]
+http(s) sources need the browser collector, which this build does not have [http://en.wikipedia.org/wiki/SuperMemo]
+
+22:46:52.709  WebDlg  Close: closing the web import dialog
+22:46:52.709  WebDlg  FormClose: title=R14 web import
