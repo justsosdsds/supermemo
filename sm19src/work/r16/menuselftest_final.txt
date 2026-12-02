@@ -1,0 +1,73 @@
+# uSMMain 主窗口菜单接线自检  2026-12-02 23:20:21
+# collection root argument: C:\sm19probe\R16_M
+PASS  extras-built  Close collection / Cut / Copy / Paste / Element window / Undo / Redo / Select all / Find next / Find previous 全部存在
+PASS  close-follows-open  Open=0 Close=1
+PASS  clipboard-on-top-of-edit  Cut/Copy/Paste 在 Edit 菜单最前面
+PASS  wired-tag-count  tag=1 的项 190 个（.lfm 里接好的）
+PASS  added-tag-count  tag=2 的项 11 个（运行时补的：10 个入口 + 1 个分隔符）
+PASS  containers-cleared  tag=3 的项 15 个（容器项 OnClick 已清空，下拉才能展开）
+PASS  no-coll-close  File > Close collection = off
+PASS  no-coll-learn  Learn > Learn = off
+PASS  no-coll-contents  Window > Contents = off
+PASS  no-coll-browser  View > All = off
+PASS  no-coll-find  Search > Find elements = off
+PASS  no-coll-options  Toolkit > Options = on
+PASS  no-coll-about  Help > About = on
+PASS  no-coll-open  File > Open collection = on
+PASS  open-root  FMenuRoot=C:\sm19probe\R16_M
+PASS  open-elwind  ElWind.CurrentSlot=1
+PASS  open-default-collection  重建对话框看到的是 C:\sm19probe\R16_M
+PASS  open-close-enabled  Close collection = on
+PASS  open-learn-enabled  Learn = on
+PASS  open-contents-enabled  Contents = on
+PASS  open-find-enabled  Find elements = on
+PASS  learn-form  TLearnForm candidates=3
+PASS  close-reset  关掉后 Close / Learn 又灰了
+PASS  click-MIFavorites  OnClick ran, no exception
+PASS  click-MINew  OnClick ran, no exception
+PASS  click-MIImportLearning  OnClick ran, no exception
+PASS  click-MIExportLearning  OnClick ran, no exception
+PASS  click-MIReset  OnClick ran, no exception
+PASS  click-MIProcessCollection  OnClick ran, no exception
+PASS  click-MIAddItem  OnClick ran, no exception
+PASS  click-MIPasteArticle  OnClick ran, no exception
+PASS  click-MIDuplicate  OnClick ran, no exception
+PASS  click-Swap1  OnClick ran, no exception
+PASS  click-MILexicon  OnClick ran, no exception
+PASS  click-MIOLE  OnClick ran, no exception
+PASS  click-MIShowReference  OnClick ran, no exception
+PASS  click-MIEscape  OnClick ran, no exception
+PASS  click-MIUserSurvey  OnClick ran, no exception
+PASS  click-MIThemes  OnClick ran, no exception
+PASS  click-MIBeginner  OnClick ran, no exception
+PASS  click-MIBoldFont  OnClick ran, no exception
+PASS  click-MIShortcutAhead  OnClick ran, no exception
+PASS  click-MIAddImage  OnClick ran, no exception
+PASS  click-MIGenerateReport  OnClick ran, no exception
+PASS  click-MIFAQHelp  OnClick ran, no exception
+PASS  click-MIProperties  OnClick ran, no exception
+PASS  click-MIExportQA  OnClick ran, no exception
+PASS  click-MIDeleteElement  OnClick ran, no exception
+PASS  click-Title1  OnClick ran, no exception
+PASS  click-Advanced1  OnClick ran, no exception
+PASS  click-MIWebSearch  OnClick ran, no exception
+PASS  click-MIGoTo  OnClick ran, no exception
+PASS  click-MIBackup  OnClick ran, no exception
+PASS  click-MICopy  OnClick ran, no exception
+PASS  click-MIRecover  OnClick ran, no exception
+PASS  click-MIMerge  OnClick ran, no exception
+PASS  click-MIDelete  OnClick ran, no exception
+PASS  click-MIBrowseAll  OnClick ran, no exception
+PASS  click-MIPlan  OnClick ran, no exception
+PASS  click-MIAnalysis  OnClick ran, no exception
+PASS  click-MICommander  OnClick ran, no exception
+PASS  click-MIMercy  OnClick ran, no exception
+PASS  click-MITasklist  OnClick ran, no exception
+PASS  click-MIFindElements  OnClick ran, no exception
+PASS  click-MIPostponeAll  OnClick ran, no exception
+PASS  click-MIRandomizeRepetitions  OnClick ran, no exception
+PASS  click-MIAutoSort  OnClick ran, no exception
+PASS  click-MIMemoryStatus  OnClick ran, no exception
+PASS  unwired-sweep  139 个 tag=0 菜单项全部 Click 过，异常 0 个
+
+RESULT: ALL PASS

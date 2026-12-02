@@ -1179,6 +1179,10 @@ uses
   smlinks,
   { R12-M：Text 注册表浏览器（Search > Text registry / Search text registry） }
   uRegistryForm,
+  { R12-N：Commander 对话框（元素窗口底部 Commander 按钮） }
+  uCommanderDlg,
+  { R12-N：Import articles（浏览器导入对话框） }
+  uBrImp,
   { 把活动元素上下文发布给 uSMMain（打破循环依赖，见 smactivectx 单元头） }
   smactivectx;
 
@@ -1659,8 +1663,31 @@ begin
 end;
 
 procedure TElWind.CommanderBtnClick(Sender: TObject);
+var
+  f: TCommanderDlg;
 begin
-  DispatchAction(Sender, 'CommanderBtnClick');
+  { R12-N：打开 Commander 对话框（TCommanderDlg 自带命令表；Root 指集合根目录后
+    可执行 Remember/Extract 等已实现的命令）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'CommanderBtnClick');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    WiredAction(Sender, 'CommanderBtnClick');
+    Exit;
+  end;
+  try
+    f := TCommanderDlg.Create(Application);
+    f.Root := FCollection.Root;
+    f.Show;
+    LogSel(Format('Commander: opened for %s', [FCollection.Root]));
+  except
+    on E: Exception do
+      LogSel('Commander FAILED: ' + E.ClassName + ': ' + E.Message);
+  end;
+  WiredAction(Sender, 'CommanderBtnClick');
 end;
 
 procedure TElWind.ComponentMenuPopup(Sender: TObject);
@@ -2107,7 +2134,15 @@ end;
 
 procedure TElWind.LinkConceptBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'LinkConceptBtnClick');
+  { R12-N：元素窗口的 Link concept 按钮，与 MILinkConceptClick 同一条路 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'LinkConceptBtnClick');
+    Exit;
+  end;
+  if LnkConceptLink(Self, FCollection, FCurrentSlot, 'LinkConceptBtnClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'LinkConceptBtnClick');
 end;
 
 procedure TElWind.LinkToHTMLFileClick(Sender: TObject);
@@ -3275,8 +3310,31 @@ begin
 end;
 
 procedure TElWind.MIImportArticleClick(Sender: TObject);
+var
+  f: TBrImp;
 begin
-  DispatchAction(Sender, 'MIImportArticleClick');
+  { R12-N：Import articles——打开浏览器导入对话框（TBrImp），集合根写进
+    smsettings 的默认集合，对话框自己解析目标集合。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIImportArticleClick');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    WiredAction(Sender, 'MIImportArticleClick');
+    Exit;
+  end;
+  try
+    smsettings.SetDefaultCollection(FCollection.Root);
+    f := TBrImp.Create(Application);
+    f.Show;
+    LogSel(Format('Import articles: opened for %s', [FCollection.Root]));
+  except
+    on E: Exception do
+      LogSel('Import articles FAILED: ' + E.ClassName + ': ' + E.Message);
+  end;
+  WiredAction(Sender, 'MIImportArticleClick');
 end;
 
 procedure TElWind.MIImportBackgroundClick(Sender: TObject);
@@ -3479,7 +3537,17 @@ end;
 
 procedure TElWind.MILinkConceptClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILinkConceptClick');
+  { R12-N：把当前元素挂到一个已存在的 Concept 注册表成员上。
+    原版语义（Ghidra SetConceptNo）：元素 +69 = 成员号、+0 = 4(Concept)，
+    并把槽位加进 Concept.lst 链（useCount+1）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MILinkConceptClick');
+    Exit;
+  end;
+  if LnkConceptLink(Self, FCollection, FCurrentSlot, 'MILinkConceptClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MILinkConceptClick');
 end;
 
 procedure TElWind.MILinkElementClick(Sender: TObject);
@@ -3529,7 +3597,16 @@ end;
 
 procedure TElWind.MILinkReferenceClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILinkReferenceClick');
+  { R12-N：Reference → Link：把已有的 Reference 注册表成员挂到当前元素上
+    （+44 + Reference.lst 链 + useCount，标题文本按原版规则注册两次）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MILinkReferenceClick');
+    Exit;
+  end;
+  if RefLinkExisting(Self, FCollection, FCurrentSlot, 'MILinkReferenceClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MILinkReferenceClick');
 end;
 
 procedure TElWind.MILinkStyleClick(Sender: TObject);
@@ -4699,7 +4776,15 @@ end;
 
 procedure TElWind.MIUnlinkConceptClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUnlinkConceptClick');
+  { R12-N：解除概念关联：链上摘掉槽位、+69 := 0、+0 := 0(Topic) }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIUnlinkConceptClick');
+    Exit;
+  end;
+  if LnkConceptUnlink(Self, FCollection, FCurrentSlot, 'MIUnlinkConceptClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIUnlinkConceptClick');
 end;
 
 procedure TElWind.MIUnlinkElement1Click(Sender: TObject);
@@ -5028,7 +5113,15 @@ end;
 
 procedure TElWind.Unlinkconcept1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Unlinkconcept1Click');
+  { R12-N：Concepts 弹出菜单里的 Unlink concept，与 MIUnlinkConceptClick 同一条路 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Unlinkconcept1Click');
+    Exit;
+  end;
+  if LnkConceptUnlink(Self, FCollection, FCurrentSlot, 'Unlinkconcept1Click') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'Unlinkconcept1Click');
 end;
 
 procedure TElWind.UntranslateTimerTimer(Sender: TObject);

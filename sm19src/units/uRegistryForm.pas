@@ -1,4 +1,4 @@
-unit uRegistryForm;
+﻿unit uRegistryForm;
 { 注册表编辑器（Template Registry）—— 事件接线。
 
   这个窗体是 SuperMemo 的注册表编辑器，首要身份是**模板注册表**
@@ -353,6 +353,9 @@ type
     FViewSlot: Integer;        { rvElement 时只显示被这个元素槽位引用的成员 }
     FSort: TRegSortKind;
     FFindText: string;         { Find next 重复用的子串 }
+    { R16 }
+    FSubsetMembers: TSMIntArray;  { registry 子集视图的成员号 }
+    FSubsetStep: Integer;         { SubSet 在 registry 子集列表里的位置 }
     function  SelRow: Integer;
     function  AskElementSlot: Integer;
     procedure Rebuild;
@@ -412,6 +415,32 @@ type
     procedure DoGeometry;
     procedure DoApply;
     procedure DoSaveAs;
+
+    { ---- R16：子集 / 索引 / 文本改写 / 只读信息 ---- }
+    function  LiveMemberIds: TSMIntArray;
+    function  MemberTextStr(AMember: Integer): string;
+    function  ChainOfMember(AMember: Integer): TSMIntArray;
+    function  UnionElementsOfMembers(const AMembers: TSMIntArray): TSMIntArray;
+    function  ReadElementSubset(const AName: string; out AIds: TSMIntArray): Boolean;
+    function  SubsetFilePath(const AName: string): string;
+    function  RegistrySubsetDir: string;
+    function  WriteInt32File(const APath: string; const AIds: TSMIntArray): Boolean;
+    procedure DoBrowseUsers;
+    procedure DoViewMemberElement;
+    procedure DoWriteRegistrySubset(ASelected: Boolean);
+    procedure DoMatchToSubset;
+    procedure DoRegistrySubsetStep(ADelta: Integer);
+    procedure DoReplaceEverywhere;
+    procedure DoNormalizeURLs;
+    procedure DoPasteOver;
+    procedure DoReindexPtr;
+    function  BuildPtrIndex: TBytes;
+    function  ReplaceMemberText(AMember: Integer; const ANewText: string;
+      out AMsg: string): Boolean;
+    function  NormalizeUrl(const S: string): string;
+    procedure ShowMemberUtf8;
+    procedure ShowMemberReference;
+    function  OpenBrowserNow: Boolean;
     procedure DoListUsers;
   public
     { R11-B：自测程序用的入口（交互路径照旧走按钮/菜单）。 }
@@ -441,6 +470,27 @@ implementation
 
 { R11-B：这几个单元级小工具在 Rebuild（比它们的实现更早）里就要用到。 }
 function SortKindName(AKind: TRegSortKind): string; forward;
+
+
+{ 线性查 int32 数组里有没有某个值（MaxInt 大小也能用，小数组够）。 }
+function IntArrayHas(const A: TSMIntArray; V: Integer): Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  for i := 0 to High(A) do
+    if A[i] = V then
+      Exit(True);
+end;
+
+{ 单表达式 IIf（FPC 的 Math 里没有通用的） }
+function IIf(ACond: Boolean; const ATrue, AFalse: string): string;
+begin
+  if ACond then
+    Result := ATrue
+  else
+    Result := AFalse;
+end;
 
 { ================================================================== 字节工具 }
 
@@ -2112,6 +2162,7 @@ end;
 procedure TRegistryForm.DoDeleteMembers(const AMembers: TSMIntArray;
   const ATitle: string; AConfirmed: Boolean);
 var
+  useRtxOff: Boolean;
   mem, rtx, lst, ptr: TBytes;
   i, n, slotv, done, failed: Integer;
   fchanged, err, mmsg: string;
@@ -2173,9 +2224,13 @@ begin
   else
     slotv := 0;
   nameonly := FReg = 'Template';      { Template.rtx 顺序解析，只能填名字字节 }
+  { 2026-12-02：判活要按族选判据。
+    Link / Reference / Concept 三个族的活记录 linkType 就是 0，
+    墓碑标志是 rtxOffset = 0；用 linkType 判会一个都找不到（"already deleted" 误报）。 }
+  useRtxOff := (FReg = 'Link') or (FReg = 'Reference') or (FReg = 'Concept');
   done := 0;
   for i := 0 to n - 1 do
-    if RegIsLive(mem, AMembers[i]) then
+    if RegIsLiveMember(mem, AMembers[i], useRtxOff) then
     begin
       RegTombstone(mem, rtx, ptr, AMembers[i], slotv, nameonly);
       Inc(done);
@@ -2901,17 +2956,39 @@ end;
 
 procedure TRegistryForm.BrowseBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'BrowseBtnClick');
+  { BrowseBtn —— Hint: "Browse all elements using the currently selected
+    registry subset"。把选中成员链上的元素并起来，写成
+    subsets\reg-<族>-users.sub，再打开浏览器。子集文件是 int32 元素槽位
+    （和 uBrowser 认的格式一致）；浏览器实例没法在创建时接收过滤条件
+    （uBrowser 依赖本单元，反向引用会成环），所以这里只把子集落盘并开窗口。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'BrowseBtnClick');
+    Exit;
+  end;
+  DoBrowseUsers;
+  WiredAction(Sender, 'BrowseBtnClick');
 end;
 
 procedure TRegistryForm.Button1Click(Sender: TObject);
 begin
+  { &Neural —— 本工程没有 neural 引擎（和主窗口 MIGoNeural 的处理一致）。
+    保留 DispatchAction。 }
   DispatchAction(Sender, 'Button1Click');
 end;
 
 procedure TRegistryForm.CheckBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'CheckBtnClick');
+  { CheckBtn —— Hint: "Create a new registry subset from the selected
+    members"。写成 subsets\registry\<族>-sel-N.sub（int32 **成员号**，
+    本版格式：原版的 registry 子集文件位置/编号规则没有证据）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'CheckBtnClick');
+    Exit;
+  end;
+  DoWriteRegistrySubset(True);
+  WiredAction(Sender, 'CheckBtnClick');
 end;
 
 procedure TRegistryForm.ClearClick(Sender: TObject);
@@ -3005,21 +3082,28 @@ end;
 
 procedure TRegistryForm.GoNeuralBtnClick(Sender: TObject);
 begin
+  { Go neural —— 同上，没有 neural 引擎。保留 DispatchAction。 }
   DispatchAction(Sender, 'GoNeuralBtnClick');
 end;
 
 procedure TRegistryForm.InvPopup1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvPopup1Click');
+  { InvPopup1 —— 子菜单/弹出占位项：原版点父项没有动作，这里只留调用点。 }
+  RegNote('[InvPopup1Click] popup container expanded (no action)');
 end;
 
 procedure TRegistryForm.MIAddPredefinedClick(Sender: TObject);
 begin
+  { Add predefined templates —— **保留 DispatchAction**：原版的预定义模板库
+    （每个模板的组件几何/类型）没有逆向出来，凭空造一套会污染 Template
+    注册表，不做。 }
   DispatchAction(Sender, 'MIAddPredefinedClick');
 end;
 
 procedure TRegistryForm.MIApplyFilterClick(Sender: TObject);
 begin
+  { Apply filter —— Hint: "Replace texts in the registry by using a filter
+    file (FLT)"。**保留 DispatchAction**：.FLT 文件格式未解。 }
   DispatchAction(Sender, 'MIApplyFilterClick');
 end;
 
@@ -3136,11 +3220,15 @@ end;
 
 procedure TRegistryForm.MIEditMenuClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditMenuClick');
+  { Edit 菜单头（容器项）：原版点它只展开子菜单，没有动作。 }
+  RegNote('[MIEditMenuClick] Edit menu expanded (container, no action)');
 end;
 
 procedure TRegistryForm.MIEditTranslationClick(Sender: TObject);
 begin
+  { Edit translation —— Hint 说 "if translation registry exists"。
+    **保留 DispatchAction**：本版没有解出翻译存到哪里（registry\Translation
+    在样本集合里不存在，映射关系未知）。 }
   DispatchAction(Sender, 'MIEditTranslationClick');
 end;
 
@@ -3157,6 +3245,9 @@ end;
 
 procedure TRegistryForm.MIExternalizeClick(Sender: TObject);
 begin
+  { Externalize files —— 把注册表文件导出到 secondary \ELEMENTS 存储。
+    **保留 DispatchAction**：filespace/二级存储策略未解（原版的 secondary
+    目录结构与文件命名没有证据）。 }
   DispatchAction(Sender, 'MIExternalizeClick');
 end;
 
@@ -3222,16 +3313,22 @@ end;
 
 procedure TRegistryForm.MIGenerateCollectionClick(Sender: TObject);
 begin
+  { Generate elements —— Hint: "Insert all registry members into newly
+    created elements"。**保留 DispatchAction**：元素生成管线（新建元素记录 +
+    contents 行 + 组件组）没重建，硬写会破坏 contents 树。 }
   DispatchAction(Sender, 'MIGenerateCollectionClick');
 end;
 
 procedure TRegistryForm.MIGenerateImageReferencesClick(Sender: TObject);
 begin
+  { Generate references —— 从成员名字里解析引用数据。**保留 DispatchAction**：
+    引用映射/名字里的引用字段格式未解。 }
   DispatchAction(Sender, 'MIGenerateImageReferencesClick');
 end;
 
 procedure TRegistryForm.MIGoNeuralClick(Sender: TObject);
 begin
+  { Go neural —— 没有 neural 引擎。保留 DispatchAction。 }
   DispatchAction(Sender, 'MIGoNeuralClick');
 end;
 
@@ -3259,22 +3356,49 @@ end;
 
 procedure TRegistryForm.MIInternalizeClick(Sender: TObject);
 begin
+  { Internalize files —— 同上，filespace 策略未解。保留 DispatchAction。 }
   DispatchAction(Sender, 'MIInternalizeClick');
 end;
 
 procedure TRegistryForm.MIMatchToSubsetClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIMatchToSubsetClick');
+  { Match to subset —— Hint: "Find registry members whose users belong to an
+    element subset"。读 subsets\<name>.sub（int32 元素槽位），成员链里有
+    任意一个命中就把该成员勾选，然后切到「只显示选中成员」的视图。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIMatchToSubsetClick');
+    Exit;
+  end;
+  DoMatchToSubset;
+  WiredAction(Sender, 'MIMatchToSubsetClick');
 end;
 
 procedure TRegistryForm.MINormalizeURLsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MINormalizeURLsClick');
+  { Normalize URLs —— Hint: "Convert all URLs to a normalized form for
+    reliable detection of duplicates"。只处理文本以 http(s):// 开头的成员：
+    小写 scheme+host、去首尾空白、去掉结尾标点，真的写回注册表。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MINormalizeURLsClick');
+    Exit;
+  end;
+  DoNormalizeURLs;
+  WiredAction(Sender, 'MINormalizeURLsClick');
 end;
 
 procedure TRegistryForm.MIPasteOverClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPasteOverClick');
+  { Paste over —— 把剪贴板文本覆盖到所有勾选成员上（先确认）。自动化时
+    用 RegAutoText 的下一项代替剪贴板。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIPasteOverClick');
+    Exit;
+  end;
+  DoPasteOver;
+  WiredAction(Sender, 'MIPasteOverClick');
 end;
 
 procedure TRegistryForm.MIPlayClick(Sender: TObject);
@@ -3325,12 +3449,29 @@ end;
 
 procedure TRegistryForm.MIRecoverClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRecoverClick');
+  { Repair —— Hint: "Reindex registry or recover linked registries"。
+    本版做「重建 .ptr 索引」：从 mem 的活成员 + rtx 的文本按字节重排 ptr
+    （.ptr = int32 成员号数组）。改的只有 .ptr，mem/rtx/lst 原样。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRecoverClick');
+    Exit;
+  end;
+  DoReindexPtr;
+  WiredAction(Sender, 'MIRecoverClick');
 end;
 
 procedure TRegistryForm.MIReplaceClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIReplaceClick');
+  { Search and replace —— 先问查找/替换串，确认后真的重写本族所有活成员
+    的文本（rtx 追加新记录 + mem 的 offset/length 指过去 + ptr 重排）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIReplaceClick');
+    Exit;
+  end;
+  DoReplaceEverywhere;
+  WiredAction(Sender, 'MIReplaceClick');
 end;
 
 procedure TRegistryForm.MISelectAllMembersClick(Sender: TObject);
@@ -3525,12 +3666,24 @@ end;
 
 procedure TRegistryForm.MISelectUntranslatedClick(Sender: TObject);
 begin
+  { Select untranslated —— 需要翻译注册表。**保留 DispatchAction**：翻译存储
+    未解（见 MIEditTranslationClick）。 }
   DispatchAction(Sender, 'MISelectUntranslatedClick');
 end;
 
 procedure TRegistryForm.MISelectedSubsetClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISelectedSubsetClick');
+  { Extract to subset —— Hint: "Display selected registry members in a
+    separate subset"。本版看成「只显示勾选的成员」：切到 rvSelected 视图。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISelectedSubsetClick');
+    Exit;
+  end;
+  DoBrowseTo(rvSelected);
+  RegNote(Format('[MISelectedSubsetClick] family=%s selected=%d view rows=%d',
+    [FReg, SelCount, Length(FRows)]));
+  WiredAction(Sender, 'MISelectedSubsetClick');
 end;
 
 procedure TRegistryForm.MIShowPathClick(Sender: TObject);
@@ -3605,7 +3758,15 @@ end;
 
 procedure TRegistryForm.MIUTF8codesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUTF8codesClick');
+  { Encoding —— Hint: "Display UTF-8 codes of the registry member name"。
+    只读：把当前成员名字的每个字节和码点列出来。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIUTF8codesClick');
+    Exit;
+  end;
+  ShowMemberUtf8;
+  WiredAction(Sender, 'MIUTF8codesClick');
 end;
 
 procedure TRegistryForm.MIUnslectAllClick(Sender: TObject);
@@ -3635,12 +3796,23 @@ end;
 
 procedure TRegistryForm.MIViewReferenceClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIViewReferenceClick');
+  { Reference —— Hint: "View the reference associated with the image"。
+    真的读 registry\Reference.*：找引用链和当前成员链相交的 Reference 成员，
+    把它的文本显示出来（没有就明说没有）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIViewReferenceClick');
+    Exit;
+  end;
+  ShowMemberReference;
+  WiredAction(Sender, 'MIViewReferenceClick');
 end;
 
 procedure TRegistryForm.ModeButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ModeButtonClick');
+  { ModeButton —— .lfm 里**没有**这个控件（运行时也没建），原版语义未解。
+    留调用点、不弹占位框。 }
+  RegNote('[ModeButtonClick] no such control in the .lfm; nothing to do');
 end;
 
 procedure TRegistryForm.PNG1Click(Sender: TObject);
@@ -3676,7 +3848,21 @@ end;
 
 procedure TRegistryForm.PopupMenu1Popup(Sender: TObject);
 begin
-  DispatchAction(Sender, 'PopupMenu1Popup');
+  { 右键菜单弹出：按当前族/选择状态启用或灰掉菜单项（真的改 Enabled）。 }
+  if (FReg <> 'Sound') and (MIPlay <> nil) then
+    MIPlay.Enabled := False
+  else if MIPlay <> nil then
+    MIPlay.Enabled := True;
+  if MIViewReference <> nil then
+    MIViewReference.Enabled := (FReg = 'Image') or (FReg = 'Text') or
+      (FReg = 'Video');
+  if MIUTF8codes <> nil then
+    MIUTF8codes.Enabled := SelRow >= 0;
+  if MIEditTranslation <> nil then
+    MIEditTranslation.Enabled := False;   { 翻译注册表没解出来 }
+  RegNote(Format('[PopupMenu1Popup] family=%s rows=%d selected=%d',
+    [FReg, Length(FRows), SelCount]));
+  WiredAction(Sender, 'PopupMenu1Popup');
 end;
 
 procedure TRegistryForm.RandomButtonClick(Sender: TObject);
@@ -3704,27 +3890,803 @@ end;
 
 procedure TRegistryForm.RightPanelClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'RightPanelClick');
+  { RightPanel 空白处点击：原版只是把焦点从列表移开，没有动作。 }
 end;
 
 procedure TRegistryForm.SubSetClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'SubSetClick');
+  { SubSet —— Hint: "View the subsequent subset in registry subset
+    hierarchy"。本版的 registry 子集 = subsets\registry\<族>*.sub，
+    按名字顺序循环切到下一个，并按里面的成员号过滤视图。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SubSetClick');
+    Exit;
+  end;
+  DoRegistrySubsetStep(1);
+  WiredAction(Sender, 'SubSetClick');
 end;
 
 procedure TRegistryForm.SuperSetClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'SuperSetClick');
+  { SuperSet —— Hint: "View the superset of the current registry subset"。
+    本版的「超集」= 回到整族（rvAll 视图）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SuperSetClick');
+    Exit;
+  end;
+  FSubsetMembers := nil;
+  DoBrowseTo(rvAll);
+  RegNote(Format('[SuperSetClick] family=%s -> whole registry (%d rows)',
+    [FReg, Length(FRows)]));
+  WiredAction(Sender, 'SuperSetClick');
 end;
 
 procedure TRegistryForm.UnCheckBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'UnCheckBtnClick');
+  { UnCheckBtn —— 同上，用「没勾选」的成员。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'UnCheckBtnClick');
+    Exit;
+  end;
+  DoWriteRegistrySubset(False);
+  WiredAction(Sender, 'UnCheckBtnClick');
 end;
 
 procedure TRegistryForm.ViewButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ViewButtonClick');
+  { ViewButton —— Hint: "View the currently selected element using the
+    selected registry member (or first element on the list if none
+    selected)"。取选中成员链上的第一个元素，写成单元素子集并开浏览器
+    （浏览器实例不能提前接收过滤条件：uBrowser 依赖本单元，反向会成环）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ViewButtonClick');
+    Exit;
+  end;
+  DoViewMemberElement;
+  WiredAction(Sender, 'ViewButtonClick');
+end;
+
+
+{ ==================================================================== }
+{ R16：子集 / 索引 / 文本改写 / 只读信息 的真实现                          }
+{ ==================================================================== }
+
+function TRegistryForm.LiveMemberIds: TSMIntArray;
+var
+  mem, rtx, lst, ptr: TBytes;
+  i, n, k: Integer;
+begin
+  SetLength(Result, 0);
+  if not RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr) then
+    Exit;
+  n := RegMemberCount(mem);
+  k := 0;
+  for i := 1 to n do
+  begin
+    { 判活统一用 rtxOffset > 0（Link/Reference 族也适用） }
+    if RegGetI32(mem, (i - 1) * SM_REG_MEMREC + 10) <= 0 then
+      Continue;
+    SetLength(Result, k + 1);
+    Result[k] := i;
+    Inc(k);
+  end;
+end;
+
+function TRegistryForm.MemberTextStr(AMember: Integer): string;
+var
+  mem, rtx, lst, ptr: TBytes;
+begin
+  Result := '';
+  if not RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr) then
+    Exit;
+  Result := RBytesStr(RegMemberText(mem, rtx, AMember));
+end;
+
+function TRegistryForm.ChainOfMember(AMember: Integer): TSMIntArray;
+var
+  mem, rtx, lst, ptr: TBytes;
+begin
+  SetLength(Result, 0);
+  if not RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr) then
+    Exit;
+  if (AMember < 1) or (AMember * SM_REG_MEMREC > Length(mem)) then
+    Exit;
+  Result := ChainSlots(lst, RegGetI32(mem, (AMember - 1) * SM_REG_MEMREC + 18));
+end;
+
+function TRegistryForm.UnionElementsOfMembers(const AMembers: TSMIntArray): TSMIntArray;
+var
+  i, j, n: Integer;
+  chain: TSMIntArray;
+  seen: string;
+  s: string;
+  dup: Boolean;
+begin
+  SetLength(Result, 0);
+  n := 0;
+  seen := '|';
+  for i := 0 to High(AMembers) do
+  begin
+    chain := ChainOfMember(AMembers[i]);
+    for j := 0 to High(chain) do
+    begin
+      s := '|' + IntToStr(chain[j]) + '|';
+      dup := Pos(s, seen) > 0;
+      if dup then
+        Continue;
+      seen := seen + IntToStr(chain[j]) + '|';
+      SetLength(Result, n + 1);
+      Result[n] := chain[j];
+      Inc(n);
+    end;
+  end;
+end;
+
+function TRegistryForm.SubsetFilePath(const AName: string): string;
+var
+  fn: string;
+begin
+  fn := Trim(AName);
+  if fn = '' then
+    fn := 'learn';
+  if not SameText(ExtractFileExt(fn), '.sub') then
+    fn := fn + '.sub';
+  Result := IncludeTrailingPathDelimiter(FRoot) + 'subsets' + PathDelim + fn;
+end;
+
+function TRegistryForm.RegistrySubsetDir: string;
+var
+  d: string;
+begin
+  d := IncludeTrailingPathDelimiter(FRoot) + 'subsets' + PathDelim + 'registry';
+  if not DirectoryExists(d) then
+    ForceDirectories(d);
+  Result := IncludeTrailingPathDelimiter(d);
+end;
+
+function TRegistryForm.ReadElementSubset(const AName: string;
+  out AIds: TSMIntArray): Boolean;
+var
+  data: TBytes;
+  i, n: Integer;
+begin
+  Result := False;
+  SetLength(AIds, 0);
+  if not RLoad(SubsetFilePath(AName), data) then
+    Exit;
+  n := Length(data) div 4;
+  SetLength(AIds, n);
+  for i := 0 to n - 1 do
+    AIds[i] := RGetI32(data, i * 4);
+  Result := True;
+end;
+
+function TRegistryForm.WriteInt32File(const APath: string;
+  const AIds: TSMIntArray): Boolean;
+var
+  data: TBytes;
+  i: Integer;
+begin
+  SetLength(data, Length(AIds) * 4);
+  for i := 0 to High(AIds) do
+    RPutI32(data, i * 4, AIds[i]);
+  Result := RSave(APath, data);
+end;
+
+function TRegistryForm.OpenBrowserNow: Boolean;
+begin
+  Result := False;
+  if RegSilent then
+  begin
+    RegNote('[browser] silent: browser window not opened');
+    Exit;
+  end;
+  try
+    Result := OpenRebuiltForm('TBrowser');
+  except
+    on E: Exception do
+      RegNote('[browser] open failed: ' + E.Message);
+  end;
+end;
+
+{ BrowseBtn：把勾选成员链上的元素写成子集，再开浏览器。 }
+procedure TRegistryForm.DoBrowseUsers;
+var
+  ids: TSMIntArray;
+  path: string;
+begin
+  ids := UnionElementsOfMembers(SelectedMembers);
+  if Length(ids) = 0 then
+  begin
+    ShowInfo('Browse', 'No element is linked to the selected member(s).',
+      mtInformation);
+    Exit;
+  end;
+  path := SubsetFilePath('reg-' + FReg + '-users');
+  if not WriteInt32File(path, ids) then
+  begin
+    ShowInfo('Browse', 'Cannot write ' + path, mtError);
+    Exit;
+  end;
+  RegNote(Format('[BrowseBtnClick] family=%s members=%d elements=%d subset=%s',
+    [FReg, Length(SelectedMembers), Length(ids), path]));
+  ShowInfo('Browse',
+    Format('%d element(s) used by %d member(s) written to:' + LineEnding + '%s',
+      [Length(ids), Length(SelectedMembers), path]) + LineEnding + LineEnding +
+    'Open the browser and load this subset (Child > Subset / tools > Load ' +
+    'subset). The browser unit depends on this unit, so the filter cannot be ' +
+    'passed in at creation time.', mtInformation);
+  OpenBrowserNow;
+end;
+
+{ ViewButton：显示选中成员链上的第一个元素。 }
+procedure TRegistryForm.DoViewMemberElement;
+var
+  row, member, slot: Integer;
+  chain: TSMIntArray;
+  path: string;
+begin
+  row := SelRow;
+  if (row < 0) or (row > High(FRows)) then
+  begin
+    ShowInfo('View', 'Select a registry member first.', mtInformation);
+    Exit;
+  end;
+  member := FRows[row].Member;
+  chain := ChainOfMember(member);
+  if Length(chain) = 0 then
+  begin
+    ShowInfo('View', Format('Member %d has no element in its chain.', [member]),
+      mtInformation);
+    Exit;
+  end;
+  slot := chain[0];
+  path := SubsetFilePath('reg-' + FReg + '-member-' + IntToStr(member));
+  if WriteInt32File(path, chain) then
+    RegNote(Format('[ViewButtonClick] member %d -> element %d, subset %s',
+      [member, slot, path]))
+  else
+    RegNote(Format('[ViewButtonClick] member %d -> element %d (subset write failed)',
+      [member, slot]));
+  ShowInfo('View',
+    Format('Member %d is used by %d element(s).' + LineEnding +
+      'First element: %d' + LineEnding + LineEnding +
+      'Subset written to:' + LineEnding + '%s',
+      [member, Length(chain), slot, path]), mtInformation);
+  OpenBrowserNow;
+end;
+
+{ CheckBtn / UnCheckBtn：把勾选（或未勾选）的成员号写成 registry 子集。 }
+procedure TRegistryForm.DoWriteRegistrySubset(ASelected: Boolean);
+var
+  ids: TSMIntArray;
+  i, n, step: Integer;
+  dir, path: string;
+begin
+  SetLength(ids, 0);
+  n := 0;
+  for i := 0 to High(FRows) do
+    if IsSel(FRows[i].Member) = ASelected then
+    begin
+      SetLength(ids, n + 1);
+      ids[n] := FRows[i].Member;
+      Inc(n);
+    end;
+  if n = 0 then
+  begin
+    if ASelected then
+      ShowInfo('Registry subset', 'No member is selected.', mtInformation)
+    else
+      ShowInfo('Registry subset', 'Every member is selected.', mtInformation);
+    Exit;
+  end;
+  dir := RegistrySubsetDir;
+  step := 1;
+  repeat
+    path := dir + FReg + '-sel-' + IntToStr(step) + '.sub';
+    Inc(step);
+  until (not FileExists(path)) or (step > 999);
+  if not WriteInt32File(path, ids) then
+  begin
+    ShowInfo('Registry subset', 'Cannot write ' + path, mtError);
+    Exit;
+  end;
+  RegNote(Format('[%s] family=%s members=%d file=%s',
+    [IIf(ASelected, 'CheckBtnClick', 'UnCheckBtnClick'), FReg, n, path]));
+  ShowInfo('Registry subset',
+    Format('%d member number(s) written to:' + LineEnding + '%s' + LineEnding +
+      LineEnding + 'This build stores registry subsets as int32 member numbers ' +
+      'under subsets\\registry\\.', [n, path]), mtInformation);
+end;
+
+{ Match to subset：成员链与元素子集相交 -> 勾选 + 切到 selected 视图。 }
+procedure TRegistryForm.DoMatchToSubset;
+var
+  subName: string;
+  elIds, chain: TSMIntArray;
+  i, j, n: Integer;
+  hit: Boolean;
+begin
+  if not AskText('Match to subset', 'Element subset name (in subsets\\):',
+    'learn', subName) then
+    Exit;
+  if not ReadElementSubset(subName, elIds) then
+  begin
+    ShowInfo('Match to subset', 'Cannot read element subset: ' + subName, mtError);
+    Exit;
+  end;
+  SelClear;
+  n := 0;
+  for i := 0 to High(FRows) do
+  begin
+    chain := ChainOfMember(FRows[i].Member);
+    hit := False;
+    for j := 0 to High(chain) do
+      if IntArrayHas(elIds, chain[j]) then
+      begin
+        hit := True;
+        Break;
+      end;
+    if hit then
+    begin
+      SelSet(FRows[i].Member, True);
+      Inc(n);
+    end;
+  end;
+  SyncChecks;
+  RegNote(Format('[MIMatchToSubsetClick] family=%s subset=%s elements=%d members=%d',
+    [FReg, subName, Length(elIds), n]));
+  if n = 0 then
+    ShowInfo('Match to subset', Format('No member of %s is used by the %d '
+      + 'element(s) in subset "%s".', [FReg, Length(elIds), subName]), mtInformation)
+  else
+    DoBrowseTo(rvSelected);
+end;
+
+{ SubSet：在本族已有的 registry 子集之间循环。 }
+procedure TRegistryForm.DoRegistrySubsetStep(ADelta: Integer);
+var
+  sr: TSearchRec;
+  names: TStringList;
+  i, nextIdx: Integer;
+  data: TBytes;
+  ids: TSMIntArray;
+  n: Integer;
+  want: string;
+begin
+  names := TStringList.Create;
+  try
+    if FindFirst(RegistrySubsetDir + FReg + '*.sub', faAnyFile, sr) = 0 then
+    begin
+      repeat
+        if (sr.Attr and faDirectory) = 0 then
+          names.Add(sr.Name);
+      until FindNext(sr) <> 0;
+      FindClose(sr);
+    end;
+    if names.Count = 0 then
+    begin
+      ShowInfo('Subset', Format('No registry subset for the %s family yet. '
+        + 'Create one with CheckBtn / UnCheckBtn.', [FReg]), mtInformation);
+      Exit;
+    end;
+    names.Sort;
+    nextIdx := FSubsetStep + ADelta;
+    if nextIdx < 0 then
+      nextIdx := names.Count - 1;
+    if nextIdx >= names.Count then
+      nextIdx := 0;
+    FSubsetStep := nextIdx;
+    want := RegistrySubsetDir + names[nextIdx];
+    if not RLoad(want, data) then
+    begin
+      ShowInfo('Subset', 'Cannot read ' + want, mtError);
+      Exit;
+    end;
+    n := Length(data) div 4;
+    SetLength(ids, n);
+    for i := 0 to n - 1 do
+      ids[i] := RGetI32(data, i * 4);
+    FSubsetMembers := ids;
+    { 只显示这些成员：勾选它们并切到 selected 视图 }
+    SelClear;
+    for i := 0 to High(ids) do
+      SelSet(ids[i], True);
+    SyncChecks;
+    DoBrowseTo(rvSelected);
+    RegNote(Format('[SubSetClick] family=%s subset=%s members=%d',
+      [FReg, names[nextIdx], n]));
+  finally
+    names.Free;
+  end;
+end;
+
+{ 把一条新文本写进当前族：rtx 尾部追加 <text>#0<i32 member>#1，
+  mem 的 rtxOffset/rtxLength 指过去，再重建 ptr。逐条写，失败就中断。 }
+function TRegistryForm.ReplaceMemberText(AMember: Integer;
+  const ANewText: string; out AMsg: string): Boolean;
+var
+  mem, rtx, lst, ptr, blob, all: TBytes;
+  base, oldOff, newOff, txtLen, blobLen, i: Integer;
+  changedFiles: string;
+begin
+  Result := False;
+  AMsg := '';
+  if not RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr) then
+  begin
+    AMsg := 'cannot read registry\' + FReg + '.*';
+    Exit;
+  end;
+  base := (AMember - 1) * SM_REG_MEMREC;
+  if (AMember < 1) or (base + SM_REG_MEMREC > Length(mem)) then
+  begin
+    AMsg := 'member out of range';
+    Exit;
+  end;
+  oldOff := RegGetI32(mem, base + 10);
+  if oldOff <= 0 then
+  begin
+    AMsg := 'member is a tombstone';
+    Exit;
+  end;
+  txtLen := Length(ANewText);
+  blobLen := txtLen + SM_REG_TRAIL;
+  SetLength(blob, blobLen);
+  for i := 0 to txtLen - 1 do
+    blob[i] := Ord(ANewText[i + 1]);
+  blob[txtLen] := 0;
+  RegPutI32(blob, txtLen + 1, AMember);
+  blob[txtLen + 5] := 1;
+  newOff := Length(rtx) + 1;
+  SetLength(all, Length(rtx) + blobLen);
+  if Length(rtx) > 0 then
+    Move(rtx[0], all[0], Length(rtx));
+  Move(blob[0], all[Length(rtx)], blobLen);
+  rtx := all;
+  RegPutI32(mem, base + 10, newOff);
+  RegPutI32(mem, base + 14, blobLen);
+  ptr := BuildPtrIndex;
+  if not RegWriteFamily(FRoot, FReg, mem, rtx, lst, ptr, changedFiles, AMsg) then
+    Exit;
+  AMsg := Format('member %d rewritten (wrote %s)', [AMember, changedFiles]);
+  Result := True;
+end;
+
+{ ptr = 活成员的成员号，按文本的字节序升序（TStringList.CaseSensitive）。 }
+function TRegistryForm.BuildPtrIndex: TBytes;
+var
+  mem, rtx, lst, ptr: TBytes;
+  i, n, k: Integer;
+  sl: TStringList;
+  ids: TSMIntArray;
+  txt: string;
+begin
+  Result := nil;
+  if not RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr) then
+    Exit;
+  sl := TStringList.Create;
+  try
+    sl.CaseSensitive := True;
+    sl.Sorted := True;
+    sl.Duplicates := dupAccept;
+    n := RegMemberCount(mem);
+    for i := 1 to n do
+      if RegGetI32(mem, (i - 1) * SM_REG_MEMREC + 10) > 0 then
+      begin
+        txt := RBytesStr(RegMemberText(mem, rtx, i));
+        sl.AddObject(txt, TObject(PtrUInt(i)));
+      end;
+    SetLength(Result, sl.Count * SM_REG_PTRREC);
+    for k := 0 to sl.Count - 1 do
+      RPutI32(Result, k * SM_REG_PTRREC, Integer(PtrUInt(sl.Objects[k])));
+  finally
+    sl.Free;
+  end;
+end;
+
+procedure TRegistryForm.DoReindexPtr;
+var
+  mem, rtx, lst, ptr, newPtr: TBytes;
+  changedFiles, err: string;
+  i, n: Integer;
+  ids: TSMIntArray;
+begin
+  if not ConfirmOp('Repair',
+    'Reindex registry\' + FReg + '.ptr from the member texts?' + LineEnding +
+    LineEnding + 'Only .ptr is rewritten; .mem / .rtx / .lst stay byte-identical.') then
+    Exit;
+  if not RegReadFamily(FRoot, FReg, mem, rtx, lst, ptr) then
+  begin
+    ShowInfo('Repair', 'Cannot read registry\' + FReg + '.*', mtError);
+    Exit;
+  end;
+  newPtr := BuildPtrIndex;
+  if newPtr = nil then
+  begin
+    ShowInfo('Repair', 'Cannot build the index.', mtError);
+    Exit;
+  end;
+  if not RegWriteFamily(FRoot, FReg, mem, rtx, lst, newPtr, changedFiles, err) then
+  begin
+    ShowInfo('Repair', 'Write failed: ' + err, mtError);
+    Exit;
+  end;
+  SetLength(ids, Length(newPtr) div 4);
+  n := 0;
+  for i := 0 to High(ids) do
+    if RegGetI32(newPtr, i * 4) > 0 then
+      Inc(n);
+  RegNote(Format('[MIRecoverClick] family=%s reindexed %d member(s), wrote=%s',
+    [FReg, n, changedFiles]));
+  ShowInfo('Repair', Format('registry\%s.ptr reindexed: %d member(s).',
+    [FReg, n]), mtInformation);
+end;
+
+procedure TRegistryForm.DoReplaceEverywhere;
+var
+  find, repl, oldTxt, newTxt, msg: string;
+  ids: TSMIntArray;
+  i, replaced: Integer;
+begin
+  if not AskText('Search and replace', 'Find text:', '', find) then
+    Exit;
+  if Trim(find) = '' then
+  begin
+    ShowInfo('Search and replace', 'The search text is empty.', mtWarning);
+    Exit;
+  end;
+  if not AskText('Search and replace', 'Replace with:', '', repl) then
+    Exit;
+  if not ConfirmOp('Search and replace',
+    Format('Replace "%s" with "%s" in every live member of the %s registry?' +
+      LineEnding + LineEnding + 'This rewrites registry\%s.rtx / .mem / .ptr.',
+      [find, repl, FReg, FReg])) then
+    Exit;
+  ids := LiveMemberIds;
+  replaced := 0;
+  for i := 0 to High(ids) do
+  begin
+    oldTxt := MemberTextStr(ids[i]);
+    if Pos(UpperCase(find), UpperCase(oldTxt)) = 0 then
+      Continue;
+    newTxt := StringReplace(oldTxt, find, repl, [rfReplaceAll, rfIgnoreCase]);
+    if newTxt = oldTxt then
+      Continue;
+    if ReplaceMemberText(ids[i], newTxt, msg) then
+    begin
+      Inc(replaced);
+      RegNote(Format('[MIReplaceClick] member %d: "%s" -> "%s"',
+        [ids[i], Copy(oldTxt, 1, 40), Copy(newTxt, 1, 40)]));
+    end
+    else
+      RegNote(Format('[MIReplaceClick] member %d failed: %s', [ids[i], msg]));
+  end;
+  Rebuild;
+  RegNote(Format('[MIReplaceClick] family=%s members=%d replaced=%d',
+    [FReg, Length(ids), replaced]));
+  ShowInfo('Search and replace',
+    Format('"%s" -> "%s": %d member(s) rewritten in the %s registry.',
+      [find, repl, replaced, FReg]), mtInformation);
+end;
+
+{ URL 规范化：scheme/host 小写、去首尾空白、去结尾标点。 }
+function TRegistryForm.NormalizeUrl(const S: string): string;
+var
+  u, scheme, rest, host, path: string;
+  p, q: Integer;
+begin
+  u := Trim(S);
+  p := Pos('://', u);
+  if p = 0 then
+    Exit(u);
+  scheme := LowerCase(Copy(u, 1, p - 1));
+  rest := Copy(u, p + 3, MaxInt);
+  q := Pos('/', rest);
+  if q = 0 then
+  begin
+    host := rest;
+    path := '';
+  end
+  else
+  begin
+    host := Copy(rest, 1, q - 1);
+    path := Copy(rest, q, MaxInt);
+  end;
+  host := LowerCase(host);
+  if host = '' then
+    Exit(u);
+  Result := scheme + '://' + host + path;
+  while (Length(Result) > 0) and (Result[Length(Result)] in ['.', ',', ';',
+    ')', ']', '"', '''', '>']) do
+    Result := Copy(Result, 1, Length(Result) - 1);
+end;
+
+procedure TRegistryForm.DoNormalizeURLs;
+var
+  ids: TSMIntArray;
+  i, normalized: Integer;
+  oldTxt, newTxt, msg: string;
+begin
+  ids := LiveMemberIds;
+  normalized := 0;
+  for i := 0 to High(ids) do
+  begin
+    oldTxt := MemberTextStr(ids[i]);
+    if not (Pos('http://', LowerCase(oldTxt)) = 1) and
+       not (Pos('https://', LowerCase(oldTxt)) = 1) then
+      Continue;
+    newTxt := NormalizeUrl(oldTxt);
+    if newTxt = oldTxt then
+      Continue;
+    if ReplaceMemberText(ids[i], newTxt, msg) then
+    begin
+      Inc(normalized);
+      RegNote(Format('[MINormalizeURLsClick] member %d: "%s" -> "%s"',
+        [ids[i], Copy(oldTxt, 1, 50), Copy(newTxt, 1, 50)]));
+    end;
+  end;
+  Rebuild;
+  RegNote(Format('[MINormalizeURLsClick] family=%s scanned=%d normalized=%d',
+    [FReg, Length(ids), normalized]));
+  ShowInfo('Normalize URLs', Format('%d URL member(s) normalized out of %d.',
+    [normalized, Length(ids)]), mtInformation);
+end;
+
+procedure TRegistryForm.DoPasteOver;
+var
+  txt, msg: string;
+  ids: TSMIntArray;
+  i, ok: Integer;
+begin
+  if SelCount = 0 then
+  begin
+    ShowInfo('Paste over', 'Check the members to overwrite first.', mtInformation);
+    Exit;
+  end;
+  txt := '';
+  if RegSilent then
+    txt := RegNextText('')
+  else
+    txt := Clipboard.AsText;
+  if txt = '' then
+  begin
+    ShowInfo('Paste over', 'The clipboard is empty.', mtInformation);
+    Exit;
+  end;
+  if not ConfirmOp('Paste over',
+    Format('Overwrite the text of %d checked member(s) with:' + LineEnding +
+      LineEnding + '%s', [SelCount, Copy(txt, 1, 200)])) then
+    Exit;
+  ids := SelectedMembers;
+  ok := 0;
+  for i := 0 to High(ids) do
+    if ReplaceMemberText(ids[i], txt, msg) then
+      Inc(ok)
+    else
+      RegNote(Format('[MIPasteOverClick] member %d failed: %s', [ids[i], msg]));
+  Rebuild;
+  RegNote(Format('[MIPasteOverClick] family=%s overwritten=%d of %d',
+    [FReg, ok, Length(ids)]));
+  ShowInfo('Paste over', Format('%d member(s) overwritten.', [ok]), mtInformation);
+end;
+
+{ Encoding：名字的 UTF-8 字节与码点。 }
+procedure TRegistryForm.ShowMemberUtf8;
+var
+  row, i, cp: Integer;
+  nm2, s: string;
+  b, b2, b3, b4: Byte;
+begin
+  row := SelRow;
+  if (row < 0) or (row > High(FRows)) then
+  begin
+    ShowInfo('Encoding', 'Select a registry member first.', mtInformation);
+    Exit;
+  end;
+  nm2 := FRows[row].Name;
+  s := Format('Member %d name (UTF-8):', [FRows[row].Member]) + LineEnding;
+  i := 1;
+  while i <= Length(nm2) do
+  begin
+    b := Ord(nm2[i]);
+    if b < $80 then
+    begin
+      cp := b;
+      s := s + Format('  U+%04X  1 byte  %02X   %s', [cp, b, nm2[i]]) + LineEnding;
+      Inc(i);
+    end
+    else if (b and $E0) = $C0 then
+    begin
+      b2 := Ord(nm2[i + 1]);
+      cp := ((b and $1F) shl 6) or (b2 and $3F);
+      s := s + Format('  U+%04X  2 bytes %02X %02X', [cp, b, b2]) + LineEnding;
+      Inc(i, 2);
+    end
+    else if (b and $F0) = $E0 then
+    begin
+      b2 := Ord(nm2[i + 1]);
+      b3 := Ord(nm2[i + 2]);
+      cp := ((b and $0F) shl 12) or ((b2 and $3F) shl 6) or (b3 and $3F);
+      s := s + Format('  U+%04X  3 bytes %02X %02X %02X', [cp, b, b2, b3]) + LineEnding;
+      Inc(i, 3);
+    end
+    else
+    begin
+      b2 := Ord(nm2[i + 1]);
+      b3 := Ord(nm2[i + 2]);
+      b4 := Ord(nm2[i + 3]);
+      cp := ((b and $07) shl 18) or ((b2 and $3F) shl 12) or
+            ((b3 and $3F) shl 6) or (b4 and $3F);
+      s := s + Format('  U+%05X  4 bytes %02X %02X %02X %02X',
+        [cp, b, b2, b3, b4]) + LineEnding;
+      Inc(i, 4);
+    end;
+  end;
+  RegNote(Format('[MIUTF8codesClick] family=%s member=%d bytes=%d',
+    [FReg, FRows[row].Member, Length(nm2)]));
+  ShowInfo('Encoding', s, mtInformation);
+end;
+
+{ Reference：找引用链和本成员链相交的 Reference 成员。 }
+procedure TRegistryForm.ShowMemberReference;
+var
+  row: Integer;
+  mem, rtx, lst, ptr, rmem, rrtx, rlst, rptr: TBytes;
+  base, i, n, j, k: Integer;
+  mine, theirs: TSMIntArray;
+  found: Boolean;
+  s, nm: string;
+begin
+  row := SelRow;
+  if (row < 0) or (row > High(FRows)) then
+  begin
+    ShowInfo('Reference', 'Select a registry member first.', mtInformation);
+    Exit;
+  end;
+  mine := ChainOfMember(FRows[row].Member);
+  if Length(mine) = 0 then
+  begin
+    ShowInfo('Reference', 'This member is not linked to any element.',
+      mtInformation);
+    Exit;
+  end;
+  if not RegReadFamily(FRoot, 'Reference', rmem, rrtx, rlst, rptr) then
+  begin
+    ShowInfo('Reference', 'This collection has no registry\Reference.*',
+      mtInformation);
+    Exit;
+  end;
+  s := '';
+  n := RegMemberCount(rmem);
+  for i := 1 to n do
+  begin
+    if RegGetI32(rmem, (i - 1) * SM_REG_MEMREC + 10) <= 0 then
+      Continue;
+    theirs := ChainSlots(rlst, RegGetI32(rmem, (i - 1) * SM_REG_MEMREC + 18));
+    found := False;
+    for j := 0 to High(theirs) do
+      for k := 0 to High(mine) do
+        if theirs[j] = mine[k] then
+        begin
+          found := True;
+          Break;
+        end;
+    if found then
+    begin
+      nm := RegMemberName(rmem, rrtx, i);
+      s := s + Format('Reference member %d: %s', [i, Copy(nm, 1, 300)]) +
+        LineEnding;
+    end;
+  end;
+  if s = '' then
+    s := 'No Reference member points at the same element(s).';
+  RegNote(Format('[MIViewReferenceClick] family=%s member=%d refs=%d',
+    [FReg, FRows[row].Member, Length(s)]));
+  ShowInfo('Reference', s, mtInformation);
 end;
 
 initialization

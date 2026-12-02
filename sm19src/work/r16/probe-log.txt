@@ -1,0 +1,106 @@
+# probe main started
+# application initialized
+# R16 evidence probe  2026-12-02 23:18:01
+# root=C:\sm19probe\R16_S
+# creating element window
+# element window created
+# element window collection loaded
+# --- msg dialog ---
+
+## 1) TMsgDialog (uMsgDialog)
+PASS  msgdlg-content  caption="Probe title" label="Save the pending queue now?"
+PASS  msgdlg-buttons  yes=1 no=1 ok=0 copy=1
+PASS  msgdlg-icon  1 TImage drawn over Bevel1
+PASS  msgdlg-YesClick  ModalResult=6
+PASS  msgdlg-CopyClick  clipboard="Probe title
+Save the pending queue now?"
+PASS  msgdlg-key-Esc  ModalResult=2 key-after=0
+PASS  msgdlg-key-Y  ModalResult=6
+
+## 2) TTargetDlg (uTargetDlg)
+PASS  targetdlg-list  ListBox2 rows=11 (contents.dat tree order)
+PASS  targetdlg-Add  ListBox1 rows=1, info\\targets.ini -1 -> 22 bytes
+PASS  targetdlg-OK  ModalResult=1 TargetSlot=1
+PASS  targetdlg-preview  RichEdit1 lines=5
+PASS  targetdlg-ini-exists  info\targets.ini written by AddCurrentAsTarget
+
+## 3) TConceptSelectBox (uConceptSelectBox)
+PASS  concept-live-member  first live registry\\Concept member = 1
+PASS  concept-list  Caption="Concepts 1/1"
+PASS  concept-filter  Caption="Concepts 0/1" after filtering
+PASS  concept-key  VK_DOWN consumed by FormKeyDown
+PASS  concept-confirm  ModalResult=1 SelectedMember=1
+PASS  concept-elwind  element window current slot = 2
+PASS  concept-LinkConcept  member 1 chain 1 -> 2, Concept.lst 8 -> 16 bytes
+PASS  concept-LinkConcept-mem  Concept.mem 30 -> 30 bytes (useCount patched in place)
+
+## 4) TRegistryForm (uRegistryForm)
+PASS  registry-rows  Text family rows = 16
+# registry: select all
+# registry: CheckBtn
+# registry: CheckBtn done
+PASS  registry-CheckBtn  subsets\\registry\\*.sub 0 -> 1 file(s)
+# registry: popup
+# registry: popup done
+PASS  registry-popup  MIPlay.Enabled=0 in the Text family
+# registry: reindex
+# registry: reindex done
+PASS  registry-MIRecoverClick  Text.ptr 64 -> 64 bytes; entries=16
+# registry: utf8codes
+# registry: replace
+# registry: replace done
+PASS  registry-MIReplaceClick  first Text member "EXTEST..." -> "eQXXTeQXST..." (find="e" repl="eQX")
+# registry: match to subset
+# registry: match done
+PASS  registry-MIMatchToSubsetClick  rows 16 -> 9 after matching subsets\\learn.sub
+
+## 5) TBrowser (uBrowser)
+PASS  browser-rows  browser rows = 11
+PASS  browser-FormKeyDown  F5 consumed by FormKeyDown
+PASS  browser-MIRepetitionsGraphClick  browser-repetitions-graph.bmp = 768054 bytes
+PASS  browser-MIExportasXMLClick  browser-qa.xml = 2495 bytes
+PASS  browser-MIExportDocumentClick  temp\\browser-document.html written
+# dismissed view rows=0
+# rows after all browser handlers = 0
+
+RESULT: ALL PASS (0 failure(s))
+
+# ---- registry log ----
+23:18:02.491  [MISelectAllMembersClick] family=Text selected=16 of 16
+23:18:02.498  [CheckBtnClick] family=Text members=16 file=C:\sm19probe\R16_S\subsets\registry\Text-sel-1.sub
+23:18:02.500  [info] Registry subset: 16 member number(s) written to: | C:\sm19probe\R16_S\subsets\registry\Text-sel-1.sub |  | This build stores registry subsets as int32 member numbers under subsets\\registry\\.
+23:18:02.502  [PopupMenu1Popup] family=Text rows=16 selected=16
+23:18:02.519  [confirm] Repair: YES (auto)  Reindex registry\Text.ptr from the member texts?
+
+Only .ptr is rewritten; .mem / .rtx / .lst stay byte-identical.
+23:18:02.534  [MIRecoverClick] family=Text reindexed 16 member(s), wrote=ptr
+23:18:02.535  [info] Repair: registry\Text.ptr reindexed: 16 member(s).
+23:18:02.561  [MIUTF8codesClick] family=Text member=1 bytes=6
+23:18:02.562  [info] Encoding: Member 1 name (UTF-8): |   U+  45  1 byte  45   E |   U+  58  1 byte  58   X |   U+  54  1 byte  54   T |   U+  45  1 byte  45   E |   U+  53  1 byte  53   S |   U+  54  1 byte  54   T | 
+23:18:02.575  [ask] Search and replace -> "e" (auto)
+23:18:02.576  [ask] Search and replace -> "eQX" (auto)
+23:18:02.576  [confirm] Search and replace: YES (auto)  Replace "e" with "eQX" in every live member of the Text registry?
+
+This rewrites registry\Text.rtx / .mem / .ptr.
+23:18:02.594  [MIReplaceClick] member 1: "EXTEST" -> "eQXXTeQXST"
+23:18:02.613  [MIReplaceClick] member 3: "BBB second paragraph" -> "BBB seQXcond paragraph"
+23:18:02.628  [MIReplaceClick] member 4: "AAA first paragraph BBB second paragraph" -> "AAA first paragraph BBB seQXcond paragra"
+23:18:02.647  [MIReplaceClick] member 8: "second" -> "seQXcond"
+23:18:02.665  [MIReplaceClick] member 9: "AAA first paragraph 
+BBB second paragra" -> "AAA first paragraph 
+BBB seQXcond parag"
+23:18:02.692  [MIReplaceClick] member 10: "AAA first paragraph  BBB second paragrap" -> "AAA first paragraph  BBB seQXcond paragr"
+23:18:02.716  [MIReplaceClick] member 12: "AAA first paragraph  BBB second paragrap" -> "AAA first paragraph  BBB seQXcond paragr"
+23:18:02.732  [MIReplaceClick] member 13: "AAA first paragraph 
+BBB second paragra" -> "AAA first paragraph 
+BBB seQXcond parag"
+23:18:02.750  [MIReplaceClick] member 14: "supermemo" -> "supeQXrmeQXmo"
+23:18:02.765  [MIReplaceClick] member 15: "AAA first paragraph  BBB second paragrap" -> "AAA first paragraph  BBB seQXcond paragr"
+23:18:02.787  [MIReplaceClick] member 16: "AAA first paragraph 
+BBB second paragra" -> "AAA first paragraph 
+BBB seQXcond parag"
+23:18:02.792  [MIReplaceClick] family=Text members=16 replaced=11
+23:18:02.792  [info] Search and replace: "e" -> "eQX": 11 member(s) rewritten in the Text registry.
+23:18:02.811  [ask] Match to subset -> "learn" (auto)
+23:18:02.846  [MIMatchToSubsetClick] family=Text subset=learn elements=5 members=9
+23:18:02.847  [browse] family=Text view=2 slot=0 rows=9

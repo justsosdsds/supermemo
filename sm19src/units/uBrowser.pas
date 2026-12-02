@@ -83,7 +83,8 @@ uses
   smelementops, smtemplate, smextract, smcompon, smitem, smrefs,
   smcommands, smpriority,
   uElWind, uElParamDlg, uPriorityDlg,
-  uSpreadPrioritiesDlg, uLearnForm, uRepHistoryForm;
+  uSpreadPrioritiesDlg, uLearnForm, uRepHistoryForm, uElementFilter,
+  uMyReplaceDlg, smelwindcomp;
 
 const
   BROWSER_COLS = 9;
@@ -568,6 +569,7 @@ type
     FHistoryFirst: array of TDateTime; { 槽位 -> 历史首条 When }
     FHistoryLapses: array of Integer;  { 槽位 -> Bad/Fail/Forget 行数 }
     FStdLeft, FStdTop, FStdWidth, FStdHeight: Integer; { StandardSize 的基准 }
+    FThumbMode: Boolean;            { R16：缩略图模式（ToolButton8） }
     FMenuTools: TMenuItem;         { 运行期补的菜单，.lfm 不动 }
     FMIViewDue: TMenuItem;
     FMIViewSelected: TMenuItem;
@@ -703,6 +705,26 @@ type
     procedure StandardSizeNow;
     procedure TextSubset;
     procedure TellUser(const ATitle, AMsg: string);
+
+    { ---- R16：Inv* / 导出 / 统计 / 过滤 / 键盘 ---- }
+    function  OpenDialogByName(const AClassName, ATitle: string): Boolean;
+    function  ViewSlots: TIntArray;
+    function  ElWindSlot: Integer;
+    function  SetIntervalOfSlots(const ASlots: TIntArray; AValue: Double;
+      AShift: Boolean; out ACount: Integer; out AMsg: string): Boolean;
+    procedure DismissSlots(const ASlots: TIntArray);
+    procedure ImposeInterval(AShift: Boolean);
+    procedure MoveSelectionToParent;
+    procedure RenameCurrentElement;
+    procedure CountBurdenNow;
+    procedure ShowDismissedOnly;
+    procedure LoadSubsetFromStatus(const AStatus: string);
+    procedure ExportHtmlDocument;
+    procedure ExportQaXml;
+    procedure ShowRepetitionsGraph;
+    procedure ComputeTotalKnowledge;
+    procedure SetThumbnailMode(AOn: Boolean);
+    procedure SynchToSelection;
     { 运行期补的菜单项处理 }
     procedure ViewDueOnlyClick(Sender: TObject);
     procedure ViewSelectedOnlyClick(Sender: TObject);
@@ -1415,8 +1437,42 @@ begin
 end;
 
 procedure TBrowser.FormKeyDown(Sender: TObject; var AKey: Word; AShift: TShiftState);
+var
+  slot: Integer;
 begin
-  DispatchAction(Sender, 'FormKeyDown');
+  { 键盘：F5 刷新视图、Enter 打开当前行元素、Delete 删除选中、Esc 关闭。
+    原来只弹「未接线」，现在真的做事（处理过的键会被吞掉）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'FormKeyDown');
+    Exit;
+  end;
+  case AKey of
+    VK_F5:
+      begin
+        RefreshView;
+        LogLine(Format('browser: F5 refresh rows=%d', [Length(FView)]));
+        AKey := 0;
+      end;
+    VK_RETURN:
+      begin
+        slot := GridSlotAt(StringGrid1.Row);
+        if slot > 0 then
+          JumpToSlot(slot);
+        AKey := 0;
+      end;
+    VK_DELETE:
+      begin
+        DeleteSelectedElements;
+        AKey := 0;
+      end;
+    VK_ESCAPE:
+      begin
+        Close;
+        AKey := 0;
+      end;
+  end;
+  WiredAction(Sender, 'FormKeyDown');
 end;
 
 procedure TBrowser.GoToButtonClick(Sender: TObject);
@@ -1443,67 +1499,178 @@ end;
 
 procedure TBrowser.InsertPictureClick(Sender: TObject);
 begin
+  { InsertPicture —— Hint: "Add a picture to all elements in the browser"。
+    **保留 DispatchAction**：给元素加图片组件要走元素生成管线（往
+    info\compon.dat 追加组件组 + 改元素 +6 componPos + 建 Image 注册表成员 +
+    拷文件到 elements\<slot>.jpg），这条管线没有逆向出来，不臆造写盘。 }
   DispatchAction(Sender, 'InsertPictureClick');
 end;
 
 procedure TBrowser.InvApplytemplate1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvApplytemplate1Click');
+  { Inventory 面板的 "Apply template"：与工具条 ApplyTemplateBtn 同一条路。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvApplytemplate1Click');
+    Exit;
+  end;
+  ApplyTemplateToSelection;
+  WiredAction(Sender, 'InvApplytemplate1Click');
 end;
 
 procedure TBrowser.InvCloseClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvCloseClick');
+  { Inv: Close —— 关掉这个（inventory 风格）浏览器。 }
+  LogLine('browser: Inv > Close');
+  Close;
+  WiredAction(Sender, 'InvCloseClick');
 end;
 
 procedure TBrowser.InvCommander1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvCommander1Click');
+  { Inv: Commander —— 打开原版 Commander 对话框（TCommanderDlg 已重建）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvCommander1Click');
+    Exit;
+  end;
+  OpenDialogByName('TCommanderDlg', 'Commander');
+  WiredAction(Sender, 'InvCommander1Click');
 end;
 
 procedure TBrowser.InvCountBurden1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvCountBurden1Click');
+  { Inv: Count Burden —— 真的从元素记录算工作量（每天要复习多少条），
+    和原版 stats\burden.dat 里存的值对照。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvCountBurden1Click');
+    Exit;
+  end;
+  CountBurdenNow;
+  WiredAction(Sender, 'InvCountBurden1Click');
 end;
 
 procedure TBrowser.InvDismiss1Click(Sender: TObject);
+var
+  slots: TIntArray;
 begin
-  DispatchAction(Sender, 'InvDismiss1Click');
+  { Inv: Dismiss —— 把选中元素移出 outstanding：interval 写成 1000。
+    记录里没有 dismissed 标志位（+49/+53 是推迟计数），所以「近似 dismissed」
+    就是 interval >= 1000，和 MIDismissed 的过滤口径一致。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvDismiss1Click');
+    Exit;
+  end;
+  slots := SelectionOrCurrentSlots;
+  if Length(slots) = 0 then
+    TellUser('Dismiss', 'Nothing selected.')
+  else
+    DismissSlots(slots);
+  WiredAction(Sender, 'InvDismiss1Click');
 end;
 
 procedure TBrowser.InvDone1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvDone1Click');
+  { Inv: Done —— inventory 操作结束：把浏览器关掉（和 InvClose 同效，但
+    会在日志里留一条 Done 记录，便于和取消区分）。 }
+  LogLine('browser: Inv > Done (close the browser)');
+  Close;
+  WiredAction(Sender, 'InvDone1Click');
 end;
 
 procedure TBrowser.InvElParam1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvElParam1Click');
+  { Inv: El Param —— 元素参数对话框（TElParamDlg，目标用 SetParamTarget 指过去）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvElParam1Click');
+    Exit;
+  end;
+  OpenParamDialog('TElParamDlg');
+  WiredAction(Sender, 'InvElParam1Click');
 end;
 
 procedure TBrowser.InvExecuterepetition1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvExecuterepetition1Click');
+  { Inv: Execute repetition —— 打开复习窗口（Learn）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvExecuterepetition1Click');
+    Exit;
+  end;
+  OpenLearnForm;
+  WiredAction(Sender, 'InvExecuterepetition1Click');
 end;
 
 procedure TBrowser.InvGoto1Click(Sender: TObject);
+var
+  d: Double;
+  row: Integer;
+  one: TIntArray;
 begin
-  DispatchAction(Sender, 'InvGoto1Click');
+  { Inv: Go to —— 按元素槽位号跳转（真的移动网格当前行并选中）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvGoto1Click');
+    Exit;
+  end;
+  d := GridSlotAt(StringGrid1.Row);
+  if not AskNumber('Go to', 'Element slot number:', d, d) then
+  begin
+    WiredAction(Sender, 'InvGoto1Click');
+    Exit;
+  end;
+  row := RowOfSlot(Round(d));
+  if row <= 0 then
+    TellUser('Go to', Format('Element %d is not in the current view.', [Round(d)]))
+  else
+  begin
+    StringGrid1.Row := row;
+    SetLength(one, 1);
+    one[0] := Round(d);
+    SetSelectionFromSlots(one);
+    JumpToSlot(Round(d));
+    LogLine(Format('browser: Inv > Go to slot %d (grid row %d)', [Round(d), row]));
+  end;
+  WiredAction(Sender, 'InvGoto1Click');
 end;
 
 procedure TBrowser.InvImpose1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvImpose1Click');
+  { Inv: Impose —— 把同一个 interval 强加给选中的元素（写 +16）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvImpose1Click');
+    Exit;
+  end;
+  ImposeInterval(False);
+  WiredAction(Sender, 'InvImpose1Click');
 end;
 
 procedure TBrowser.InvPlan1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvPlan1Click');
+  { Inv: Plan —— 打开 Plan 对话框（TPlanDlg）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvPlan1Click');
+    Exit;
+  end;
+  OpenDialogByName('TPlanDlg', 'Plan');
+  WiredAction(Sender, 'InvPlan1Click');
 end;
 
 procedure TBrowser.InvPostpone1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvPostpone1Click');
+  { Inv: Postpone —— smpriority.AutoPostpone（AForce=True）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvPostpone1Click');
+    Exit;
+  end;
+  PostponeOutstanding;
+  WiredAction(Sender, 'InvPostpone1Click');
 end;
 
 procedure TBrowser.InvPriority1Click(Sender: TObject);
@@ -1518,36 +1685,83 @@ end;
 
 procedure TBrowser.InvReviewall1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvReviewall1Click');
+  { Inv: Review all —— 全选当前视图，再开复习窗口。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvReviewall1Click');
+    Exit;
+  end;
+  SelectAllRows;
+  LogLine(Format('browser: Inv > Review all (%d row(s) selected)', [Length(FSelected)]));
+  OpenLearnForm;
+  WiredAction(Sender, 'InvReviewall1Click');
 end;
 
 procedure TBrowser.InvShift1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvShift1Click');
+  { Inv: Shift —— 把选中元素的 interval 按天数整体平移（可为负）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvShift1Click');
+    Exit;
+  end;
+  ImposeInterval(True);
+  WiredAction(Sender, 'InvShift1Click');
 end;
 
 procedure TBrowser.InvShowAncestors1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvShowAncestors1Click');
+  { Inv: Show Ancestors —— 打开祖先窗口（TAncestors）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvShowAncestors1Click');
+    Exit;
+  end;
+  OpenDialogByName('TAncestors', 'Ancestors');
+  WiredAction(Sender, 'InvShowAncestors1Click');
 end;
 
 procedure TBrowser.InvTasklist1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvTasklist1Click');
+  { Inv: Tasklist —— 打开任务列表（TTaskManager）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvTasklist1Click');
+    Exit;
+  end;
+  OpenDialogByName('TTaskManager', 'Tasklist');
+  WiredAction(Sender, 'InvTasklist1Click');
 end;
 
 procedure TBrowser.InvTitle1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvTitle1Click');
+  { Inv: Title —— 改当前元素的标题（真的重写 registry\Text.* 里的标题记录）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvTitle1Click');
+    Exit;
+  end;
+  RenameCurrentElement;
+  WiredAction(Sender, 'InvTitle1Click');
 end;
 
 procedure TBrowser.InvTransfer1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvTransfer1Click');
+  { Inv: Transfer —— 把选中元素移到另一个父元素下（真的改 contents.dat）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvTransfer1Click');
+    Exit;
+  end;
+  MoveSelectionToParent;
+  WiredAction(Sender, 'InvTransfer1Click');
 end;
 
 procedure TBrowser.Linkmember1Click(Sender: TObject);
 begin
+  { Link member —— **保留 DispatchAction**：原版「Link member」是往 Link
+    注册表成员链里挂元素（元素 +73 LinkNo），但 Link 族活记录 linkType=0、
+    判活看 rtxOffset，写入口径没有实测证据，不猜。 }
   DispatchAction(Sender, 'Linkmember1Click');
 end;
 
@@ -1573,8 +1787,34 @@ begin
 end;
 
 procedure TBrowser.Nextcomponent1Click(Sender: TObject);
+var
+  slot: Integer;
 begin
-  DispatchAction(Sender, 'Nextcomponent1Click');
+  { Next component —— 让元素窗口切到下一个组件（smelwindcomp 里已有的
+    ElWindSelectNextComponent，它刷新组件条并换 SelIndex）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Nextcomponent1Click');
+    Exit;
+  end;
+  slot := GridSlotAt(StringGrid1.Row);
+  if slot <= 0 then
+    slot := ElWindSlot;
+  if slot <= 0 then
+    TellUser('Next component', 'Select an element first.')
+  else if ElWind = nil then
+    TellUser('Next component', 'The element window is not open in this session.')
+  else
+  begin
+    EnsureElWindCollection;
+    if ElWindSelectNextComponent(ElWind, FCollection, slot, True) then
+      LogLine(Format('browser: next component of slot %d', [slot]))
+    else
+      TellUser('Next component', 'This element has no component bar yet.');
+    ElWind.Show;
+    ElWind.BringToFront;
+  end;
+  WiredAction(Sender, 'Nextcomponent1Click');
 end;
 
 procedure TBrowser.PostponeBtnClick(Sender: TObject);
@@ -1634,7 +1874,14 @@ end;
 
 procedure TBrowser.SleepChart1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'SleepChart1Click');
+  { SleepChart —— 打开睡眠图窗口（TSleepForm）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SleepChart1Click');
+    Exit;
+  end;
+  OpenDialogByName('TSleepForm', 'SleepChart');
+  WiredAction(Sender, 'SleepChart1Click');
 end;
 
 procedure TBrowser.SpreadPriorityBtnClick(Sender: TObject);
@@ -1670,7 +1917,16 @@ end;
 
 procedure TBrowser.SynchClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'SynchClick');
+  { Synch —— 把浏览器当前选择同步到元素窗口显示的那个元素（Hint 原文：
+    "Synchronize the element displayed in the element window with the
+    current selection in the browser"）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SynchClick');
+    Exit;
+  end;
+  SynchToSelection;
+  WiredAction(Sender, 'SynchClick');
 end;
 
 procedure TBrowser.ThumbCanvasDblClick(Sender: TObject);
@@ -1699,7 +1955,16 @@ end;
 
 procedure TBrowser.ToolButton8Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ToolButton8Click');
+  { ToolButton8 —— Hint: "Show browser elements as thumbs"。
+    打开/关闭缩略图：把当前行元素在 elements\<slot>.<ext> 的图片真的加载
+    到 ThumbCanvas 里。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ToolButton8Click');
+    Exit;
+  end;
+  SetThumbnailMode(not FThumbMode);
+  WiredAction(Sender, 'ToolButton8Click');
 end;
 
 procedure TBrowser.MIAddSubsetClick(Sender: TObject);
@@ -1807,8 +2072,40 @@ begin
 end;
 
 procedure TBrowser.MIChildFilterClick(Sender: TObject);
+var
+  f: TElementFilter;
 begin
-  DispatchAction(Sender, 'MIChildFilterClick');
+  { Child > Filter —— 打开重建好的 TElementFilter（uElementFilter），
+    它把命中的元素写成 subsets\<filter>.sub；确定后这里把那份子集载入
+    浏览器（fmSubset），所以「子浏览器只显示过滤命中的元素」。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIChildFilterClick');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    TellUser('Child > Filter', 'No collection open.');
+    WiredAction(Sender, 'MIChildFilterClick');
+    Exit;
+  end;
+  if FSilentDialogs then
+  begin
+    LogLine('browser: Child > Filter dialog skipped (silent mode)');
+    WiredAction(Sender, 'MIChildFilterClick');
+    Exit;
+  end;
+  f := TElementFilter.Create(Application);
+  try
+    f.Root := FCollection.Root;
+    if f.ShowModal = mrOk then
+      LoadSubsetFromStatus(f.Status)
+    else
+      LogLine('browser: Child > Filter cancelled');
+  finally
+    f.Free;
+  end;
+  WiredAction(Sender, 'MIChildFilterClick');
 end;
 
 procedure TBrowser.MIChildItemClick(Sender: TObject);
@@ -1891,7 +2188,16 @@ end;
 
 procedure TBrowser.MIDismissedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDismissedClick');
+  { Dismissed —— 记录里没有 dismissed 标志（+49/+53 是推迟计数），
+    所以本版用 interval >= 1000 近似「已取消/搁置」。这是**近似**，不是
+    原版判据。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIDismissedClick');
+    Exit;
+  end;
+  ShowDismissedOnly;
+  WiredAction(Sender, 'MIDismissedClick');
 end;
 
 procedure TBrowser.MIExportAsTextClick(Sender: TObject);
@@ -1908,7 +2214,15 @@ end;
 
 procedure TBrowser.MIExportDocumentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIExportDocumentClick');
+  { Export > Document —— 导出成一份单独的 HTML 文档。见 ExportHtmlDocument
+    的注释：这是**本版格式**（原版 HTML 模板没有逆向出来）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIExportDocumentClick');
+    Exit;
+  end;
+  ExportHtmlDocument;
+  WiredAction(Sender, 'MIExportDocumentClick');
 end;
 
 procedure TBrowser.MIExportQATextClick(Sender: TObject);
@@ -1949,7 +2263,15 @@ end;
 
 procedure TBrowser.MIExportasXMLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIExportasXMLClick');
+  { Export > XML —— 导出成 Q&A 形式的 XML。见 ExportQaXml 的注释：
+    这是**本版格式**（元素 + 标题/正文 + 调度字段），不是原版 XML schema。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIExportasXMLClick');
+    Exit;
+  end;
+  ExportQaXml;
+  WiredAction(Sender, 'MIExportasXMLClick');
 end;
 
 procedure TBrowser.MIExtractsClick(Sender: TObject);
@@ -2015,6 +2337,8 @@ end;
 
 procedure TBrowser.MIGoNeuralClick(Sender: TObject);
 begin
+  { Go neural —— Hint: "Begin neural review ..."。**保留 DispatchAction**：
+    本工程没有 neural 引擎（和 uSMMain 里 MIGoNeural 的处理一致）。 }
   DispatchAction(Sender, 'MIGoNeuralClick');
 end;
 
@@ -2066,7 +2390,9 @@ end;
 
 procedure TBrowser.MIProcessBrowserClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIProcessBrowserClick');
+  { Process browser> —— 这是个**子菜单容器**（.lfm Caption "&Process browser>"
+    带大于号），原版点父项本来就没有动作。这里只留调用点，不弹占位框。 }
+  LogLine('browser: Process browser menu expanded (container, no action)');
 end;
 
 procedure TBrowser.MIRandomTestClick(Sender: TObject);
@@ -2086,7 +2412,16 @@ end;
 
 procedure TBrowser.MIRepetitionsGraphClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRepetitionsGraphClick');
+  { Repetitions graph —— 用 RepetitionHistory.dat 里每条记录的 +25（新间隔
+    x1000，**未完全确认**）统计间隔分布，画成柱状图存成 BMP，再打开。
+    真算真画：数据来自历史文件，图是运行期用 Canvas 画的。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRepetitionsGraphClick');
+    Exit;
+  end;
+  ShowRepetitionsGraph;
+  WiredAction(Sender, 'MIRepetitionsGraphClick');
 end;
 
 procedure TBrowser.MISaveAllClick(Sender: TObject);
@@ -2146,8 +2481,43 @@ begin
 end;
 
 procedure TBrowser.MISearchAndReplaceClick(Sender: TObject);
+var
+  f: TMyReplaceDlg;
 begin
-  DispatchAction(Sender, 'MISearchAndReplaceClick');
+  { Search and replace —— 用重建好的 TMyReplaceDlg，并**把浏览器打开的
+    集合显式传给它**（OpenCollection），这样两边解析的是同一个 registry
+    后缀，不会出现「替换到别的集合」的旧问题。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISearchAndReplaceClick');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    TellUser('Search and replace', 'No collection open.');
+    WiredAction(Sender, 'MISearchAndReplaceClick');
+    Exit;
+  end;
+  if FSilentDialogs then
+  begin
+    LogLine('browser: search/replace dialog skipped (silent mode)');
+    WiredAction(Sender, 'MISearchAndReplaceClick');
+    Exit;
+  end;
+  f := TMyReplaceDlg.Create(Application);
+  try
+    f.OpenCollection(FCollection.Root);
+    if f.ShowModal = mrOk then
+    begin
+      LogLine('browser: replace dialog accepted; refreshing view');
+      RefreshAfterWrite;
+    end
+    else
+      LogLine('browser: replace dialog cancelled');
+  finally
+    f.Free;
+  end;
+  WiredAction(Sender, 'MISearchAndReplaceClick');
 end;
 
 procedure TBrowser.MISearchBrowserClick(Sender: TObject);
@@ -2385,11 +2755,23 @@ end;
 
 procedure TBrowser.MITotalKnowledgeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITotalKnowledgeClick');
+  { Total knowledge —— 用元素记录 + 历史真算：当前可提取性总和、30 天后
+    的预测、已记忆条数、平均 FI，并与 stats\*.dat 里的值对照。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MITotalKnowledgeClick');
+    Exit;
+  end;
+  ComputeTotalKnowledge;
+  WiredAction(Sender, 'MITotalKnowledgeClick');
 end;
 
 procedure TBrowser.MITransferClick(Sender: TObject);
 begin
+  { Transfer elements —— Hint: "Replicate the contents of the browser by
+    transfering copies of elements to another collection"。**保留
+    DispatchAction**：跨集合复制元素要选目标集合 + 复制组件/注册表/媒体
+    文件，整条管线没有重建，不做半截。 }
   DispatchAction(Sender, 'MITransferClick');
 end;
 
@@ -7082,6 +7464,799 @@ begin
     end;
     L.Free;
   end;
+end;
+
+
+{ ==================================================================== }
+{ R16：Inv* / 导出 / 统计 / 过滤 / 键盘 的真实现助手                      }
+{ ==================================================================== }
+
+{ 按类名打开重建好的对话框；静默模式只记日志。 }
+function TBrowser.OpenDialogByName(const AClassName, ATitle: string): Boolean;
+begin
+  Result := False;
+  if FCollection = nil then
+  begin
+    TellUser(ATitle, 'No collection open.');
+    Exit;
+  end;
+  if FSilentDialogs then
+  begin
+    LogLine(Format('browser: %s skipped (silent mode)', [AClassName]));
+    Exit;
+  end;
+  try
+    if OpenRebuiltForm(AClassName) then
+    begin
+      Result := True;
+      RefreshAfterWrite;
+    end
+    else
+      TellUser(ATitle, 'Dialog ' + AClassName + ' is not registered.');
+  except
+    on E: Exception do
+    begin
+      LogLine('browser: ' + AClassName + ' failed: ' + E.Message);
+      TellUser(ATitle, E.ClassName + ': ' + E.Message);
+    end;
+  end;
+end;
+
+{ 当前视图里的全部元素槽位（跳过 0）。 }
+function TBrowser.ViewSlots: TIntArray;
+var
+  i, n: Integer;
+begin
+  SetLength(Result, Length(FView));
+  n := 0;
+  for i := 0 to High(FView) do
+    if FView[i].Slot > 0 then
+    begin
+      Result[n] := FView[i].Slot;
+      Inc(n);
+    end;
+  SetLength(Result, n);
+end;
+
+{ 元素窗口正在显示的元素槽位；窗口没开就是 0。 }
+function TBrowser.ElWindSlot: Integer;
+begin
+  Result := 0;
+  if (ElWind <> nil) and (ElWind.CurrentSlot > 0) then
+    Result := ElWind.CurrentSlot;
+end;
+
+{ 写 info\ElementInfo.dat 的 +16 interval。
+  AShift=True 时是「加 AValue 天」，否则是「设成 AValue 天」。
+  只动 +16/+17 两个字节，其余字节原样保留（和上面的 AdvanceIntervals 一致）。 }
+function TBrowser.SetIntervalOfSlots(const ASlots: TIntArray; AValue: Double;
+  AShift: Boolean; out ACount: Integer; out AMsg: string): Boolean;
+var
+  path: string;
+  info: TBytes;
+  ok: Boolean;
+  files: TSMFileWrites;
+  i, off, iv, nv: Integer;
+begin
+  Result := False;
+  ACount := 0;
+  AMsg := '';
+  if FCollection = nil then
+  begin
+    AMsg := 'No collection open.';
+    Exit;
+  end;
+  path := IncludeTrailingPathDelimiter(FCollection.Root) + 'info' + PathDelim +
+    'ElementInfo.dat';
+  info := ReadWholeFileBytes(path, ok);
+  if not ok then
+  begin
+    AMsg := 'Cannot read info\ElementInfo.dat';
+    Exit;
+  end;
+  for i := 0 to High(ASlots) do
+  begin
+    off := (ASlots[i] - 1) * SM_ELEMENT_SIZE;
+    if (ASlots[i] < 1) or (off < 0) or (off + SM_ELEMENT_SIZE > Length(info)) then
+      Continue;
+    { 空槽：titleTextId(+2) = -1 }
+    if (info[off + 2] = $FF) and (info[off + 3] = $FF) and
+       (info[off + 4] = $FF) and (info[off + 5] = $FF) then
+      Continue;
+    iv := Integer(info[off + SM_INTERVAL_INT_OFFSET]) or
+          (Integer(info[off + SM_INTERVAL_INT_OFFSET + 1]) shl 8);
+    if AShift then
+      nv := iv + Round(AValue)
+    else
+      nv := Round(AValue);
+    if nv < 0 then
+      nv := 0;
+    if nv > 65000 then
+      nv := 65000;
+    info[off + SM_INTERVAL_INT_OFFSET] := Byte(nv and $FF);
+    info[off + SM_INTERVAL_INT_OFFSET + 1] := Byte((nv shr 8) and $FF);
+    Inc(ACount);
+  end;
+  if ACount = 0 then
+  begin
+    AMsg := 'No live element matched.';
+    Exit;
+  end;
+  SetLength(files, 1);
+  files[0].Path := path;
+  files[0].Data := info;
+  if not CommitFiles(files, AMsg) then
+    Exit;
+  if AShift then
+    AMsg := Format('%d element(s) interval shifted by %d day(s).',
+      [ACount, Round(AValue)])
+  else
+    AMsg := Format('%d element(s) interval set to %d day(s).',
+      [ACount, Round(AValue)]);
+  Result := True;
+end;
+
+{ Dismiss = 把 interval 写成 1000（近似判据，见 MIDismissedClick）。 }
+procedure TBrowser.DismissSlots(const ASlots: TIntArray);
+var
+  n: Integer;
+  msg: string;
+begin
+  if Length(ASlots) = 0 then
+    Exit;
+  if not ConfirmOp('Dismiss',
+    Format('Dismiss %d element(s)?' + LineEnding + LineEnding +
+      'This sets their interval to 1000 days (the approximation this build '
+      + 'uses for "dismissed"; the element record has no dismissed flag).',
+      [Length(ASlots)])) then
+    Exit;
+  if SetIntervalOfSlots(ASlots, 1000, False, n, msg) then
+  begin
+    TellUser('Dismiss', msg);
+    LogLine('browser: ' + msg);
+    RefreshAfterWrite;
+  end
+  else
+    TellUser('Dismiss', msg);
+end;
+
+{ Impose / Shift：对选中元素（没有选中时用当前行）改 interval。 }
+procedure TBrowser.ImposeInterval(AShift: Boolean);
+var
+  slots: TIntArray;
+  d: Double;
+  n: Integer;
+  msg: string;
+begin
+  slots := SelectionOrCurrentSlots;
+  if Length(slots) = 0 then
+  begin
+    TellUser('Interval', 'Nothing selected.');
+    Exit;
+  end;
+  d := 1;
+  if AShift then
+  begin
+    if not AskNumber('Inv: Shift', 'Shift the interval by (days, may be negative):', 0, d) then
+      Exit;
+  end
+  else if not AskNumber('Inv: Impose', 'Set the interval to (days):', 1, d) then
+    Exit;
+  if SetIntervalOfSlots(slots, d, AShift, n, msg) then
+  begin
+    TellUser('Interval', msg);
+    LogLine('browser: ' + msg);
+    RefreshAfterWrite;
+  end
+  else
+    TellUser('Interval', msg);
+end;
+
+{ 把选中元素移到另一个父元素下面（smelementops.MoveElement 会拒绝成环）。 }
+procedure TBrowser.MoveSelectionToParent;
+var
+  slots: TIntArray;
+  d: Double;
+  targetParent, i, ok: Integer;
+  coll: TSMCollection;
+  msg: string;
+begin
+  slots := SelectionOrCurrentSlots;
+  if Length(slots) = 0 then
+  begin
+    TellUser('Transfer', 'Nothing selected.');
+    Exit;
+  end;
+  d := 1;
+  if not AskNumber('Inv: Transfer', 'New parent element slot:', 1, d) then
+    Exit;
+  targetParent := Round(d);
+  if targetParent <= 0 then
+    Exit;
+  coll := TSMCollection.Create(FCollection.Root);
+  try
+    if not coll.Load then
+    begin
+      TellUser('Transfer', 'Cannot load ' + FCollection.Root);
+      Exit;
+    end;
+    ok := 0;
+    for i := 0 to High(slots) do
+      if MoveElement(coll, slots[i], targetParent, 0, msg) then
+        Inc(ok)
+      else
+        LogLine(Format('browser: move slot %d failed: %s', [slots[i], msg]));
+    TellUser('Transfer', Format('%d/%d element(s) moved under element %d.',
+      [ok, Length(slots), targetParent]));
+    LogLine(Format('browser: transfer %d/%d -> parent %d',
+      [ok, Length(slots), targetParent]));
+  finally
+    coll.Free;
+  end;
+  RefreshAfterWrite;
+end;
+
+{ 改标题：AskText 拿新标题，smelementops.RenameElement 真的写注册表。 }
+procedure TBrowser.RenameCurrentElement;
+var
+  slot: Integer;
+  oldTitle, newTitle, msg: string;
+  coll: TSMCollection;
+begin
+  slot := GridSlotAt(StringGrid1.Row);
+  if slot <= 0 then
+  begin
+    TellUser('Title', 'Select an element first.');
+    Exit;
+  end;
+  oldTitle := UiText(FCollection.ElementText(FElems[slot - 1].TitleId));
+  newTitle := AskText('Inv: Title', 'New title for element ' + IntToStr(slot) + ':',
+    oldTitle);
+  if (newTitle = '') or (newTitle = oldTitle) then
+  begin
+    LogLine('browser: rename cancelled or unchanged');
+    Exit;
+  end;
+  coll := TSMCollection.Create(FCollection.Root);
+  try
+    if not coll.Load then
+    begin
+      TellUser('Title', 'Cannot load ' + FCollection.Root);
+      Exit;
+    end;
+    if RenameElement(coll, slot, newTitle, msg) then
+    begin
+      LogLine(Format('browser: renamed slot %d -> "%s"',
+        [slot, AsciiOnly(newTitle)]));
+      TellUser('Title', Format('Element %d renamed to "%s".', [slot, newTitle]));
+    end
+    else
+      TellUser('Title', 'Rename failed: ' + msg);
+  finally
+    coll.Free;
+  end;
+  RefreshAfterWrite;
+end;
+
+{ Count burden：工作量 = Σ(1/interval)。分别算 Item 和 Topic，再和
+  stats\burden.dat / itemburden.dat / topicburden.dat 里的值对照。 }
+procedure TBrowser.CountBurdenNow;
+var
+  i: Integer;
+  info: TSMSchedInfo;
+  itemB, topicB, iv: Double;
+  items, topics: Integer;
+  pairT, pairV: Integer;
+  s: string;
+begin
+  itemB := 0;
+  topicB := 0;
+  items := 0;
+  topics := 0;
+  for i := 0 to High(FRows) do
+  begin
+    if FRows[i].Reps <= 0 then
+      Continue;
+    info := ReadSchedInfo(ElemRecord(FElems[FRows[i].Slot - 1]));
+    iv := info.Interval;
+    if iv < 1 then
+      iv := 1;
+    case FElems[FRows[i].Slot - 1].ElementType of
+      SM_TYPE_ITEM:
+        begin
+          itemB := itemB + 1.0 / iv;
+          Inc(items);
+        end;
+      SM_TYPE_TOPIC:
+        begin
+          topicB := topicB + 1.0 / iv;
+          Inc(topics);
+        end;
+    end;
+  end;
+  s := Format('From the element records of this collection:' + LineEnding +
+    '  items memorized: %d   item burden: %.2f rep(s)/day' + LineEnding +
+    '  topics memorized: %d  topic burden: %.2f rep(s)/day' + LineEnding +
+    '  total burden: %.2f rep(s)/day', [items, itemB, topics, topicB,
+    itemB + topicB]);
+  if FCollection.StatsPair('burden', pairT, pairV) then
+    s := s + LineEnding + Format('stats\burden.dat says: %d / %d', [pairT, pairV])
+  else
+    s := s + LineEnding + 'stats\burden.dat is missing.';
+  if FCollection.StatsPair('itemburden', pairT, pairV) then
+    s := s + LineEnding + Format('stats\itemburden.dat says: %d / %d', [pairT, pairV]);
+  if FCollection.StatsPair('topicburden', pairT, pairV) then
+    s := s + LineEnding + Format('stats\topicburden.dat says: %d / %d', [pairT, pairV]);
+  TellUser('Count burden', s);
+  LogLine('browser: burden ' + StringReplace(StringReplace(s,
+    LineEnding, ' | ', [rfReplaceAll]), #9, ' ', [rfReplaceAll]));
+end;
+
+{ Dismissed 视图：interval >= 1000（近似判据）。 }
+procedure TBrowser.ShowDismissedOnly;
+var
+  i, n: Integer;
+begin
+  SetLength(FChildSlots, 0);
+  n := 0;
+  for i := 0 to High(FRows) do
+    if FRows[i].Interval >= 1000 then
+    begin
+      SetLength(FChildSlots, n + 1);
+      FChildSlots[n] := FRows[i].Slot;
+      Inc(n);
+    end;
+  FChildRoot := 0;
+  SetChildFilter(fmBranch, FChildSlots);
+  LogLine(Format('browser: Dismissed (interval>=1000 approximation) rows=%d',
+    [Length(FView)]));
+  if Length(FView) = 0 then
+    TellUser('Dismissed',
+      'No element has interval >= 1000. (This build approximates the '
+      + 'dismissed flag by interval, because the element record has none.)');
+end;
+
+{ TElementFilter 的 Status 形如
+  'OK: evaluated=.. matched=.. subset=<path> ids=[..]'：把那份子集载进来。 }
+procedure TBrowser.LoadSubsetFromStatus(const AStatus: string);
+var
+  p, q: Integer;
+  path, nm: string;
+begin
+  p := Pos('subset=', AStatus);
+  if p = 0 then
+  begin
+    LogLine('browser: filter status has no subset: ' + AStatus);
+    Exit;
+  end
+  else
+  begin
+    path := Copy(AStatus, p + 7, MaxInt);
+    q := Pos(' ids=', path);
+    if q > 0 then
+      path := Copy(path, 1, q - 1);
+    path := Trim(path);
+  end;
+  if path = '' then
+    Exit;
+  nm := ChangeFileExt(ExtractFileName(path), '');
+  LoadSubsetByName(nm);
+  LogLine(Format('browser: child filter -> subset "%s" (%s) rows=%d',
+    [nm, path, Length(FView)]));
+end;
+
+{ string -> TBytes（写文件时长度按字节算） }
+function TbStrBytes(const S: string): TBytes;
+begin
+  SetLength(Result, Length(S));
+  if Length(S) > 0 then
+    Move(S[1], Result[0], Length(S));
+end;
+
+{ HTML 转义（只处理会破坏标记的字符） }
+function TbHtmlEsc(const S: string): string;
+begin
+  Result := S;
+  Result := StringReplace(Result, '&', '&amp;', [rfReplaceAll]);
+  Result := StringReplace(Result, '<', '&lt;', [rfReplaceAll]);
+  Result := StringReplace(Result, '>', '&gt;', [rfReplaceAll]);
+end;
+
+{ XML 转义 }
+function TbXmlEsc(const S: string): string;
+var
+  i: Integer;
+  c: Char;
+begin
+  Result := '';
+  for i := 1 to Length(S) do
+  begin
+    c := S[i];
+    case c of
+      '&': Result := Result + '&amp;';
+      '<': Result := Result + '&lt;';
+      '>': Result := Result + '&gt;';
+      '"': Result := Result + '&quot;';
+      '''': Result := Result + '&apos;';
+    else
+      if (c < ' ') and (c <> #9) then
+        Result := Result + ' '
+      else
+        Result := Result + c;
+    end;
+  end;
+end;
+
+{ Export > Document：一整份 HTML（标题 + 树 + 每条的调度字段 + 正文摘要）。
+  **这是本版格式**：原版的 HTML 模板/contents 片段没有逆向出来。 }
+procedure TBrowser.ExportHtmlDocument;
+var
+  path, err, s, body, title: string;
+  i: Integer;
+begin
+  if Length(FView) = 0 then
+  begin
+    TellUser('Export document', 'The browser is empty.');
+    Exit;
+  end;
+  path := AskSavePath('browser-document.html',
+    'HTML files (*.html)|*.html|All files (*.*)|*.*');
+  if path = '' then
+    Exit;
+  s := '<!DOCTYPE html>' + LineEnding + '<html><head><meta charset="utf-8">' +
+    LineEnding + '<title>SuperMemo browser export (this build''s format)</title>' +
+    LineEnding + '<style>body{font-family:sans-serif}td,th{border:1px solid #ccc;' +
+    'padding:2px 6px}table{border-collapse:collapse}</style></head><body>' +
+    LineEnding;
+  s := s + '<h1>Browser export</h1>' + LineEnding +
+    '<p>Generated by the rebuilt sm19 browser. This HTML layout is ' +
+    '<b>this build''s own format</b>, not the original SuperMemo export.</p>' +
+    LineEnding;
+  s := s + '<table>' + LineEnding + '<tr><th>#</th><th>Slot</th><th>Type</th>' +
+    '<th>Title</th><th>Reps</th><th>Interval</th><th>AF</th><th>Body</th></tr>' +
+    LineEnding;
+  for i := 0 to High(FView) do
+  begin
+    title := UiText(FCollection.ElementText(FView[i].TitleId));
+    body := FCollection.ElementBodyBySlot(FView[i].Slot);
+    s := s + Format('<tr><td>%d</td><td>%d</td><td>%s</td><td>%s</td>' +
+      '<td>%d</td><td>%.1f</td><td>%.3f</td><td>%s</td></tr>',
+      [i + 1, FView[i].Slot, KindName(FView[i].Kind), TbHtmlEsc(title),
+       FView[i].Reps, FView[i].Interval, FView[i].AF,
+       TbHtmlEsc(Copy(body, 1, 400))]) + LineEnding;
+  end;
+  s := s + '</table>' + LineEnding + '</body></html>' + LineEnding;
+  if WriteDataFile(path, TbStrBytes(s), err) then
+  begin
+    TellUser('Export document', Format('%d element(s) written to' + LineEnding +
+      '%s', [Length(FView), path]));
+    LogLine(Format('browser: HTML document export rows=%d path=%s',
+      [Length(FView), path]));
+  end
+  else
+    TellUser('Export document', 'Write failed: ' + err);
+end;
+
+{ Export > XML：Q&A 形式。<qa> 里是标题（问题）和正文（答案）+ 调度字段。
+  **这是本版格式**，不是原版 XML schema。 }
+procedure TBrowser.ExportQaXml;
+var
+  path, err, s, body, title: string;
+  i: Integer;
+begin
+  if Length(FView) = 0 then
+  begin
+    TellUser('Export XML', 'The browser is empty.');
+    Exit;
+  end;
+  path := AskSavePath('browser-qa.xml',
+    'XML files (*.xml)|*.xml|All files (*.*)|*.*');
+  if path = '' then
+    Exit;
+  s := '<?xml version="1.0" encoding="utf-8"?>' + LineEnding +
+    '<!-- Rebuilt sm19 browser export: this build''s own Q&A format, not the ' +
+    'original SuperMemo XML schema. -->' + LineEnding +
+    '<supermemo-browser-export count="' + IntToStr(Length(FView)) + '">' +
+    LineEnding;
+  for i := 0 to High(FView) do
+  begin
+    title := UiText(FCollection.ElementText(FView[i].TitleId));
+    body := FCollection.ElementBodyBySlot(FView[i].Slot);
+    s := s + '  <qa slot="' + IntToStr(FView[i].Slot) + '" type="' +
+      TbXmlEsc(KindName(FView[i].Kind)) + '" reps="' +
+      IntToStr(FView[i].Reps) + '" interval="' +
+      FormatFloat('0.##', FView[i].Interval) + '" af="' +
+      FormatFloat('0.###', FView[i].AF) + '">' + LineEnding;
+    s := s + '    <question>' + TbXmlEsc(title) + '</question>' + LineEnding;
+    s := s + '    <answer>' + TbXmlEsc(body) + '</answer>' + LineEnding;
+    s := s + '  </qa>' + LineEnding;
+  end;
+  s := s + '</supermemo-browser-export>' + LineEnding;
+  if WriteDataFile(path, TbStrBytes(s), err) then
+  begin
+    TellUser('Export XML', Format('%d item(s) written to' + LineEnding + '%s',
+      [Length(FView), path]));
+    LogLine(Format('browser: Q&A XML export rows=%d path=%s',
+      [Length(FView), path]));
+  end
+  else
+    TellUser('Export XML', 'Write failed: ' + err);
+end;
+
+{ Repetitions graph：读 info\RepetitionHistory.dat 的原始 39 字节记录，
+  取 +25（u16 新间隔 x1000，**未完全确认**；读不到就用元素当前 interval），
+  按 9 个档位统计，画成 640x400 的 BMP。 }
+procedure TBrowser.ShowRepetitionsGraph;
+const
+  BUCKET_NAMES: array[0..8] of string = (
+    '<1d', '1-2d', '3-7d', '8-14d', '15-30d', '31-60d',
+    '61-120d', '121-365d', '>365d');
+var
+  path, outPath, err: string;
+  data: TBytes;
+  ok: Boolean;
+  i, n, off, iv1000, b, maxB, w, h, bw, bx, by, i2: Integer;
+  buckets: array[0..8] of Integer;
+  labels: array[0..8] of string;
+  bmp: TBitmap;
+begin
+  if FCollection = nil then
+    Exit;
+  for i := 0 to 8 do
+  begin
+    buckets[i] := 0;
+    labels[i] := BUCKET_NAMES[i];
+  end;
+  path := IncludeTrailingPathDelimiter(FCollection.Root) + 'info' + PathDelim +
+    'RepetitionHistory.dat';
+  data := ReadWholeFileBytes(path, ok);
+  if not ok then
+  begin
+    TellUser('Repetitions graph', 'Cannot read info\RepetitionHistory.dat');
+    Exit;
+  end;
+  n := Length(data) div SM_HISTORY_SIZE;
+  for i := 0 to n - 1 do
+  begin
+    off := i * SM_HISTORY_SIZE;
+    iv1000 := Integer(data[off + 25]) or (Integer(data[off + 26]) shl 8);
+    if iv1000 > 0 then
+      b := iv1000                         { 千分之一天（单位：千分之一天） }
+    else
+    begin
+      { 历史记录里没有新间隔：退化到该元素当前的 interval（天） }
+      i2 := Integer(data[off]) or (Integer(data[off + 1]) shl 8) or
+            (Integer(data[off + 2]) shl 16) or (Integer(data[off + 3]) shl 24);
+      if (i2 >= 1) and (i2 <= Length(FRows)) then
+        b := Round(FRows[i2 - 1].Interval * 1000)
+      else
+        b := 0;
+    end;
+    if b <= 0 then
+      Continue;
+    if b < 1000 then
+      Inc(buckets[0])
+    else if b <= 2000 then
+      Inc(buckets[1])
+    else if b <= 7000 then
+      Inc(buckets[2])
+    else if b <= 14000 then
+      Inc(buckets[3])
+    else if b <= 30000 then
+      Inc(buckets[4])
+    else if b <= 60000 then
+      Inc(buckets[5])
+    else if b <= 120000 then
+      Inc(buckets[6])
+    else if b <= 365000 then
+      Inc(buckets[7])
+    else
+      Inc(buckets[8]);
+  end;
+  maxB := 0;
+  for i := 0 to 8 do
+    if buckets[i] > maxB then
+      maxB := buckets[i];
+  if maxB = 0 then
+  begin
+    TellUser('Repetitions graph',
+      Format('No repetition interval found in %d history record(s).', [n]));
+    LogLine(Format('browser: rep graph empty (history=%d records)', [n]));
+    Exit;
+  end;
+  { 真画：640x400 的位图，白底 + 黑轴 + 蓝柱 + 档位标签 }
+  w := 640;
+  h := 400;
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(w, h);
+    bmp.Canvas.Brush.Color := clWhite;
+    bmp.Canvas.FillRect(0, 0, w, h);
+    bmp.Canvas.Pen.Color := clBlack;
+    bmp.Canvas.MoveTo(50, 20);
+    bmp.Canvas.LineTo(50, h - 50);
+    bmp.Canvas.LineTo(w - 20, h - 50);
+    bmp.Canvas.TextOut(50, 4,
+      Format('Repetition intervals (%d history records, %d plotted)',
+        [n, buckets[0] + buckets[1] + buckets[2] + buckets[3] + buckets[4] +
+         buckets[5] + buckets[6] + buckets[7] + buckets[8]]));
+    bw := (w - 50 - 20) div 9 - 8;
+    for i := 0 to 8 do
+    begin
+      bx := 56 + i * ((w - 50 - 20) div 9);
+      by := (h - 60) - (buckets[i] * (h - 110)) div maxB;
+      bmp.Canvas.Brush.Color := RGBToColor(60, 110, 200);
+      bmp.Canvas.FillRect(bx, by, bx + bw, h - 50);
+      bmp.Canvas.Brush.Style := bsClear;
+      bmp.Canvas.TextOut(bx, by - 16, IntToStr(buckets[i]));
+      bmp.Canvas.TextOut(bx, h - 44, labels[i]);
+      bmp.Canvas.Brush.Style := bsSolid;
+    end;
+    outPath := IncludeTrailingPathDelimiter(FCollection.Root) +
+      'browser-repetitions-graph.bmp';
+    try
+      bmp.SaveToFile(outPath);
+    except
+      on E: Exception do
+      begin
+        TellUser('Repetitions graph', 'Cannot save ' + outPath + ': ' + E.Message);
+        Exit;
+      end;
+    end;
+  finally
+    bmp.Free;
+  end;
+  LogLine(Format('browser: rep graph saved %s buckets=%d,%d,%d,%d,%d,%d,%d,%d,%d',
+    [outPath, buckets[0], buckets[1], buckets[2], buckets[3], buckets[4],
+     buckets[5], buckets[6], buckets[7], buckets[8]]));
+  TellUser('Repetitions graph',
+    Format('Interval distribution from %d history record(s):' + LineEnding +
+      '  %s: %d' + LineEnding + '  %s: %d' + LineEnding + '  %s: %d' +
+      LineEnding + '  %s: %d' + LineEnding + '  %s: %d' + LineEnding +
+      '  %s: %d' + LineEnding + '  %s: %d' + LineEnding + '  %s: %d' +
+      LineEnding + '  %s: %d' + LineEnding + LineEnding + 'Chart: %s',
+      [n, labels[0], buckets[0], labels[1], buckets[1], labels[2], buckets[2],
+       labels[3], buckets[3], labels[4], buckets[4], labels[5], buckets[5],
+       labels[6], buckets[6], labels[7], buckets[7], labels[8], buckets[8],
+       outPath]));
+  if not FSilentDialogs then
+    OpenDocument(outPath);
+end;
+
+{ Total knowledge：Σ R（当前）和 Σ 0.9^((elapsed+30)/S)（30 天后预测）。
+  R/S 就是 R11-A 排序键用的那两个值（FRows.Retrievability / Stability）。 }
+procedure TBrowser.ComputeTotalKnowledge;
+var
+  i, memItems, memTopics, fiSum, fiN, pairT, pairV: Integer;
+  kNow, kLater, avgFI: Double;
+  s: string;
+begin
+  memItems := 0;
+  memTopics := 0;
+  kNow := 0;
+  kLater := 0;
+  fiSum := 0;
+  fiN := 0;
+  for i := 0 to High(FRows) do
+  begin
+    if FRows[i].Reps <= 0 then
+      Continue;
+    if FRows[i].Kind = SM_TYPE_ITEM then
+      Inc(memItems)
+    else if FRows[i].Kind = SM_TYPE_TOPIC then
+      Inc(memTopics);
+    kNow := kNow + FRows[i].Retrievability;
+    if FRows[i].Stability > 0 then
+      kLater := kLater + FRows[i].Retrievability *
+        0.9 * Power(0.9, 30.0 / FRows[i].Stability)
+    else
+      kLater := kLater + FRows[i].Retrievability;
+    Inc(fiSum, FRows[i].FI);
+    Inc(fiN);
+  end;
+  if fiN > 0 then
+    avgFI := fiSum / fiN
+  else
+    avgFI := 0;
+  s := Format('Knowledge estimate for the browser view (%d row(s)):' +
+    LineEnding +
+    '  memorized items: %d   memorized topics: %d' + LineEnding +
+    '  total knowledge now  (sum of R): %.2f' + LineEnding +
+    '  projected in 30 days (sum of R''): %.2f' + LineEnding +
+    '  average forgetting index: %.1f%%',
+    [Length(FRows), memItems, memTopics, kNow, kLater, avgFI]);
+  if FCollection.StatsPair('retention', pairT, pairV) then
+    s := s + LineEnding + Format('stats\retention.dat: %d / %d',
+      [pairT, pairV]);
+  if FCollection.StatsPair('total', pairT, pairV) then
+    s := s + LineEnding + Format('stats\total.dat: %d / %d', [pairT, pairV]);
+  TellUser('Total knowledge', s);
+  LogLine('browser: total knowledge ' + StringReplace(s, LineEnding, ' | ',
+    [rfReplaceAll]));
+end;
+
+{ 缩略图：把当前行元素在 elements\<slot>.<ext> 的图片装进 ThumbCanvas。 }
+procedure TBrowser.SetThumbnailMode(AOn: Boolean);
+var
+  slot: Integer;
+  path: string;
+  ext: array[0..4] of string;
+  i: Integer;
+  found: Boolean;
+begin
+  if not AOn then
+  begin
+    FThumbMode := False;
+    if ThumbCanvas <> nil then
+      ThumbCanvas.Visible := False;
+    LogLine('browser: thumbnails off');
+    Exit;
+  end;
+  slot := GridSlotAt(StringGrid1.Row);
+  if slot <= 0 then
+  begin
+    TellUser('Thumbs', 'Select an element first.');
+    Exit;
+  end;
+  ext[0] := '.jpg'; ext[1] := '.jpeg'; ext[2] := '.png';
+  ext[3] := '.bmp'; ext[4] := '.gif';
+  found := False;
+  path := '';
+  for i := 0 to 4 do
+  begin
+    if found then
+      Break;
+    path := IncludeTrailingPathDelimiter(FCollection.Root) + 'elements' +
+      PathDelim + IntToStr(slot) + ext[i];
+    if FileExists(path) then
+      found := True;
+  end;
+  if not found then
+  begin
+    TellUser('Thumbs', Format('Element %d has no image file in elements\\.',
+      [slot]));
+    Exit;
+  end;
+  try
+    ThumbCanvas.Picture.LoadFromFile(path);
+    ThumbCanvas.Visible := True;
+    FThumbMode := True;
+    LogLine(Format('browser: thumbnail slot=%d file=%s', [slot, path]));
+  except
+    on E: Exception do
+      TellUser('Thumbs', 'Cannot load ' + path + ': ' + E.Message);
+  end;
+end;
+
+{ Synch：把浏览器滚到元素窗口正在显示的那个元素。 }
+procedure TBrowser.SynchToSelection;
+var
+  slot, row: Integer;
+  one: TIntArray;
+begin
+  if ElWind = nil then
+  begin
+    TellUser('Synch', 'The element window is not open in this session.');
+    Exit;
+  end;
+  slot := ElWindSlot;
+  if slot <= 0 then
+  begin
+    TellUser('Synch', 'The element window shows no element.');
+    Exit;
+  end;
+  row := RowOfSlot(slot);
+  if row <= 0 then
+  begin
+    TellUser('Synch', Format('Element %d is not in the current browser view.',
+      [slot]));
+    Exit;
+  end;
+  StringGrid1.Row := row;
+  SetLength(one, 1);
+  one[0] := slot;
+  SetSelectionFromSlots(one);
+  LogLine(Format('browser: synch -> slot %d (grid row %d)', [slot, row]));
 end;
 
 initialization

@@ -1,0 +1,36 @@
+﻿# SuperMemo element browser - source text export
+# collection: R16_B3
+# columns: title / element type / element body
+
+=== slot 1  [Concept]  EXTEST
+
+
+=== slot 2  [Topic]  AAA first paragraph BBB second paragraph CCC third paragraph
+AAA first paragraph   BBB second paragraph  CCC third paragraph
+
+=== slot 3  [Topic]  BBB second paragraph
+BBB second paragraph
+
+=== slot 4  [Item]  AAA first paragraph  BBB [.] paragraph CCC third paragraph
+AAA first paragraph   BBB [...] paragraph  CCC third paragraph
+
+=== slot 5  [Topic]  AAA first paragraph  BBB second paragraph CCC third paragrap
+AAA first paragraph   BBB second paragraph  CCC third paragraph
+
+=== slot 6  [Topic]  AAA first paragraph  CCC third paragraph
+AAA first paragraph   CCC third paragraph
+
+=== slot 7  [Topic]  AAA first paragraph  BBB second paragraph CCC third paragrap
+AAA first paragraph   BBB second paragraph  CCC third paragraph  supermemo
+
+=== slot 8  [Item]  AAA first paragraph  BBB [.] paragraph CCC third paragraph
+AAA first paragraph   BBB [...] paragraph  CCC third paragraph
+
+=== slot 9  [Topic]  BBB second paragraph
+BBB second paragraph
+
+=== slot 10  [Topic]  supermemo
+supermemo
+
+=== slot 11  [Item]  AAA first paragraph  BBB second paragraph CCC third paragrap
+AAA first paragraph   BBB second paragraph  CCC third paragraph  [...]

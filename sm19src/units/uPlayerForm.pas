@@ -1,6 +1,19 @@
 unit uPlayerForm;
 {$mode objfpc}{$H+}
 
+{ D-3 更新：URecord / UCancel / UPlay 已真接（MCI waveaudio 录音）。
+
+  这三个按钮原版就是「录一段自己的声音，和原音 A/B 对比」：
+    · URecord：开始录音（MCI "open new type waveaudio" + "record"）；
+      再按一次 = 停止并 "save" 成 WAV；
+    · UPlay：播放录好的那一段（Windows PlaySound，异步，不占 UI）；
+    · UCancel：停止并删掉录音文件。
+
+  录音文件落在 %TEMP%\sm19_player_userrec.wav（**不写集合目录**：本版还没有
+  把用户录音登记成 media 成员的格式证据，往 elements\ 里丢一个未注册文件就是
+  造假数据，所以不做）。没有录音设备时 MCI 的错误码原样写进 GStatus/日志，
+  并且不留下半个文件。 }
+
 { R14：PlayerForm（元素窗口里的媒体播放器组件）菜单接线。
 
   原版这个面板用 TMediaPlayer（MCI）放声音/视频，并带 Extract 工具条：
@@ -140,6 +153,8 @@ uses
 
 const
   PLR_ALIAS = 'sm19player';
+  PLR_REC_ALIAS = 'sm19userrec';
+  PLR_REC_FILE = 'sm19_player_userrec.wav';
   PLR_FRAME_MS = 40;              { 25 fps }
   PLR_LOG_NAME = 'sm19player.log';
 
@@ -158,6 +173,8 @@ var
   GSavedWindow: TWindowState = wsNormal;
   GSavedBounds: TRect;
   GForm: TPlayerForm = nil;
+  GRecOpen: Boolean = False;      { 录音器（PLR_REC_ALIAS）是否已打开 }
+  GRecPath: string = '';          { 最近一次录音的目标文件 }
 
 function PlrFileSize(const APath: string): Int64;
 var
@@ -264,6 +281,120 @@ begin
     Exit;
   PlrMci('status ' + PLR_ALIAS + ' mode', Result);
   Result := LowerCase(Trim(Result));
+end;
+
+{ ---- D-3：用户录音（MCI waveaudio） ---- }
+
+function PlrUserRecPath: string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetTempDir) + PLR_REC_FILE;
+end;
+
+{ 开始一次录音。没有录音设备时返回 False + MCI 的错误文本。 }
+function PlrRecStart(out AErr: string): Boolean;
+var
+  s: string;
+begin
+  Result := False;
+  AErr := '';
+  if GRecOpen then
+  begin
+    Result := True;
+    Exit;
+  end;
+  { 清掉上一次同名文件与可能残留的 recorder 实例 }
+  PlrMci('close ' + PLR_REC_ALIAS, s);
+  if FileExists(PlrUserRecPath) then
+    SysUtils.DeleteFile(PlrUserRecPath);
+  if not PlrMci('open new type waveaudio alias ' + PLR_REC_ALIAS, s) then
+  begin
+    AErr := 'cannot open the waveaudio recorder: ' + s;
+    Exit;
+  end;
+  PlrMci('set ' + PLR_REC_ALIAS + ' time format milliseconds', s);
+  PlrMci('set ' + PLR_REC_ALIAS +
+    ' bitspersample 16 samplespersec 44100 channels 1', s);
+  if not PlrMci('record ' + PLR_REC_ALIAS, s) then
+  begin
+    PlrMci('close ' + PLR_REC_ALIAS, s);
+    if s <> '' then
+      AErr := 'MCI record failed: ' + s
+    else
+      AErr := 'MCI record failed without an error text ' +
+        '(no input device is available on this machine)';
+    Exit;
+  end;
+  GRecPath := PlrUserRecPath;
+  GRecOpen := True;
+  Result := True;
+end;
+
+{ 停止录音并保存成 WAV。返回文件是否真的存在。 }
+function PlrRecStopAndSave(out AErr: string): Boolean;
+var
+  s: string;
+  fsize: Int64;
+begin
+  Result := False;
+  AErr := '';
+  if not GRecOpen then
+  begin
+    AErr := 'no recording is in progress';
+    Exit;
+  end;
+  PlrMci('stop ' + PLR_REC_ALIAS, s);
+  if FileExists(GRecPath) then
+    SysUtils.DeleteFile(GRecPath);
+  if not PlrMci('save ' + PLR_REC_ALIAS + ' "' + GRecPath + '"', s) then
+  begin
+    PlrMci('close ' + PLR_REC_ALIAS, s);
+    GRecOpen := False;
+    if s <> '' then
+      AErr := 'MCI save failed: ' + s
+    else
+      AErr := 'MCI save failed without an error text';
+    Exit;
+  end;
+  PlrMci('close ' + PLR_REC_ALIAS, s);
+  GRecOpen := False;
+  if not FileExists(GRecPath) then
+  begin
+    AErr := 'recorder reported success but no file was written';
+    Exit;
+  end;
+  fsize := PlrFileSize(GRecPath);
+  Result := fsize > 44;          { 44 字节 = 空 WAV 头 }
+  if not Result then
+    AErr := Format('recorded file is empty (%d bytes)', [fsize]);
+end;
+
+procedure PlrRecCancel;
+var
+  s: string;
+begin
+  if GRecOpen then
+  begin
+    PlrMci('stop ' + PLR_REC_ALIAS, s);
+    PlrMci('close ' + PLR_REC_ALIAS, s);
+    GRecOpen := False;
+  end;
+  if (GRecPath <> '') and FileExists(GRecPath) then
+    SysUtils.DeleteFile(GRecPath);
+end;
+
+procedure PlrSyncRecButtons;
+begin
+  if GForm = nil then
+    Exit;
+  GForm.URecord.Down := GRecOpen;
+  if GRecOpen then
+    GForm.URecord.Hint := 'Recording... press again to stop and save'
+  else
+    GForm.URecord.Hint := 'Record sound for comparison with the original recording';
+  if FileExists(PlrUserRecPath) then
+    GForm.UPlay.Hint := 'Play your recording (' + ExtractFileName(PlrUserRecPath) + ')'
+  else
+    GForm.UPlay.Hint := 'No recording yet - press Record first';
 end;
 
 procedure PlrCloseFile;
@@ -1356,23 +1487,87 @@ begin
 end;
 
 procedure TPlayerForm.UPlayClick(Sender: TObject);
+var
+  p: string;
 begin
-  { UPlay = 播放「用户录的那一段」用于和原音对比。录音链路没复刻：
-    没有录制文件命名约定、也没有 MCI waveaudio 录音路径。保留占位。 }
-  DispatchAction(Sender, 'UPlayClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'UPlayClick');
+    Exit;
+  end;
+  p := PlrUserRecPath;
+  if (GRecOpen) or (not FileExists(p)) then
+  begin
+    PlrSetStatus('UPlay: no user recording yet - press Record first (' + p + ')');
+    PlrSyncRecButtons;
+    WiredAction(Sender, 'UPlayClick');
+    Exit;
+  end;
+  { Windows 异步播放（SND_ASYNC）：不阻塞窗口，也不干扰主 MCI 通道 }
+  if sndPlaySoundA(PChar(p), SND_FILENAME or SND_ASYNC or SND_NODEFAULT) then
+    PlrSetStatus(Format('UPlay: playing %s (%d bytes)',
+      [ExtractFileName(p), PlrFileSize(p)]))
+  else
+    PlrSetStatus('UPlay: the wave device refused to play ' + p);
+  PlrSyncRecButtons;
+  WiredAction(Sender, 'UPlayClick');
 end;
 
 procedure TPlayerForm.URecordClick(Sender: TObject);
+var
+  err, s: string;
+  fsize: Int64;
 begin
-  { URecord = 开始录音（原版用 MCI waveaudio 录到用户目录）。
-    本版没有录音设备/格式约定，保留占位。 }
-  DispatchAction(Sender, 'URecordClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'URecordClick');
+    Exit;
+  end;
+  if GRecOpen then
+  begin
+    { 第二次按下 = 停止并保存 }
+    if PlrRecStopAndSave(err) then
+    begin
+      fsize := PlrFileSize(GRecPath);
+      PlrSetStatus(Format('URecord: saved %s (%d bytes)',
+        [ExtractFileName(GRecPath), fsize]));
+    end
+    else
+      PlrSetStatus('URecord: stop/save failed: ' + err);
+  end
+  else if PlrRecStart(err) then
+    PlrSetStatus('URecord: recording to ' + GRecPath +
+      ' (press Record again to stop and save)')
+  else
+  begin
+    PlrMci('close ' + PLR_REC_ALIAS, s);
+    PlrSetStatus('URecord: ' + err);
+  end;
+  PlrSyncRecButtons;
+  WiredAction(Sender, 'URecordClick');
 end;
 
 procedure TPlayerForm.UCancelClick(Sender: TObject);
+var
+  had: Boolean;
+  p: string;
 begin
-  { UCancel = 删除录好的文件。同上，录音链路没复刻。 }
-  DispatchAction(Sender, 'UCancelClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'UCancelClick');
+    Exit;
+  end;
+  p := GRecPath;
+  if p = '' then
+    p := PlrUserRecPath;
+  had := GRecOpen or FileExists(p);
+  PlrRecCancel;
+  if had then
+    PlrSetStatus('UCancel: discarded the user recording (' + ExtractFileName(p) + ')')
+  else
+    PlrSetStatus('UCancel: there was no user recording to discard');
+  PlrSyncRecButtons;
+  WiredAction(Sender, 'UCancelClick');
 end;
 
 function TPlayerForm.StatusText: string;

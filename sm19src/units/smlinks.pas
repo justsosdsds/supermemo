@@ -123,6 +123,19 @@ function LnkMemberOwner(const D: TSMLinkData; Member: Integer): Integer;
 function LnkMemberName(const D: TSMLinkData; Member: Integer): string;
 function LnkChain(const D: TSMLinkData; Member: Integer): TSMIntArray;
 
+{ ---- concept links (registry\Concept.* + ElementInfo +69) ---------------- }
+{ Ghidra: TElement.GetConceptNo reads record +0x45 (=69); SetConceptNo also
+  rewrites the element TYPE byte (+0): new concept <> 0 -> type 4 (Concept),
+  new concept = 0 -> type 0 (Topic), and maintains the Concept registry chain
+  via the same virtual AddLink/RemoveLink pair as the Link registry. }
+function LnkConceptPaths(AColl: TSMCollection): TSMLinkPaths;
+function LnkConceptNo(const D: TSMLinkData; Slot: Integer): Integer;
+function LnkConceptLiveCount(const D: TSMLinkData): Integer;
+function LnkConceptLink(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean;
+function LnkConceptUnlink(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean;
+
 { ---- public handlers --------------------------------------------------- }
 { MICreateLinkClick }
 function LnkCreateLink(AForm: TForm; AColl: TSMCollection; Slot: Integer;
@@ -687,6 +700,168 @@ begin
 end;
 
 { ----------------------------------------------------------- public handlers }
+
+const
+  SM_LNK_ELEM_CONCEPTNO = 69;   { element record +69 = ConceptNo }
+  SM_LNK_ELEM_TYPE      = 0;    { element record +0  = EType }
+
+function LnkConceptPaths(AColl: TSMCollection): TSMLinkPaths;
+var
+  root: string;
+begin
+  Result := LnkPaths(AColl);
+  root := AColl.Root;
+  Result.Mem := RegFamilyPath(root, 'Concept', 'mem');
+  Result.Rtx := RegFamilyPath(root, 'Concept', 'rtx');
+  Result.Lst := RegFamilyPath(root, 'Concept', 'lst');
+  Result.Ptr := RegFamilyPath(root, 'Concept', 'ptr');
+end;
+
+function LnkConceptNo(const D: TSMLinkData; Slot: Integer): Integer;
+begin
+  if (Slot < 1) or (LnkElemBase(Slot) + SM_LNK_ELEM_RECSIZE > Length(D.Info)) then
+    Exit(0);
+  Result := LnkGetI32(D.Info, LnkElemBase(Slot) + SM_LNK_ELEM_CONCEPTNO);
+end;
+
+function LnkConceptLiveCount(const D: TSMLinkData): Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 1 to Length(D.Mem) div SM_LNK_MEMREC do
+    if LnkMemberLive(D, i) then
+      Inc(Result);
+end;
+
+procedure LnkSetConceptNo(var D: TSMLinkData; Slot, ConceptNo: Integer);
+begin
+  if (Slot < 1) or (LnkElemBase(Slot) + SM_LNK_ELEM_RECSIZE > Length(D.Info)) then
+    Exit;
+  LnkPutI32(D.Info, LnkElemBase(Slot) + SM_LNK_ELEM_CONCEPTNO, ConceptNo);
+  { 原版 SetConceptNo 同步改元素类型：链概念 -> 4 (Concept)，解除 -> 0 }
+  if ConceptNo <> 0 then
+    D.Info[LnkElemBase(Slot) + SM_LNK_ELEM_TYPE] := 4
+  else
+    D.Info[LnkElemBase(Slot) + SM_LNK_ELEM_TYPE] := 0;
+end;
+
+function LnkConceptAskMember(AForm: TForm; const ACmd: string; D: TSMLinkData;
+  Current: Integer): Integer;
+var
+  auto, s: string;
+  nmax: Integer;
+begin
+  Result := 0;
+  nmax := Length(D.Mem) div SM_LNK_MEMREC;
+  auto := LnkOpt('auto-concept', '');
+  if auto <> '' then
+    Result := StrToIntDef(Trim(auto), 0)
+  else
+  begin
+    s := IntToStr(Current);
+    if Current < 1 then
+      s := '1';
+    if not InputQuery(ACmd, Format('Concept member number (1..%d):', [nmax]), s) then
+    begin
+      LnkLogLine(ACmd + ': cancelled');
+      Exit;
+    end;
+    Result := StrToIntDef(Trim(s), 0);
+  end;
+  if (Result < 1) or (Result > nmax) or not LnkMemberLive(D, Result) then
+  begin
+    LnkLogLine(Format('%s: concept member %d is not a live member (1..%d)',
+      [ACmd, Result, nmax]));
+    if not LnkSilent then
+      MessageDlg(ACmd, Format('Concept member %d is not a live registry member.',
+        [Result]), mtWarning, [mbOK], 0);
+    Result := 0;
+  end;
+end;
+
+function LnkConceptLink(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean;
+var
+  D, O: TSMLinkData;
+  err: string;
+  P: TSMLinkPaths;
+  member, oldMember: Integer;
+begin
+  Result := False;
+  LnkEnsureLog;
+  LnkLogLine(Format('%s slot=%d', [ACmd, Slot]));
+  if AColl = nil then
+    Exit;
+  P := LnkConceptPaths(AColl);
+  if not LnkLoad(P, D, err) then
+  begin
+    LnkLogLine('ERR load: ' + err);
+    Exit;
+  end;
+  O := LnkDeepCopy(D);
+  oldMember := LnkConceptNo(D, Slot);
+  member := LnkConceptAskMember(AForm, ACmd, D, oldMember);
+  if member = 0 then
+    Exit;
+  if oldMember = member then
+  begin
+    LnkLogLine(Format('OK slot=%d already linked to concept #%d', [Slot, member]));
+    Exit;
+  end;
+  if oldMember > 0 then
+  begin
+    LnkRemoveChain(D, oldMember, Slot);
+    LnkLogLine(Format('  unchain old concept #%d -slot=%d', [oldMember, Slot]));
+  end;
+  LnkAddChain(D, member, Slot);
+  LnkSetConceptNo(D, Slot, member);
+  LnkLogLine(Format('OK slot=%d -> concept #%d [%s] (type:=4, chain added)',
+    [Slot, member, LnkMemberName(D, member)]));
+  if not LnkCommit(D, O, err) then
+  begin
+    LnkLogLine('ERR commit: ' + err);
+    Exit;
+  end;
+  Result := True;
+end;
+
+function LnkConceptUnlink(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean;
+var
+  D, O: TSMLinkData;
+  err: string;
+  P: TSMLinkPaths;
+  member: Integer;
+begin
+  Result := False;
+  LnkEnsureLog;
+  LnkLogLine(Format('%s slot=%d', [ACmd, Slot]));
+  if AColl = nil then
+    Exit;
+  P := LnkConceptPaths(AColl);
+  if not LnkLoad(P, D, err) then
+  begin
+    LnkLogLine('ERR load: ' + err);
+    Exit;
+  end;
+  O := LnkDeepCopy(D);
+  member := LnkConceptNo(D, Slot);
+  if member <= 0 then
+  begin
+    LnkLogLine(Format('OK slot=%d has no concept (ConceptNo=0)', [Slot]));
+    Exit;
+  end;
+  LnkRemoveChain(D, member, Slot);
+  LnkSetConceptNo(D, Slot, 0);
+  LnkLogLine(Format('OK slot=%d unlinked from concept #%d (type:=0)', [Slot, member]));
+  if not LnkCommit(D, O, err) then
+  begin
+    LnkLogLine('ERR commit: ' + err);
+    Exit;
+  end;
+  Result := True;
+end;
 
 { MICreateLinkClick: add the current element to the links registry.  This is
   exactly TElement.CreateLink from the original (verified byte-for-byte). }

@@ -147,6 +147,14 @@ function RefShowReferences(AForm: TForm; AColl: TSMCollection; Slot: Integer;
 function RefAddReference(AForm: TForm; AColl: TSMCollection; Slot: Integer;
   const ACommand: string): Boolean;
 
+{ MILinkReferenceClick：把**已有**的 Reference 注册表成员挂到当前元素上。
+  与 RefAddReference 的区别：不新建成员/文本，而是复用选中的成员：
+    +44 := member、+2 := reference.dat[member].+4 (Title 文本)，
+    Reference.lst 加一个 (slot, oldHead) 节点、useCount+1，
+    Text 标题成员按原版规则给该槽位注册两次（两条 (slot,…) 节点）。 }
+function RefLinkExisting(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACommand: string): Boolean;
+
 { MIEditReferenceClick：改元素已有的引用（没有就等价于 Add）。
   原版两个怪癖照抄：Edit 会替换元素标题；二次 Edit 不动 Reference.rtx/.mem。 }
 function RefEditReference(AForm: TForm; AColl: TSMCollection; Slot: Integer;
@@ -1312,6 +1320,167 @@ begin
       MessageDlg('References', Msg, mtError, [mbOK], 0);
     Exit;
   end;
+  RefLogAction(ACommand, Slot, True, Msg);
+  Result := True;
+end;
+
+{ MILinkReferenceClick：挂已有的 Reference 成员（不新建）。
+  证据来源：R3C/R8B 的 +44 / reference.dat 32B / Reference.lst / Text.mem useCount
+  规则，以及 R12-L 同构的 Link 注册表挂链实现。
+  说明：元素已经有引用时不做替换（与原版 Add 的“已有引用请用 Edit”一致），
+  避免在没有替换语义证据的情况下猜字节。 }
+function RefCountLive(const Mem: TBytes): Integer;
+var
+  i, base: Integer;
+begin
+  Result := 0;
+  for i := 1 to Length(Mem) div SM_REF_MEMREC do
+  begin
+    base := (i - 1) * SM_REF_MEMREC;
+    if (base + SM_REF_MEMREC <= Length(Mem)) and (RefGetI32(Mem, base + 10) >= 1) then
+      Inc(Result);
+  end;
+end;
+
+{ 给 Text 成员的链上追加 Count 个 (Slot, …) 节点：新节点指旧链头，mem[+18] 指新头，
+  useCount += Count。与 RefAddMemberN 建成员时的节点写法完全一致。 }
+procedure RefAddTextNodes(var TMem, TLst: TBytes; Member, Slot, Count: Integer);
+var
+  base, lstCount, nodeFirst, i, oldHead: Integer;
+  node: TBytes;
+begin
+  if (Member < 1) or (Count < 1) then
+    Exit;
+  base := (Member - 1) * SM_REF_MEMREC;
+  if base + SM_REF_MEMREC > Length(TMem) then
+    Exit;
+  oldHead := RefGetI32(TMem, base + 18);
+  lstCount := Length(TLst) div SM_REF_LSTREC;
+  nodeFirst := lstCount + 1;
+  SetLength(node, Count * SM_REF_LSTREC);
+  for i := 0 to Count - 1 do
+  begin
+    RefPutI32(node, i * SM_REF_LSTREC, Slot);
+    if i = 0 then
+      RefPutI32(node, i * SM_REF_LSTREC + 4, oldHead)
+    else
+      RefPutI32(node, i * SM_REF_LSTREC + 4, nodeFirst + i - 1);
+  end;
+  TLst := RefConcat(TLst, node);
+  RefPutI32(TMem, base + 0, RefGetI32(TMem, base + 0) + Count);
+  RefPutI32(TMem, base + 18, nodeFirst + Count - 1);
+end;
+
+function RefLinkExisting(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACommand: string): Boolean;
+var
+  D, O: TRefData;
+  P: TSMRefPathsRec;
+  Msg, err, autoS, s: string;
+  member, titleId, datCount, memCount, oldRef, base, titleBase: Integer;
+begin
+  Result := False;
+  if AColl = nil then
+  begin
+    RefLogAction(ACommand, Slot, False, '没有打开集合');
+    Exit;
+  end;
+  P := RefPaths(AColl);
+  if not RefLoad(P, D, err) then
+  begin
+    RefLogAction(ACommand, Slot, False, err);
+    Exit;
+  end;
+  if not RefSlotOk(D, Slot, err) then
+  begin
+    RefLogAction(ACommand, Slot, False, err);
+    Exit;
+  end;
+  oldRef := RefElementRefNo(D, Slot);
+  if oldRef > 0 then
+  begin
+    Msg := Format('元素 %d 已经有引用 #%d，请用 Edit 修改（Link 只挂空引用的元素）',
+      [Slot, oldRef]);
+    RefLogAction(ACommand, Slot, False, Msg);
+    if not RefSilent then
+      MessageDlg('Link reference', Msg, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  memCount := Length(D.RefMem) div SM_REF_MEMREC;
+  datCount := Length(D.Dat) div SM_REF_DATREC;
+  if (memCount < 1) or (datCount < 1) then
+  begin
+    Msg := 'Reference 注册表是空的：先用 Add 建一条引用';
+    RefLogAction(ACommand, Slot, False, Msg);
+    if not RefSilent then
+      MessageDlg('Link reference', Msg, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  autoS := RefOpt('auto-refmember', '');
+  if autoS <> '' then
+    member := StrToIntDef(Trim(autoS), 0)
+  else
+  begin
+    s := '1';
+    if not InputQuery('Link reference',
+      Format('Reference member number (1..%d):', [memCount]), s) then
+    begin
+      RefLogAction(ACommand, Slot, False, '用户取消');
+      Exit;
+    end;
+    member := StrToIntDef(Trim(s), 0);
+  end;
+  base := (member - 1) * SM_REF_MEMREC;
+  if (member < 1) or (member > memCount) or
+     (member > datCount) or (RefGetI32(D.RefMem, base + 10) < 1) then
+  begin
+    Msg := Format('Reference 成员 %d 不是活的注册表成员（1..%d）', [member, memCount]);
+    RefLogAction(ACommand, Slot, False, Msg);
+    if not RefSilent then
+      MessageDlg('Link reference', Msg, mtWarning, [mbOK], 0);
+    Exit;
+  end;
+  titleId := RefGetI32(D.Dat, (member - 1) * SM_REF_DATREC + SM_REF_OFF_TITLE);
+  if titleId < 1 then
+  begin
+    Msg := Format('Reference #%d 的 reference.dat 没有 Title 文本号（+4=%d）',
+      [member, titleId]);
+    RefLogAction(ACommand, Slot, False, Msg);
+    Exit;
+  end;
+  titleBase := (titleId - 1) * SM_REF_MEMREC;
+  if (titleBase + SM_REF_MEMREC > Length(D.TMem)) or
+     (RefGetI32(D.TMem, titleBase + 10) < 1) then
+  begin
+    Msg := Format('Reference #%d 的 Title 文本成员 %d 不是活的 Text 成员',
+      [member, titleId]);
+    RefLogAction(ACommand, Slot, False, Msg);
+    Exit;
+  end;
+
+  O := RefDeepCopy(D);
+
+  { 1) 标题文本：原版规则是该槽位注册两次（标题 + 引用数据） }
+  RefAddTextNodes(D.TMem, D.TLst, titleId, Slot, 2);
+
+  { 2) Reference 注册表：useCount+1，链上追加 (Slot, oldHead) }
+  RefAddTextNodes(D.RefMem, D.RefLst, member, Slot, 1);
+
+  { 3) 元素记账：+44 = 成员号，+2 = 标题文本号 }
+  RefSetElementRefNo(D, Slot, member);
+  RefSetElementTitleId(D, Slot, titleId);
+
+  Msg := Format('元素 %d 挂上已有引用 #%d（Title 文本 %d，Reference 链 +1，Text 链 +2）',
+    [Slot, member, titleId]);
+  if not RefCommit(D, O, Msg) then
+  begin
+    RefLogAction(ACommand, Slot, False, '落盘失败：' + Msg);
+    if not RefSilent then
+      MessageDlg('Link reference', Msg, mtError, [mbOK], 0);
+    Exit;
+  end;
+  Msg := Format('挂上已有引用 #%d：+44=%d，+2=%d，Text 成员 %d use+2，Reference use+1',
+    [member, member, titleId, titleId]);
   RefLogAction(ACommand, Slot, True, Msg);
   Result := True;
 end;

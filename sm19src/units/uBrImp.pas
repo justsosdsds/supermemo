@@ -939,7 +939,11 @@ begin
     begin
       n := RegMemberCount(mem);
       for i := 1 to n do
-        if RegIsLive(mem, i) then
+        { 2026-12-02 修正：Concept 族的**活记录 linkType 也是 0**（不是 Text 族的 3），
+          墓碑标志是 rtxOffset = 0。用 RegIsLive（按 linkType 判）一个成员都看不到。
+          证据见 smregistryops.RegIsLiveMember 的注释与 R16_REPORT.md。
+          Link / Reference / Concept 三个族都必须走 rtxOffset 判据。 }
+        if RegIsLiveMember(mem, i, True) then
           names.Add(RegMemberName(mem, rtx, i));
     end;
     if names.Count = 0 then
