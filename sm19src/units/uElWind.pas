@@ -1170,8 +1170,27 @@ uses
   { R8：references（来源导航）—— registry/Reference.* + reference.dat +
     元素记录 +44 的真实读写，格式见 units\smrefs.pas 单元头。 }
   smrefs,
+  { R8C：图片组件编辑（转格式/缩放/压缩/裁剪/导出/组件几何） }
+  smimage,
   { 把活动元素上下文发布给 uSMMain（打破循环依赖，见 smactivectx 单元头） }
   smactivectx;
+
+{ R8C：links 组 / citation 的实现在本单元末尾，handler 在文件上半部分，
+  所以先声明。 }
+function ElLinksList(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean; forward;
+function ElLinksOpenAll(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean; forward;
+function ElLinksOpenFirst(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean; forward;
+function ElLinksDeleteHyperlink(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean; forward;
+function ElLinksInsertUrl(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean; forward;
+function ElLinksInsertFile(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean; forward;
+function ElInsertCitation(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean; forward;
 
 type
   { Q4：一个运行时绘制的媒体组件（image / shape）。
@@ -2222,12 +2241,28 @@ end;
 
 procedure TElWind.MICompressImageClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICompressImageClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MICompressImageClick');
+    Exit;
+  end;
+  if ImgCompress(Self, FCollection, FCurrentSlot, False, 'MICompressImageClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICompressImageClick');
 end;
 
 procedure TElWind.MICompressImagesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICompressImagesClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MICompressImagesClick');
+    Exit;
+  end;
+  if ImgCompress(Self, FCollection, FCurrentSlot, True, 'MICompressImagesClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICompressImagesClick');
 end;
 
 procedure TElWind.MIConceptClick(Sender: TObject);
@@ -2254,17 +2289,41 @@ end;
 
 procedure TElWind.MIConvertToJPGClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIConvertToJPGClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIConvertToJPGClick');
+    Exit;
+  end;
+  if ImgConvert(Self, FCollection, FCurrentSlot, '.jpg', 'MIConvertToJPGClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIConvertToJPGClick');
 end;
 
 procedure TElWind.MIConvertToPngClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIConvertToPngClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIConvertToPngClick');
+    Exit;
+  end;
+  if ImgConvert(Self, FCollection, FCurrentSlot, '.png', 'MIConvertToPngClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIConvertToPngClick');
 end;
 
 procedure TElWind.MIConverttoBMPClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIConverttoBMPClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIConverttoBMPClick');
+    Exit;
+  end;
+  if ImgConvert(Self, FCollection, FCurrentSlot, '.bmp', 'MIConverttoBMPClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIConverttoBMPClick');
 end;
 
 procedure TElWind.MICopyClick(Sender: TObject);
@@ -2311,7 +2370,14 @@ end;
 
 procedure TElWind.MICopyReferencesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICopyReferencesClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MICopyReferencesClick');
+    Exit;
+  end;
+  RefCopyToClipboard(Self, FCollection, FCurrentSlot, 'MICopyReferencesClick');
+  WiredAction(Sender, 'MICopyReferencesClick');
 end;
 
 procedure TElWind.MICopyTextClick(Sender: TObject);
@@ -2354,7 +2420,15 @@ end;
 
 procedure TElWind.MICropClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICropClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MICropClick');
+    Exit;
+  end;
+  if ImgCrop(Self, FCollection, FCurrentSlot, 'MICropClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MICropClick');
 end;
 
 procedure TElWind.MICutClick(Sender: TObject);
@@ -2472,7 +2546,15 @@ end;
 
 procedure TElWind.MIDeleteHyperlinkClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteHyperlinkClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIDeleteHyperlinkClick');
+    Exit;
+  end;
+  if ElLinksDeleteHyperlink(Self, FCollection, FCurrentSlot, 'MIDeleteHyperlinkClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIDeleteHyperlinkClick');
 end;
 
 procedure TElWind.MIDeleteLinkClick(Sender: TObject);
@@ -2732,7 +2814,15 @@ end;
 
 procedure TElWind.MIExtractImageClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIExtractImageClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIExtractImageClick');
+    Exit;
+  end;
+  if ImgExtract(Self, FCollection, FCurrentSlot, 'MIExtractImageClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIExtractImageClick');
 end;
 
 procedure TElWind.MIExtractTaskClick(Sender: TObject);
@@ -2770,7 +2860,16 @@ end;
 
 procedure TElWind.MIFitPictureSizeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFitPictureSizeClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIFitPictureSizeClick');
+    Exit;
+  end;
+  if ImgFitSize(Self, FCollection, FCurrentSlot,
+    ScrollBox1.ClientWidth, ScrollBox1.ClientHeight, 'MIFitPictureSizeClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIFitPictureSizeClick');
 end;
 
 procedure TElWind.MIFlagsClick(Sender: TObject);
@@ -2851,7 +2950,14 @@ end;
 
 procedure TElWind.MIHyperlinkClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHyperlinkClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIHyperlinkClick');
+    Exit;
+  end;
+  ElLinksOpenFirst(Self, FCollection, FCurrentSlot, 'MIHyperlinkClick');
+  WiredAction(Sender, 'MIHyperlinkClick');
 end;
 
 procedure TElWind.MIIgnoreTextClick(Sender: TObject);
@@ -2863,7 +2969,16 @@ end;
 
 procedure TElWind.MIImageFillClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImageFillClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIImageFillClick');
+    Exit;
+  end;
+  if ImgDisplayMode(Self, FCollection, FCurrentSlot, 'filled',
+    'MIImageFillClick', ScrollBox1.ClientWidth, ScrollBox1.ClientHeight) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIImageFillClick');
 end;
 
 procedure TElWind.MIImageMenuClick(Sender: TObject);
@@ -2875,7 +2990,16 @@ end;
 
 procedure TElWind.MIImageNormalClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImageNormalClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIImageNormalClick');
+    Exit;
+  end;
+  if ImgDisplayMode(Self, FCollection, FCurrentSlot, 'normal',
+    'MIImageNormalClick', ScrollBox1.ClientWidth, ScrollBox1.ClientHeight) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIImageNormalClick');
 end;
 
 procedure TElWind.MIImageSizeClick(Sender: TObject);
@@ -2887,7 +3011,16 @@ end;
 
 procedure TElWind.MIImageStretchClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImageStretchClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIImageStretchClick');
+    Exit;
+  end;
+  if ImgDisplayMode(Self, FCollection, FCurrentSlot, 'proportional',
+    'MIImageStretchClick', ScrollBox1.ClientWidth, ScrollBox1.ClientHeight) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIImageStretchClick');
 end;
 
 procedure TElWind.MIImportArticleClick(Sender: TObject);
@@ -2935,7 +3068,15 @@ end;
 
 procedure TElWind.MIInsertCitationClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIInsertCitationClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIInsertCitationClick');
+    Exit;
+  end;
+  if ElInsertCitation(Self, FCollection, FCurrentSlot, 'MIInsertCitationClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIInsertCitationClick');
 end;
 
 procedure TElWind.MIInsertElementLinkClick(Sender: TObject);
@@ -3087,7 +3228,15 @@ end;
 
 procedure TElWind.MILinkExternalClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILinkExternalClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MILinkExternalClick');
+    Exit;
+  end;
+  if ElLinksInsertFile(Self, FCollection, FCurrentSlot, 'MILinkExternalClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MILinkExternalClick');
 end;
 
 procedure TElWind.MILinkFontClick(Sender: TObject);
@@ -3131,12 +3280,27 @@ end;
 
 procedure TElWind.MILinkToURLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILinkToURLClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MILinkToURLClick');
+    Exit;
+  end;
+  if ElLinksInsertUrl(Self, FCollection, FCurrentSlot, 'MILinkToURLClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MILinkToURLClick');
 end;
 
 procedure TElWind.MIListLinksClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIListLinksClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIListLinksClick');
+    Exit;
+  end;
+  ElLinksList(Self, FCollection, FCurrentSlot, 'MIListLinksClick');
+  WiredAction(Sender, 'MIListLinksClick');
 end;
 
 procedure TElWind.MILoadTemplateFromFileClick(Sender: TObject);
@@ -3274,7 +3438,14 @@ end;
 
 procedure TElWind.MIOpenHyperlinksClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIOpenHyperlinksClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIOpenHyperlinksClick');
+    Exit;
+  end;
+  ElLinksOpenAll(Self, FCollection, FCurrentSlot, 'MIOpenHyperlinksClick');
+  WiredAction(Sender, 'MIOpenHyperlinksClick');
 end;
 
 procedure TElWind.MIOpenInNewWindowClick(Sender: TObject);
@@ -3624,7 +3795,15 @@ end;
 
 procedure TElWind.MIScaleImageClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIScaleImageClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIScaleImageClick');
+    Exit;
+  end;
+  if ImgScale(Self, FCollection, FCurrentSlot, 'MIScaleImageClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIScaleImageClick');
 end;
 
 procedure TElWind.MIScaleableClick(Sender: TObject);
@@ -3757,7 +3936,14 @@ end;
 
 procedure TElWind.MIShowCitationClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIShowCitationClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIShowCitationClick');
+    Exit;
+  end;
+  RefShowCitation(Self, FCollection, FCurrentSlot, 'MIShowCitationClick');
+  WiredAction(Sender, 'MIShowCitationClick');
 end;
 
 procedure TElWind.MIShowReferencesClick(Sender: TObject);
@@ -3839,7 +4025,16 @@ end;
 
 procedure TElWind.MISwitchImageSizeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISwitchImageSizeClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISwitchImageSizeClick');
+    Exit;
+  end;
+  if ImgDisplayMode(Self, FCollection, FCurrentSlot, 'switch',
+    'MISwitchImageSizeClick', ScrollBox1.ClientWidth, ScrollBox1.ClientHeight) then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MISwitchImageSizeClick');
 end;
 
 procedure TElWind.MISwitchModeClick(Sender: TObject);
@@ -4010,7 +4205,15 @@ end;
 
 procedure TElWind.MIUnzoomClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUnzoomClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIUnzoomClick');
+    Exit;
+  end;
+  if ImgUnzoom(Self, FCollection, FCurrentSlot, 'MIUnzoomClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIUnzoomClick');
 end;
 
 procedure TElWind.MIUseAsAboutBoxClick(Sender: TObject);
@@ -4063,12 +4266,27 @@ end;
 
 procedure TElWind.MIZoomClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIZoomClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIZoomClick');
+    Exit;
+  end;
+  if ImgZoom(Self, FCollection, FCurrentSlot, 'MIZoomClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIZoomClick');
 end;
 
 procedure TElWind.MIZoomOptionsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIZoomOptionsClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIZoomOptionsClick');
+    Exit;
+  end;
+  ImgZoomOptions(Self, FCollection, FCurrentSlot, 'MIZoomOptionsClick');
+  WiredAction(Sender, 'MIZoomOptionsClick');
 end;
 
 procedure TElWind.MailBtnClick(Sender: TObject);
@@ -4190,7 +4408,14 @@ end;
 
 procedure TElWind.ReferenceBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ReferenceBtnClick');
+  { R8C：真实实现在 smimage / smrefs / 本单元末尾的 ElLinks* }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ReferenceBtnClick');
+    Exit;
+  end;
+  RefShowReferences(Self, FCollection, FCurrentSlot, 'ReferenceBtnClick');
+  WiredAction(Sender, 'ReferenceBtnClick');
 end;
 
 procedure TElWind.Resetroot1Click(Sender: TObject);
@@ -5783,6 +6008,501 @@ begin
   Message := Format('added HTML component group at %d, text member %d',
     [pos, rid]);
   LogNav(Format('Q7 EnsureBodyComponent slot=%d: %s', [Slot, Message]));
+  Result := True;
+end;
+
+{ ================= R8：links 组（正文里的 <A href>，不依赖链接注册表） =========
+  背景：SuperMemo 的「元素链接表」（元素↔元素）落到哪个文件还没实测过，
+  所以这一组只做真正能验证的那几个：
+    * List links        扫描当前元素正文里的 <A href="...">，列出来
+    * Open hyperlinks   打开正文里所有链接（--auto-noshell=1 时只写日志）
+    * Hyperlink         打开正文里第一个链接
+    * Delete hyperlink  去掉正文里的 <A ...>/</A> 包裹（保留文字）
+    * Web address       往正文末尾插入一个 <A href="URL">URL</A>
+    * External link     往正文末尾插入一个指向本地文件的 <A href="file://...">
+  链接注册表类（Link element / Create link / Unlink element / Link member …）
+  保持 DispatchAction。 }
+
+const
+  EL_LINK_MAX_FIELD = 8192;
+
+{ 从一个 <a ...> 标签里取 href 的值（支持双引号/单引号/裸值）。 }
+function ElHrefOfTag(const ATag: string; out AHref: string): Boolean;
+var
+  low: string;
+  p, q, n: Integer;
+  quote: Char;
+begin
+  AHref := '';
+  Result := False;
+  low := LowerCase(ATag);
+  p := Pos('href', low);
+  if p = 0 then
+    Exit;
+  n := Length(low);
+  q := p + 4;
+  while (q <= n) and (low[q] <> '=') do
+    Inc(q);
+  if q >= n then
+    Exit;
+  Inc(q);
+  while (q <= n) and ((low[q] = ' ') or (low[q] = #9)) do
+    Inc(q);
+  if q > n then
+    Exit;
+  if (low[q] = '"') or (low[q] = #39) then
+  begin
+    quote := low[q];
+    Inc(q);
+    p := q;
+    while (q <= n) and (low[q] <> quote) do
+      Inc(q);
+    if q > n then
+      Exit;
+    AHref := Copy(ATag, p, q - p);
+  end
+  else
+  begin
+    p := q;
+    while (q <= n) and (low[q] > ' ') and (low[q] <> '>') do
+      Inc(q);
+    AHref := Copy(ATag, p, q - p);
+  end;
+  Result := AHref <> '';
+end;
+
+{ 顺序扫描正文里的 <a ...>…</a>，把 href 和链接文字分别放进两个列表。
+  返回找到的链接数。 }
+function ElScanHrefs(const AHtml: string; AHrefs, ATexts: TStringList): Integer;
+var
+  i, j, tagEnd, closePos: Integer;
+  tag, href, txt: string;
+begin
+  Result := 0;
+  i := 1;
+  while i <= Length(AHtml) do
+  begin
+    if AHtml[i] <> '<' then
+    begin
+      Inc(i);
+      Continue;
+    end;
+    tagEnd := 0;
+    for j := i + 1 to Length(AHtml) do
+      if AHtml[j] = '>' then
+      begin
+        tagEnd := j;
+        Break;
+      end;
+    if tagEnd = 0 then
+      Break;
+    tag := Copy(AHtml, i, tagEnd - i + 1);
+    if (Length(tag) >= 3) and (LowerCase(Copy(tag, 1, 2)) = '<a')
+      and (tag[3] in [' ', #9, '>']) then
+    begin
+      if ElHrefOfTag(tag, href) then
+      begin
+        closePos := Pos('</a>', LowerCase(Copy(AHtml, tagEnd + 1, MaxInt)));
+        if closePos > 0 then
+          txt := Copy(AHtml, tagEnd + 1, closePos - 1)
+        else
+          txt := '';
+        AHrefs.Add(href);
+        ATexts.Add(txt);
+        Inc(Result);
+      end;
+    end;
+    i := tagEnd + 1;
+  end;
+end;
+
+function ElOpenUrl(const AUrl: string; out AMsg: string): Boolean;
+begin
+  Result := False;
+  AMsg := '';
+  if Trim(AUrl) = '' then
+  begin
+    AMsg := '空 URL';
+    Exit;
+  end;
+  if ImgOpt('auto-noshell', '0') = '1' then
+  begin
+    AMsg := '（--auto-noshell=1）本该打开：' + AUrl;
+    Exit(True);
+  end;
+  try
+    Result := LCLIntf.OpenURL(AUrl);
+    if Result then
+      AMsg := '已打开：' + AUrl
+    else
+      AMsg := 'OpenURL 返回 False：' + AUrl;
+  except
+    on E: Exception do
+      AMsg := '打开失败：' + E.ClassName + ': ' + E.Message;
+  end;
+end;
+
+function ElBodyOf(AColl: TSMCollection; Slot: Integer): string;
+begin
+  Result := '';
+  if AColl = nil then
+    Exit;
+  Result := AColl.ElementBodyBySlot(Slot);
+end;
+
+{ 只读文本窗口（和 smelwindedit 的 EdShowTextWindow 同一个做法）。 }
+function ElShowTextWindow(const ACaption, AText: string): Boolean;
+var
+  f: TForm;
+  memo: TMemo;
+  btn: TButton;
+begin
+  Result := False;
+  if ImgSilent then
+  begin
+    ImgLog(Format('  静默模式：不弹窗口 %s（%d 字节）', [ACaption, Length(AText)]));
+    Exit(True);
+  end;
+  f := TForm.CreateNew(Application);
+  try
+    f.Caption := ACaption;
+    f.Width := 820;
+    f.Height := 560;
+    f.Position := poMainFormCenter;
+    memo := TMemo.Create(f);
+    memo.Parent := f;
+    memo.Align := alClient;
+    memo.ScrollBars := ssBoth;
+    memo.WordWrap := False;
+    memo.ReadOnly := True;
+    memo.Font.Name := 'Consolas';
+    memo.Font.Size := 10;
+    memo.Lines.Text := AText;
+    btn := TButton.Create(f);
+    btn.Parent := f;
+    btn.Align := alBottom;
+    btn.Caption := 'Close';
+    btn.ModalResult := mrOk;
+    f.ShowModal;
+    Result := True;
+  finally
+    f.Free;
+  end;
+end;
+
+function ElLinksList(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean;
+var
+  html: string;
+  hrefs, texts: TStringList;
+  n, i: Integer;
+  buf: string;
+begin
+  Result := False;
+  html := ElBodyOf(AColl, Slot);
+  if AColl = nil then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=没有打开集合', [ACmd, Slot]));
+    Exit;
+  end;
+  hrefs := TStringList.Create;
+  texts := TStringList.Create;
+  try
+    n := ElScanHrefs(html, hrefs, texts);
+    if n = 0 then
+    begin
+      ImgLog(Format('[%s] slot=%d result=False msg=正文里没有 <A href>', [ACmd, Slot]));
+      if not ImgSilent then
+        MessageDlg('List links', '正文里没有 <A href="..."> 链接。', mtInformation, [mbOK], 0);
+      Exit;
+    end;
+    buf := Format('元素 %d 正文里的 %d 个链接：', [Slot, n]) + LineEnding + LineEnding;
+    for i := 0 to n - 1 do
+      buf := buf + Format('%2d. %s' + LineEnding + '    %s' + LineEnding,
+        [i + 1, hrefs[i], texts[i]]);
+    ElShowTextWindow(Format('Links of element %d (%d)', [Slot, n]), buf);
+    ImgLog(Format('[%s] slot=%d result=True msg=列出 %d 个链接：%s',
+      [ACmd, Slot, n, StringReplace(hrefs.Text, LineEnding, ' ', [rfReplaceAll])]));
+    Result := True;
+  finally
+    hrefs.Free;
+    texts.Free;
+  end;
+end;
+
+function ElLinksOpenAll(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean;
+var
+  html: string;
+  hrefs, texts: TStringList;
+  n, i, okCount: Integer;
+  amsg, all: string;
+begin
+  Result := False;
+  if AColl = nil then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=没有打开集合', [ACmd, Slot]));
+    Exit;
+  end;
+  html := ElBodyOf(AColl, Slot);
+  hrefs := TStringList.Create;
+  texts := TStringList.Create;
+  try
+    n := ElScanHrefs(html, hrefs, texts);
+    if n = 0 then
+    begin
+      ImgLog(Format('[%s] slot=%d result=False msg=正文里没有 <A href>', [ACmd, Slot]));
+      Exit;
+    end;
+    okCount := 0;
+    all := '';
+    for i := 0 to n - 1 do
+    begin
+      if ElOpenUrl(hrefs[i], amsg) then
+        Inc(okCount);
+      if all <> '' then
+        all := all + '; ';
+      all := all + amsg;
+    end;
+    ImgLog(Format('[%s] slot=%d result=%s msg=%d/%d：%s',
+      [ACmd, Slot, BoolToStr(okCount > 0, True), okCount, n, all]));
+    Result := okCount > 0;
+  finally
+    hrefs.Free;
+    texts.Free;
+  end;
+end;
+
+function ElLinksOpenFirst(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean;
+var
+  hrefs, texts: TStringList;
+  n: Integer;
+  amsg: string;
+begin
+  Result := False;
+  if AColl = nil then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=没有打开集合', [ACmd, Slot]));
+    Exit;
+  end;
+  hrefs := TStringList.Create;
+  texts := TStringList.Create;
+  try
+    n := ElScanHrefs(ElBodyOf(AColl, Slot), hrefs, texts);
+    if n = 0 then
+    begin
+      ImgLog(Format('[%s] slot=%d result=False msg=正文里没有 <A href>', [ACmd, Slot]));
+      Exit;
+    end;
+    Result := ElOpenUrl(hrefs[0], amsg);
+    ImgLog(Format('[%s] slot=%d result=%s msg=%s',
+      [ACmd, Slot, BoolToStr(Result, True), amsg]));
+  finally
+    hrefs.Free;
+    texts.Free;
+  end;
+end;
+
+{ 去掉正文里所有 <A ...> / </A> 标签，保留链接文字。返回删掉的标签数。 }
+function ElStripAnchors(const AHtml: string; out ACount: Integer): string;
+var
+  i, j, tagEnd: Integer;
+  tag, low: string;
+begin
+  Result := '';
+  ACount := 0;
+  i := 1;
+  while i <= Length(AHtml) do
+  begin
+    if AHtml[i] <> '<' then
+    begin
+      Result := Result + AHtml[i];
+      Inc(i);
+      Continue;
+    end;
+    tagEnd := 0;
+    for j := i + 1 to Length(AHtml) do
+      if AHtml[j] = '>' then
+      begin
+        tagEnd := j;
+        Break;
+      end;
+    if tagEnd = 0 then
+    begin
+      Result := Result + Copy(AHtml, i, MaxInt);
+      Break;
+    end;
+    tag := Copy(AHtml, i, tagEnd - i + 1);
+    low := LowerCase(tag);
+    if (low = '</a>') or ((Length(low) >= 3) and (Copy(low, 1, 2) = '<a')
+      and (low[3] in [' ', #9, '>'])) then
+      Inc(ACount)
+    else
+      Result := Result + tag;
+    i := tagEnd + 1;
+  end;
+end;
+
+function ElLinksDeleteHyperlink(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean;
+var
+  html, newHtml, msg: string;
+  removed, before: Integer;
+begin
+  Result := False;
+  if AColl = nil then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=没有打开集合', [ACmd, Slot]));
+    Exit;
+  end;
+  html := ElBodyOf(AColl, Slot);
+  before := Length(html);
+  newHtml := ElStripAnchors(html, removed);
+  if removed = 0 then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=正文里没有 <A> 标签', [ACmd, Slot]));
+    Exit;
+  end;
+  if not FmtWriteBody(AForm, AColl, Slot, newHtml, msg) then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=%s', [ACmd, Slot, msg]));
+    Exit;
+  end;
+  ImgLog(Format('[%s] slot=%d result=True msg=去掉 %d 个 <A> 标签，正文 %d -> %d 字节',
+    [ACmd, Slot, removed, before, Length(newHtml)]));
+  Result := True;
+end;
+
+function ElLinksInsertMarkup(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const AMarkup, ACmd, AFallback: string): Boolean;
+var
+  html, newHtml, msg: string;
+begin
+  Result := False;
+  html := ElBodyOf(AColl, Slot);
+  if Trim(html) = '' then
+    html := '<P></P>';
+  newHtml := html;
+  if Pos('</P>', LowerCase(newHtml)) = 0 then
+    newHtml := '<P>' + newHtml + '</P>';
+  newHtml := newHtml + LineEnding + '<P>' + AMarkup + '</P>';
+  if not FmtWriteBody(AForm, AColl, Slot, newHtml, msg) then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=%s', [ACmd, Slot, msg]));
+    Exit;
+  end;
+  ImgLog(Format('[%s] slot=%d result=True msg=正文末尾插入 %s，正文 %d -> %d 字节',
+    [ACmd, Slot, AFallback, Length(html), Length(newHtml)]));
+  Result := True;
+end;
+
+function ElLinksInsertUrl(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean;
+var
+  u: string;
+begin
+  Result := False;
+  if AColl = nil then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=没有打开集合', [ACmd, Slot]));
+    Exit;
+  end;
+  u := ImgOpt('auto-url', '');
+  if (u = '') and (not ImgSilent) then
+  begin
+    u := 'http://';
+    if not InputQuery('Web address', 'Insert a WWW URL into the HTML text:', u) then
+    begin
+      ImgLog(Format('[%s] slot=%d result=False msg=用户取消', [ACmd, Slot]));
+      Exit;
+    end;
+  end;
+  u := Trim(u);
+  if u = '' then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=没有给 URL（--auto-url=）', [ACmd, Slot]));
+    Exit;
+  end;
+  Result := ElLinksInsertMarkup(AForm, AColl, Slot,
+    '<A href="' + StringReplace(u, '"', '%22', [rfReplaceAll]) + '">' + u + '</A>',
+    ACmd, 'URL 链接 ' + u);
+end;
+
+function ElLinksInsertFile(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean;
+var
+  path, url: string;
+  dlg: TOpenDialog;
+begin
+  Result := False;
+  if AColl = nil then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=没有打开集合', [ACmd, Slot]));
+    Exit;
+  end;
+  path := ImgOpt('auto-file', '');
+  if path = '' then
+  begin
+    if ImgSilent then
+    begin
+      ImgLog(Format('[%s] slot=%d result=False msg=静默模式需要 --auto-file=', [ACmd, Slot]));
+      Exit;
+    end;
+    dlg := TOpenDialog.Create(nil);
+    try
+      dlg.Title := 'External link: choose a file';
+      if not dlg.Execute then
+      begin
+        ImgLog(Format('[%s] slot=%d result=False msg=用户取消', [ACmd, Slot]));
+        Exit;
+      end;
+      path := dlg.FileName;
+    finally
+      dlg.Free;
+    end;
+  end;
+  if not FileExists(path) then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=文件不存在：%s', [ACmd, Slot, path]));
+    Exit;
+  end;
+  url := 'file:///' + StringReplace(path, '\', '/', [rfReplaceAll]);
+  Result := ElLinksInsertMarkup(AForm, AColl, Slot,
+    '<A href="' + url + '">' + ExtractFileName(path) + '</A>',
+    ACmd, '外部文件链接 ' + ExtractFileName(path));
+end;
+
+{ MIInsertCitationClick：把引用拼成 citation 文本插到正文末尾。
+  citation 文本用 smrefs.RefCitationText（Author (Date). Title. Source…），
+  写正文走 smelwindfmt.FmtWriteBody（Text 注册表 + 组件正文两阶段落盘）。 }
+function ElInsertCitation(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACmd: string): Boolean;
+var
+  cit, msg, html, newHtml: string;
+begin
+  Result := False;
+  if AColl = nil then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=没有打开集合', [ACmd, Slot]));
+    Exit;
+  end;
+  if not RefCitationText(AColl, Slot, cit, msg) then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=%s', [ACmd, Slot, msg]));
+    if not ImgSilent then
+      MessageDlg('Insert citation', msg, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  html := ElBodyOf(AColl, Slot);
+  newHtml := html + LineEnding + '<P>' + cit + '</P>';
+  if not FmtWriteBody(AForm, AColl, Slot, newHtml, msg) then
+  begin
+    ImgLog(Format('[%s] slot=%d result=False msg=%s', [ACmd, Slot, msg]));
+    Exit;
+  end;
+  ImgLog(Format('[%s] slot=%d result=True msg=插入引用文本：%s',
+    [ACmd, Slot, Copy(cit, 1, 160)]));
   Result := True;
 end;
 

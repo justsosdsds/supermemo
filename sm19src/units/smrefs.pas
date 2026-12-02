@@ -57,7 +57,7 @@ unit smrefs;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, StdCtrls, ExtCtrls, Graphics, Dialogs,
+  Classes, SysUtils, Forms, Controls, StdCtrls, ExtCtrls, Graphics, Dialogs, Clipbrd,
   smcollection, smtextreg, smextract;
 
 const
@@ -159,6 +159,14 @@ function RefDeleteReference(AForm: TForm; AColl: TSMCollection; Slot: Integer;
 { 引用拼成 citation 文本（非空字段用 ". " 连接，缺字段就跳过）。 }
 function RefCitationText(AColl: TSMCollection; Slot: Integer;
   out Citation: string; out Msg: string): Boolean;
+
+{ MIShowCitationClick：把 citation 文本显示出来（只读窗口）。 }
+function RefShowCitation(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACommand: string): Boolean;
+
+{ MICopyReferencesClick：把引用原文（reference.dat +4 指向的活文本）放进剪贴板。 }
+function RefCopyToClipboard(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACommand: string): Boolean;
 
 { 自检：把「纯函数 + 字节编解码」的关键断言跑一遍，返回失败条数。 }
 function RefSelfTest(out Report: TStringList): Integer;
@@ -1539,8 +1547,72 @@ begin
     Msg := Format('引用 #%d 的七项全是空的', [Info.RefNo]);
 end;
 
-{ ================================================================= 自检 }
+function RefShowCitation(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACommand: string): Boolean;
+var
+  cit, Msg: string;
+begin
+  Result := False;
+  if AColl = nil then
+  begin
+    RefLogAction(ACommand, Slot, False, '没有打开集合');
+    Exit;
+  end;
+  if not RefCitationText(AColl, Slot, cit, Msg) then
+  begin
+    RefLogAction(ACommand, Slot, False, Msg);
+    if not RefSilent then
+      MessageDlg('Citation', Msg, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  RefShowMemo(Format('Citation of element %d', [Slot]), cit);
+  RefLogAction(ACommand, Slot, True, 'citation：' + Copy(cit, 1, 160));
+  Result := True;
+end;
 
+function RefCopyToClipboard(AForm: TForm; AColl: TSMCollection; Slot: Integer;
+  const ACommand: string): Boolean;
+var
+  Info: TSMRefInfo;
+  Msg, cit: string;
+  txt: string;
+begin
+  Result := False;
+  if AColl = nil then
+  begin
+    RefLogAction(ACommand, Slot, False, '没有打开集合');
+    Exit;
+  end;
+  if not RefReadInfo(AColl, Slot, Info, Msg) then
+  begin
+    RefLogAction(ACommand, Slot, False, Msg);
+    Exit;
+  end;
+  if not Info.HasRef then
+  begin
+    RefLogAction(ACommand, Slot, False, Msg);
+    if not RefSilent then
+      MessageDlg('References', Msg, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  txt := 'Reference #' + IntToStr(Info.RefNo) + LineEnding + Info.RawTitleText;
+  if RefCitationText(AColl, Slot, cit, Msg) and (cit <> '') then
+    txt := txt + LineEnding + LineEnding + cit;
+  try
+    Clipboard.AsText := txt;
+  except
+    on E: Exception do
+    begin
+      RefLogAction(ACommand, Slot, False, '写剪贴板失败：' + E.Message);
+      Exit;
+    end;
+  end;
+  RefLogAction(ACommand, Slot, True,
+    Format('引用 #%d 已放进剪贴板（%d 字节）', [Info.RefNo, Length(txt)]));
+  Result := True;
+end;
+
+{ ================================================================= 自检 }
 function RefSelfTest(out Report: TStringList): Integer;
 var
   Fields, Back: TSMRefFields;
