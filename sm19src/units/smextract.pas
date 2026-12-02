@@ -810,6 +810,9 @@ function ExtractElement(ACollection: TSMCollection; ParentSlot: Integer;
 var
   P: TSMCollectionPaths;
   Info, Conts, Compon, Rtx, Mem, Lst, Ptr: TBytes;
+  qPath: string;
+  qCur: TBytes;
+  qOk: Boolean;
   InfoBefore: TBytes;
   ParentRec, ChildRec: TBytes;
   Block: TBytes;
@@ -1008,14 +1011,21 @@ begin
   end;
 
   { 3. 三条文本记录（标题 / 父新正文 / 子正文）。
-     AddTextLinked 在内部把四份缓冲全部算好再提交，抛异常时入参不动。 }
+     AddTextLinked 在内部把四份缓冲全部算好再提交，抛异常时入参不动。
+
+     2026-12-03 修 Bug（研究任务 C2 的 P3）：
+       子元素的正文原来是 MarkedBody（整篇带 <SPAN class=extract> 标记的父文），
+       实测子元素正文 746 字 vs 选中 37 字，而原版 EXTEST 的摘录子元素正文
+       就是选中的那 20 字本身 —— 增量阅读会退化成「每层复制全文」。
+       正确做法：父元素正文写 MarkedBody（保留阅读上下文），
+       子元素正文写 SelText（选中的那一段）。 }
   try
     NewTitleId := AddTextLinked(Rtx, Mem, Lst, Ptr,
       StrToRawBytes(TitleText), NewSlot);
     ParentBodyId := AddTextLinked(Rtx, Mem, Lst, Ptr,
       StrToRawBytes(MarkedBody), ParentSlot);
     ChildBodyId := AddTextLinked(Rtx, Mem, Lst, Ptr,
-      StrToRawBytes(MarkedBody), NewSlot);
+      StrToRawBytes(SelText), NewSlot);
   except
     on Ex: Exception do
     begin
@@ -1137,6 +1147,15 @@ begin
       IntToStr(ParentSlot) + '.HTM', StrToRawBytes(BodyToElementHtml(MarkedBody)));
     AddWrite(IncludeTrailingPathDelimiter(P.ElementsDir) +
       IntToStr(NewSlot) + '.HTM', StrToRawBytes(BodyToElementHtml(MarkedBody)));
+  end;
+
+  { 2026-12-03 修 Bug（研究任务 C2 的 P1）：摘录出来的子元素 以前从不进 priority.sub，
+    于是永远不出现在队列里。这里把新槽位并进队尾，并顺手修好队列缺口（P6），
+    与内容写在同一个两阶段提交里。 }
+  begin
+    qPath := ExtractFilePath(P.ElementInfo) + 'priority.sub';
+    qCur := LoadFileBytes(qPath, qOk);
+    AddWrite(qPath, QueueAfterAddingSlot(Info, qCur, NewSlot));
   end;
 
   if not CommitFiles(Writes, Err) then

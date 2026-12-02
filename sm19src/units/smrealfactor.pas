@@ -102,6 +102,12 @@ var
 const
   { Topic 的 A-Factor 更新锚点。Item 是 1.2，Topic 是 1.01 —— 实测，别混。 }
   SM_TOPIC_AF_ANCHOR = 1.01;
+  { ★ 2026-12-03 补（研究任务 A2 的 55 样本实测）：
+    Topic 的 AF **硬夹在 [1.01, 6.0]**。
+    样本里 AF' 最小 1.0100000000002183、最大 6.0；
+    把 AF 写成 200 / 400 / ... / 14000，原版一律写回 **6.0**。
+    我们之前没有上界，AF=200 会算出 227 再被 EncodeAF 夹到 6.0 附近但路径不同。 }
+  SM_TOPIC_AF_MAX = 6.0;
 
 { Topic 间隔：Round(AOldInterval * AAfBefore) + 扰动，夹到 [1, 36500]。
   AAfBefore 是本次重复**之前**的 AF。AJitter 带回实际加的扰动天数。 }
@@ -262,9 +268,17 @@ begin
   { 注意是 Round 不是 Ceil —— 实测 old=10 / AF=1.647422 得 16（Ceil 会得 17） }
   Result := Round(raw);
 
-  if (TopicJitterMax > TopicJitterMin) then
+  { 2026-12-03 修 Bug（研究任务 C2 的 P5）：
+    原来是 `if TopicJitterMax > TopicJitterMin`，而默认值是 Min=Max=1，
+    条件恒为假 -> J 恒等于 0 -> new = Round(old x AF) 且 AF 每轮只把超出 1.01 的部分
+    乘 1.0625，于是 Topic 的 interval 永远涨不动（实测连续 3 次重复一直是 1）。
+    改成 `>=`；Min=Max 时直接取那个定值。 }
+  if (TopicJitterMax >= TopicJitterMin) then
   begin
-    AJitter := TopicJitterMin + Random(TopicJitterMax - TopicJitterMin + 1);
+    if TopicJitterMax = TopicJitterMin then
+      AJitter := TopicJitterMin
+    else
+      AJitter := TopicJitterMin + Random(TopicJitterMax - TopicJitterMin + 1);
     Inc(Result, AJitter);
   end;
 
@@ -293,6 +307,9 @@ begin
   { 不许掉到锚点以下 }
   if Result < SM_TOPIC_AF_ANCHOR then
     Result := SM_TOPIC_AF_ANCHOR;
+  { 也不许超过 6.0（55 样本实测的上界，见 SM_TOPIC_AF_MAX 的注释） }
+  if Result > SM_TOPIC_AF_MAX then
+    Result := SM_TOPIC_AF_MAX;
 end;
 
 function TopicRepeat(AOldInterval: Integer; AAfBefore: Double;

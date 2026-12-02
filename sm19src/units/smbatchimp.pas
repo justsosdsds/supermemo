@@ -773,6 +773,9 @@ var
   root: string;
   infoPath, contsPath, componPath, htmDir: string;
   rtxPath, memPath, lstPath, ptrPath: string;
+  qPath: string;
+  qCur: TBytes;
+  qOk: Boolean;
   info, conts, compon, rtx, mem, lst, ptr: TBytes;
   template: TBytes;
   writes: TSMFileWrites;
@@ -1094,7 +1097,18 @@ begin
     AddWrite(lstPath, lst);
     AddWrite(ptrPath, ptr);
     ForceDirectories(ExcludeTrailingPathDelimiter(htmDir));
-    if not smextract.CommitFiles(writes, srcErr) then
+    { 2026-12-03 修 Bug（研究任务 C2 的 P1）：导入建出的元素 以前从不进 priority.sub，
+    于是永远不出现在队列里。这里把新槽位并进队尾，并顺手修好队列缺口（P6），
+    与内容写在同一个两阶段提交里。 }
+  begin
+    qPath := ExtractFilePath(infoPath) + 'priority.sub';
+    { smbatchimp 自己的 LoadFileBytes 签名是 out AData: TBytes): Boolean，
+      与 smextract 的 out Ok: Boolean): TBytes 不同，别混。 }
+    qOk := LoadFileBytes(qPath, qCur);
+    AddWrite(qPath, QueueAfterAddingSlot(info, qCur, slots[0]));
+  end;
+
+  if not smextract.CommitFiles(writes, srcErr) then
     begin
       AReport.Message := 'commit failed: ' + srcErr;
       Exit;

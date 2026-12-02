@@ -455,7 +455,12 @@ end;
 function DefaultClozeOptions: TSMClozeOptions;
 begin
   Result.MarkWithSpan := True;            { 任务书语义 }
-  Result.AnswerBodyFromKeyword := False;  { 任务书语义：完整正文 + clozed }
+  { 2026-12-03 改默认（研究任务 C2 的 P11）：
+    原来是 False = 「答案区 = 完整正文 + clozed 词」，
+    实测原版 EXTEST 的 Item slot4/slot8 的答案区**只有那个词**（"second"）。
+    完整正文进答案区等于背面泄题（复习时整段都能看到）。
+    所以默认改成 True（只取关键词）；需要完整正文的调用方显式置 False。 }
+  Result.AnswerBodyFromKeyword := True;
   Result.WriteElementHtml := True;
   { smwrite.InsertAsLastChild 现在已经自己维护 contents 行的 +25（直接子元素个数），
     这里必须关掉，否则会重复 +1。保留开关是为了兼容旧调用方。 }
@@ -494,6 +499,9 @@ function ClozeElement(ACollection: TSMCollection;
 var
   P: TSMCollectionPaths;
   Info, Conts, Compon, Rtx, Mem, Lst, Ptr: TBytes;
+  qPath: string;
+  qCur: TBytes;
+  qOk: Boolean;
   InfoBefore: TBytes;
   ParentRec, ChildRec, Block: TBytes;
   Rows, Free, NewSlot: Integer;
@@ -826,6 +834,15 @@ begin
       IntToStr(ParentSlot) + '.HTM', StrToRawBytes(BodyToElementHtml(QText)));
     AddWrite(IncludeTrailingPathDelimiter(P.ElementsDir) +
       IntToStr(NewSlot) + '.HTM', StrToRawBytes(BodyToElementHtml(AText)));
+  end;
+
+  { 2026-12-03 修 Bug（研究任务 C2 的 P1）：挖空出来的 Item 以前从不进 priority.sub，
+    于是永远不出现在队列里。这里把新槽位并进队尾，并顺手修好队列缺口（P6），
+    与内容写在同一个两阶段提交里。 }
+  begin
+    qPath := ExtractFilePath(P.ElementInfo) + 'priority.sub';
+    qCur := LoadFileBytes(qPath, qOk);
+    AddWrite(qPath, QueueAfterAddingSlot(Info, qCur, NewSlot));
   end;
 
   if not CommitFiles(Writes, Err) then

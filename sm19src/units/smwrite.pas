@@ -147,7 +147,27 @@ function CountFreeSlots(const Info: TBytes): Integer;
 { 当前活元素数量（titleTextId <> -1）。Info 不是 118 的整数倍时只数整条。 }
 function LiveElementCount(const Info: TBytes): Integer;
 
+{ ★ 内容创建路径专用：返回「把 Slot 并进 priority.sub，并修好队列缺口」之后的
+  新 priority.sub 字节（int32 数组）。
+
+  为什么需要（研究任务 C2 的 P1 + P6）：
+    导入 / 摘录 / 挖空建出的元素以前**从不进 priority.sub**，
+    于是新元素永远不出现在阅读队列里（实测 22 个活元素 / 队列只有 18 条）。
+    而 smpriority.SMPWriteQueue 的成员护栏要求队列是全部活元素的排列，
+    缺口会让所有队列写入（MoveToQueueTail / Done 挪队尾 / 优先级调整）
+    **全部被拒绝**，集合无法自愈。
+
+  这个函数做的事正是原版维护命令「Reset FI vs priority record」在做的事：
+    1. 丢掉 AQueue 里已经不是活元素的 id
+    2. 保留其余原顺序
+    3. Slot 优先补到队尾，再按槽位升序补其余缺失的活元素
+
+  AQueue 为空（文件不存在）时等价于「按槽位升序建一条完整队列」。
+  纯字节运算，不做 IO，调用方把它塞进自己的两阶段提交里。 }
+function QueueAfterAddingSlot(const AInfo, AQueue: TBytes; Slot: Integer): TBytes;
+
 { 当前活元素（titleTextId <> -1）里最大的 ordinal。空集合返回 0。 }
+
 function MaxOrdinal(const Info: TBytes): Double;
 
 { 原版给新建元素的 ordinal 基数。
@@ -349,6 +369,64 @@ begin
   end;
 end;
 
+{ 见接口处的说明 } 
+function QueueAfterAddingSlot(const AInfo, AQueue: TBytes; Slot: Integer): TBytes;
+var
+  nLive, nQ, nOut, i, k, off: Integer;
+  isLive, present: array of Boolean;
+  ids: array of LongInt;
+begin
+  SetLength(Result, 0);
+  nLive := Length(AInfo) div SM_ELEMENT_SIZE;
+  if nLive = 0 then
+    Exit;
+
+  SetLength(isLive, nLive + 2);
+  for i := 1 to nLive do
+  begin
+    off := (i - 1) * SM_ELEMENT_SIZE;
+    if GetI32(AInfo, off + EI_TITLE_ID) <> SM_FREE_TITLE_ID then
+      isLive[i] := True;
+  end;
+
+  SetLength(present, nLive + 2);
+  SetLength(ids, nLive + 1);
+  nOut := 0;
+
+  { 第一遍：保留旧队列里仍然活着的 id（去重） }
+  nQ := Length(AQueue) div 4;
+  for i := 0 to nQ - 1 do
+  begin
+    k := GetI32(AQueue, i * 4);
+    if (k >= 1) and (k <= nLive) and isLive[k] and (not present[k]) then
+    begin
+      present[k] := True;
+      ids[nOut] := k;
+      Inc(nOut);
+    end;
+  end;
+
+  { 第二遍：Slot 优先补 }
+  if (Slot >= 1) and (Slot <= nLive) and isLive[Slot] and (not present[Slot]) then
+  begin
+    present[Slot] := True;
+    ids[nOut] := Slot;
+    Inc(nOut);
+  end;
+
+  { 第三遍：按槽位升序补其余缺失的活元素 }
+  for i := 1 to nLive do
+    if isLive[i] and (not present[i]) then
+    begin
+      present[i] := True;
+      ids[nOut] := i;
+      Inc(nOut);
+    end;
+
+  SetLength(Result, nOut * 4);
+  for i := 0 to nOut - 1 do
+    PutI32(Result, i * 4, ids[i]);
+end;
 function MaxOrdinal(const Info: TBytes): Double;
 var
   n, i, off: Integer;
@@ -372,6 +450,7 @@ function NewElementRecord(const Info, Template: TBytes;
 var
   i: Integer;
   afValue, ordValue: Double;
+  tmpNow: TDateTime;
   num: TBytes;
 begin
   if Length(Template) <> SM_ELEMENT_SIZE then
@@ -386,6 +465,34 @@ begin
   Result[EI_UNKNOWN1] := $01;                    { 子元素恒 1，根才是 2 }
   PutI32(Result, EI_TITLE_ID, Spec.TitleId);
   PutI32(Result, EI_COMPON_POS, Spec.ComponPos);
+
+  { ★ 2026-12-03 修 Bug（研究任务 C2 的 P2）：
+    底稿是整条模板记录，于是新元素会**继承模板的复习状态**：
+    实测导入出来的元素 `+40=4`、`+20=2026-11-22 01:52`（都是 slot2 的值），
+    在已复习 4 次的文章上挖空得到的新 Item 直接 `reps=4, +40=18`
+    —— 新元素「假装自己已经被复习过」，due 日期和间隔全是别人的。
+
+    新元素必须是干净的未复习状态：
+      +12 reps = 0、+16 interval = 0、+20 last rep = 0、
+      +34 ratio = 1.0（EncodeAF(1.0)）、+40 历史行号 = 0
+    真正第一次复习时由 LearnRepeatTopic / LearnGrade 去初始化
+    （Topic 首个重复：名义 1 + J；Item 首次：用首间隔）。 }
+  { 偏移用字面量：这几个是 smsched 的常量，smwrite 不 uses smsched
+    （会成环）。数值与 smsched.SM_REPS_OFFSET 等完全一致。
+
+    取值来自原版实测（研究任务 C2 的 P2）：原版的新元素是
+      reps=1、interval=1、+20=创建时刻、+34=1.0、+40=0
+    （EXTEST 里的新建元素都是这个状态，且原版创建时会写两行历史：
+      rep=0/+24=11 与 rep=1/+24=9 —— 那两行由调用方负责，这里不写）。
+    之前完全是「继承模板」，导致导入的元素带着别人的 reps/+40/日期。 }
+  PutU16(Result, 12, 1);                           { +12 reps = 1 }
+  PutU16(Result, 16, 1);                           { +16 interval = 1 }
+  tmpNow := Now;                                   { +20 创建时刻 = 今天 }
+  Move(tmpNow, Result[20], 8);
+  num := EncodeAF(1.0);
+  for i := 0 to SM_NUM_SIZE - 1 do
+    Result[34 + i] := num[i];                      { +34 ratio = 1.0 }
+  PutI32(Result, 40, 0);                           { +40 还没有历史行 }
 
   { A-Factor：0 表示"按类型取默认" }
   afValue := Spec.AF;
