@@ -128,6 +128,12 @@ type
     procedure FillHistoryPage;
     function RowSlotOfGridRow(const AGridRow: Integer): Integer;
     procedure JumpToSlot(const ASlot: Integer);
+    { 本轮接上的四个按钮：打开的窗口都是已经重建好的真实窗口，
+      另外本单元自己真读 stats\*.dat 把最新一天的统计值放进 Summary 页。 }
+    procedure WiredAction(Sender: TObject; const AHandler: string);
+    function ReadStatSeries(const AName: string; out Data: TIntArray): Boolean;
+    function StatSeriesText(const AName: string; ADivisor: Integer = 1): string;
+    procedure OpenStatsWindow(const AKey, ATitle, AHandler: string; Sender: TObject);
   public
     { 宿主 / 测试入口 }
     procedure OpenCollection(const ARoot: string);
@@ -164,7 +170,7 @@ implementation
 {$R *.lfm}
 
 uses
-  uElWind;
+  uElWind, uElParamDlg;
 
 { ------------------------------------------------------------------ 格式化 }
 
@@ -495,7 +501,7 @@ end;
 
 procedure TStats.FillSummaryPage;
 const
-  ROWCAP = 16;
+  ROWCAP = 26;
 var
   i: Integer;
   keys: array[0..ROWCAP - 1] of string;
@@ -528,6 +534,18 @@ begin
   Add('Repetitions (id > 0)', IntToStr(FSummary.HistoryLive));
   Add('ElementInfo.dat', IntToStr(FSummary.Slots * smsched.SM_ELEMENT_SIZE) + ' bytes');
   Add('RepetitionHistory.dat', IntToStr(FSummary.HistoryRecords * SM_HISTORY_SIZE) + ' bytes');
+  { 以下 9 行是真读 stats\*.dat（4 字节/天 int32）的最后一天值：
+    burden / itemburden / topicburden / retention(×10000) / memorized / total /
+    itemtotal / itemmemorized / time（秒）。缺文件就显示 (missing)。 }
+  Add('stats burden (last day)', StatSeriesText('burden'));
+  Add('stats itemburden', StatSeriesText('itemburden'));
+  Add('stats topicburden', StatSeriesText('topicburden'));
+  Add('stats retention', StatSeriesText('retention', 10000));
+  Add('stats memorized', StatSeriesText('memorized'));
+  Add('stats total', StatSeriesText('total'));
+  Add('stats itemtotal', StatSeriesText('itemtotal'));
+  Add('stats itemmemorized', StatSeriesText('itemmemorized'));
+  Add('stats time (seconds)', StatSeriesText('time'));
 
   StringGrid1.ColCount := 2;
   StringGrid1.RowCount := n + 1;
@@ -1013,18 +1031,31 @@ end;
 
 procedure TStats.WorkloadBtnClick(Sender: TObject);
 begin
-  { 名字里带 'workload'，smactions 的表会把 TWorkloadForm 打开 }
-  DispatchAction(Sender, 'WorkloadBtnClick');
+  if SuppressActions > 0 then
+    Exit;
+  { Workload：打开已经重建好的 TWorkload 日历/负载窗口（它真读 info\workload.dat
+    与元素记录算 burden）。 }
+  OpenStatsWindow('TWorkload', 'Workload', 'WorkloadBtnClick', Sender);
+  WiredAction(Sender, 'WorkloadBtnClick');
 end;
 
 procedure TStats.AnalysisBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'AnalysisBtnClick');
+  if SuppressActions > 0 then
+    Exit;
+  { Analysis：TAnalysisDlg 真读 stats\*.dat 并画柱状图（burden / retention /
+    itemburden …，见 uAnalysisDlg 单元头）。 }
+  OpenStatsWindow('TAnalysisDlg', 'Analysis', 'AnalysisBtnClick', Sender);
+  WiredAction(Sender, 'AnalysisBtnClick');
 end;
 
 procedure TStats.Graphs4DBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Graphs4DBtnClick');
+  if SuppressActions > 0 then
+    Exit;
+  { Graphs 4D：TRepGraphDlg 画复习历史的四维图（元素/次数/间隔/AF）。 }
+  OpenStatsWindow('TRepGraphDlg', '4D graphs', 'Graphs4DBtnClick', Sender);
+  WiredAction(Sender, 'Graphs4DBtnClick');
 end;
 
 procedure TStats.WarriorLayoutBtnClick(Sender: TObject);
@@ -1038,7 +1069,82 @@ end;
 
 procedure TStats.MICalendarClick(Sender: TObject);
 begin
-  DispatchAction(WorkloadBtn, 'MICalendarClick');
+  if SuppressActions > 0 then
+    Exit;
+  { Calendar 右键项：原版打开的就是 Workload 日历窗口 }
+  OpenStatsWindow('TWorkload', 'Calendar', 'MICalendarClick', Sender);
+  WiredAction(Sender, 'MICalendarClick');
+end;
+
+{ ── 本轮新接的共享实现 ─────────────────────────────────────────────── }
+
+procedure TStats.WiredAction(Sender: TObject; const AHandler: string);
+begin
+  Inc(SuppressActions);
+  try
+    DispatchAction(Sender, AHandler);
+  finally
+    Dec(SuppressActions);
+  end;
+end;
+
+procedure TStats.OpenStatsWindow(const AKey, ATitle, AHandler: string; Sender: TObject);
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if OpenRebuiltForm(AKey) then
+    SetStatus(ATitle + ' window opened (' + AKey + ')')
+  else
+    SetStatus(ATitle + ' window could not be created: ' + AKey + ' is not registered');
+end;
+
+{ stats\<name>.dat：4 字节/天的小端 int32，无文件头。原版把 EXTEST 这类
+  小集合的这些文件放在集合根目录，ABC 这类放在 stats\ 子目录 —— 两边都找。 }
+function TStats.ReadStatSeries(const AName: string; out Data: TIntArray): Boolean;
+var
+  path: string;
+  fs: TFileStream;
+  raw: TBytes;
+  n, i: Integer;
+begin
+  Result := False;
+  SetLength(Data, 0);
+  if FCollection = nil then
+    Exit;
+  path := IncludeTrailingPathDelimiter(FCollection.Root) + 'stats' + PathDelim + AName + '.dat';
+  if not FileExists(path) then
+    path := IncludeTrailingPathDelimiter(FCollection.Root) + AName + '.dat';
+  if not FileExists(path) then
+    Exit;
+  fs := TFileStream.Create(path, fmOpenRead or fmShareDenyNone);
+  try
+    n := fs.Size div 4;
+    if n <= 0 then
+      Exit;
+    SetLength(raw, n * 4);
+    fs.ReadBuffer(raw[0], n * 4);
+  finally
+    fs.Free;
+  end;
+  SetLength(Data, n);
+  for i := 0 to n - 1 do
+    Data[i] := PLongInt(@raw[i * 4])^;
+  Result := True;
+end;
+
+function TStats.StatSeriesText(const AName: string; ADivisor: Integer): string;
+var
+  ser: TIntArray;
+  v: Integer;
+begin
+  Result := '(missing)';
+  if not ReadStatSeries(AName, ser) then
+    Exit;
+  v := ser[High(ser)];
+  if ADivisor > 1 then
+    Result := FormatFloat('0.00', v / ADivisor) + ' (' + IntToStr(Length(ser)) + ' day(s))'
+  else
+    Result := IntToStr(v) + ' (' + IntToStr(Length(ser)) + ' day(s))';
 end;
 
 procedure TStats.MIElementWindowClick(Sender: TObject);
