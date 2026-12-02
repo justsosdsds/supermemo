@@ -24,7 +24,7 @@ unit smsched;
      Items 的 interval 实测是 3/1/3（均值 2.33→2），Next 是 22+3/22+1/22+3
      （均值 24.3→24）；Topics 同理。整表都满足 Next = Last + Interval。
   5) 「上次复习日期」来自重复历史：
-       info/RepetitionHistory.dat  39 字节/条：+0 元素 id、+4 第几次、
+       info/RepetitionHistory.dat  39 字节/条：+0 元素槽位号（不是 titleTextId）、+4 第几次、
                                    +10 TDateTime、+25 u16、+27 评分
        history\YYYY\MM\<Mon DD, YYYY>.sub  每天一个文件，4 字节/条元素 id
      两者在 EXTEST 上 11/11 完全对得上（见 testsched 的输出）。
@@ -127,7 +127,11 @@ const
       +34 / +38 未定
     旧代码把 grade 写在 +27、marker 写在 +25，是 bug。 }
   SM_HISTORY_SIZE     = 39;
-  SM_HISTORY_ID       = 0;    { i32 元素 id（= 槽位 + 1） }
+  SM_HISTORY_ID       = 0;    { i32 **元素槽位号本身**（不是 titleTextId，也不是槽位+1）。
+                                  2026-12-02 由 R15 实测定论：
+                                    ABC 集合槽位 5 的 titleTextId 是 6，但它的历史记录 +0 = 5。
+                                  所以按 titleTextId 过滤历史会把整条记录漏掉 ——
+                                  统计/导出/信息窗口都必须按槽位过滤。 }
   SM_HISTORY_REP      = 4;    { u16 第几次 }
   SM_HISTORY_LAPSES   = 6;    { u16 lapses }
   SM_HISTORY_MARK8    = 8;    { u16 标记，正常记录为 1 }

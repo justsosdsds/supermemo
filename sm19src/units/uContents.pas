@@ -401,6 +401,9 @@ type
     FAutoBatch: string;             { --contents-batch=delete|move:PARENT|template:NAME }
     FAutoExport: string;            { --contents-export=txt|html|list|all }
     FNote: string;                  { 状态行"最近一次操作"的说明，保持到下一次操作或用户点树 }
+    { --- R15：查找状态与第二个 Contents 窗口 --- }
+    FLastFindTerm: string;
+    FLastFindPos: Integer;
     { --- R10：Contents 菜单接线的运行时状态与工具 -------------------------
       只改本单元。每个新接的 handler 先看 SuppressActions（--menuselftest
       用得上），结尾一律 WiredAction（真实动作已执行，但保留 DispatchAction
@@ -539,6 +542,24 @@ type
     procedure RunFeatureAutoOp;
     procedure TreeMouseMove(Sender: TObject; AShift: TShiftState; X, AY: Integer);
     procedure TreeUserClick(Sender: TObject);
+    { ============== R15：剩余 Contents 菜单（agent-45）==============
+      新 handler 一律先看 SuppressActions，结尾 WiredAction。 }
+    function R15Confirm(const ATitle, AMsg: string): Boolean;
+    function R15RootSlot: Integer;
+    procedure R15ShowStatsWindow;
+    procedure R15ShowHistoryWindow;
+    procedure R15ShowMapWindow;
+    function R15WriteSubset(const AName: string; out AMsg: string): Boolean;
+    function R15ExportLearning(const APath: string; out AMsg: string): Boolean;
+    function R15ExportXML(const APath: string; out AMsg: string): Boolean;
+    function R15WriteAFactor(const ASlots: TIntArray; AValue: Double;
+      out AMsg: string): Boolean;
+    function R15Folders(AParent: Integer; AFlatten: Boolean;
+      out AMsg: string): Boolean;
+    function R15FindInTree(const ATerm: string; ABackwards: Boolean): Boolean;
+    procedure R15LearnSlots(const AAction, ATitle: string);
+    procedure R15AddToQueue(const AKind, ATitle: string);
+    procedure R15MoveToCategory;
   public
     { 打开集合目录 ARoot 并把树建出来（只读，不改磁盘内容）。 }
     procedure OpenCollection(const ARoot: string);
@@ -569,6 +590,8 @@ uses
   smcomponwr,
   { R10：界面层（保存文件 / 区间对话框 / 浏览器 / Ancestors） }
   uGetIntervalDlg, uBrowser, uAncestors,
+  { R15：剪贴板（元素复制/粘贴）与 Web import 窗口（uBrImp） }
+  Clipbrd, uBrImp,
   LazUTF8, LConvEncoding, IniFiles;
 
 {$R *.lfm}
@@ -2435,6 +2458,857 @@ begin
   end;
 end;
 
+
+{ ==================================================================
+  R15 helper block (agent-45): Contents handlers whose semantics are
+  already known from the reconstructed data layer.
+  ================================================================== }
+
+function R15FirstLetter(const S: string): Char;
+var
+  i: Integer;
+begin
+  Result := '#';
+  for i := 1 to Length(S) do
+    if S[i] > ' ' then
+    begin
+      if S[i] in ['a'..'z'] then
+        Result := Chr(Ord(S[i]) - 32)
+      else if S[i] in ['A'..'Z', '0'..'9'] then
+        Result := S[i]
+      else
+        Result := '#';
+      Exit;
+    end;
+end;
+
+function R15SafeName(const S: string): string;
+var
+  i: Integer;
+begin
+  Result := '';
+  for i := 1 to Length(S) do
+    if S[i] in ['A'..'Z', 'a'..'z', '0'..'9', '_', '-', '.', ' '] then
+      Result := Result + S[i]
+    else
+      Result := Result + '_';
+  Result := Trim(Result);
+  if Result = '' then
+    Result := 'subset';
+end;
+
+function TContents.R15Confirm(const ATitle, AMsg: string): Boolean;
+begin
+  { --contents-quiet / --contents-yes 自动化下不弹确认框 }
+  Result := FAutoQuiet or FAutoYes or ConfirmOp(ATitle, AMsg);
+end;
+
+function TContents.R15RootSlot: Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 1 to Length(FConts) do
+    if (FConts[i - 1].Parent = 0) and SlotAlive(i) then
+      Exit(i);
+  if Length(FConts) > 0 then
+    Result := 1;
+end;
+
+{ ------------------------------------------------------------------ 统计窗口 }
+procedure TContents.R15ShowStatsWindow;
+const
+  NAMES: array[0..11] of string = ('burden', 'itemburden', 'topicburden',
+    'retention', 'memorized', 'total', 'itemtotal', 'itemmemorized', 'time',
+    'topicreps', 'Recall', 'fi');
+var
+  f: TForm;
+  grid: TStringGrid;
+  img: TImage;
+  bmp: TBitmap;
+  c: TCanvas;
+  vals: array[0..11] of Integer;
+  tots: array[0..11] of Integer;
+  has: array[0..11] of Boolean;
+  i, maxAbs, bw, y, row, v: Integer;
+  today, total: Integer;
+  label_, value: string;
+begin
+  if FCollection = nil then
+  begin
+    NoteFail('Statistics', 'No collection open.');
+    Exit;
+  end;
+  for i := 0 to 11 do
+  begin
+    has[i] := FCollection.StatsPair(NAMES[i], today, total);
+    vals[i] := today;
+    tots[i] := total;
+    if not has[i] then
+    begin
+      tots[i] := 0;
+      vals[i] := 0;
+    end;
+  end;
+  maxAbs := 1;
+  for i := 0 to 11 do
+    if Abs(vals[i]) > maxAbs then
+      maxAbs := Abs(vals[i]);
+
+  f := TForm.Create(Application);
+  f.Caption := 'Statistics - ' + ExtractFileName(FRoot);
+  f.Width := 860;
+  f.Height := 520;
+  f.Position := poScreenCenter;
+
+  grid := TStringGrid.Create(f);
+  grid.Parent := f;
+  grid.Left := 8;
+  grid.Top := 8;
+  grid.Width := 330;
+  grid.Height := 470;
+  grid.ColCount := 4;
+  grid.RowCount := 13;
+  grid.FixedRows := 1;
+  grid.Cells[0, 0] := 'metric';
+  grid.Cells[1, 0] := 'today';
+  grid.Cells[2, 0] := 'total';
+  grid.Cells[3, 0] := 'file';
+  for i := 0 to 11 do
+  begin
+    grid.Cells[0, i + 1] := NAMES[i];
+    if has[i] then
+    begin
+      grid.Cells[1, i + 1] := IntToStr(vals[i]);
+      grid.Cells[2, i + 1] := IntToStr(tots[i]);
+      grid.Cells[3, i + 1] := 'stats\' + NAMES[i] + '.dat';
+    end
+    else
+    begin
+      grid.Cells[1, i + 1] := '-';
+      grid.Cells[2, i + 1] := '-';
+      grid.Cells[3, i + 1] := 'missing';
+    end;
+  end;
+
+  img := TImage.Create(f);
+  img.Parent := f;
+  img.Left := 350;
+  img.Top := 8;
+  img.Width := 490;
+  img.Height := 470;
+  bmp := TBitmap.Create;
+  bmp.Width := 490;
+  bmp.Height := 470;
+  c := bmp.Canvas;
+  c.Brush.Color := clWhite;
+  c.FillRect(0, 0, bmp.Width, bmp.Height);
+  c.Font.Name := 'Tahoma';
+  c.Font.Size := 9;
+  c.TextOut(8, 6, 'stats/*.dat values (drawn by our TCanvas; today == total on 4-byte files)');
+  for i := 0 to 11 do
+  begin
+    y := 30 + i * 36;
+    c.Brush.Color := clBtnFace;
+    c.FillRect(90, y, 470, y + 20);
+    bw := 0;
+    if maxAbs > 0 then
+      bw := (Abs(vals[i]) * 370) div maxAbs;
+    if has[i] then
+      c.Brush.Color := clGreen
+    else
+      c.Brush.Color := clSilver;
+    c.FillRect(90, y, 90 + bw, y + 20);
+    c.Brush.Style := bsClear;
+    c.TextOut(4, y + 3, NAMES[i]);
+    label_ := IntToStr(vals[i]);
+    if NAMES[i] = 'retention' then
+      label_ := Format('%.2f%%', [vals[i] / 100.0]);
+    c.TextOut(Min(90 + bw + 4, 440), y + 3, label_);
+  end;
+  img.Picture.Assign(bmp);
+  bmp.Free;
+
+  f.Show;
+  f.BringToFront;
+  LogTree(Format('stats window: collection=%s', [FRoot]));
+  for i := 0 to 11 do
+    LogTree(Format('stats %-14s today=%d total=%d present=%s',
+      [NAMES[i], vals[i], tots[i], BoolToStr(has[i], True)]));
+end;
+
+{ ------------------------------------------------------------------ 历史窗口 }
+procedure TContents.R15ShowHistoryWindow;
+const
+  REC = 39;
+var
+  f: TForm;
+  grid: TStringGrid;
+  data: TBytes;
+  ok: Boolean;
+  slots: TIntArray;
+  ids: TIntArray;
+  i, k, row, n, off, cnt: Integer;
+  eid, reps, lapses, grade, newInt: Integer;
+  fixed: Byte;
+  when: Double;
+  title: string;
+begin
+  if FCollection = nil then
+  begin
+    NoteFail('Repetition history', 'No collection open.');
+    Exit;
+  end;
+  slots := SelectedSlots;
+  if Length(slots) = 0 then
+  begin
+    if (ElWind <> nil) and (ElWind.CurrentSlot >= 1) then
+      SetLength(slots, 1);
+    if Length(slots) > 0 then
+      slots[0] := ElWind.CurrentSlot;
+  end;
+  if Length(slots) = 0 then
+  begin
+    NoteFail('Repetition history', 'Select an element in the tree first.');
+    Exit;
+  end;
+  data := ReadBytes(RootFile('info\RepetitionHistory.dat'), ok);
+  if not ok then
+  begin
+    NoteFail('Repetition history', 'Cannot read info\RepetitionHistory.dat');
+    Exit;
+  end;
+  { RepetitionHistory.dat +0 是元素槽位号（ABC 实测：槽位 5 的 titleId=6，
+    历史记录 +0=5；四篇已复习元素的 +0 正好是 2/3/4/5）。 }
+  SetLength(ids, Length(slots));
+  for i := 0 to High(slots) do
+    ids[i] := slots[i];
+
+  f := TForm.Create(Application);
+  f.Caption := 'Repetition history - ' + ExtractFileName(FRoot);
+  f.Width := 760;
+  f.Height := 420;
+  f.Position := poScreenCenter;
+  grid := TStringGrid.Create(f);
+  grid.Parent := f;
+  grid.Align := alClient;
+  grid.ColCount := 8;
+  grid.FixedRows := 1;
+  grid.Cells[0, 0] := 'row';
+  grid.Cells[1, 0] := 'date/time';
+  grid.Cells[2, 0] := 'reps(+4)';
+  grid.Cells[3, 0] := 'lapses(+6)';
+  grid.Cells[4, 0] := 'grade(+24)';
+  grid.Cells[5, 0] := 'new interval(+25)/1000';
+  grid.Cells[6, 0] := 'fixed(+27)';
+  grid.Cells[7, 0] := 'element id(+0)';
+  row := 0;
+  cnt := 0;
+  n := Length(data) div REC;
+  for i := 0 to n - 1 do
+  begin
+    off := i * REC;
+    eid := Integer(data[off]) or (Integer(data[off + 1]) shl 8) or
+      (Integer(data[off + 2]) shl 16) or (Integer(data[off + 3]) shl 24);
+    for k := 0 to High(ids) do
+      if ids[k] = eid then
+      begin
+        reps := Integer(data[off + 4]) or (Integer(data[off + 5]) shl 8);
+        lapses := Integer(data[off + 6]) or (Integer(data[off + 7]) shl 8);
+        Move(data[off + 10], when, SizeOf(Double));
+        grade := data[off + 24];
+        newInt := Integer(data[off + 25]) or (Integer(data[off + 26]) shl 8);
+        fixed := data[off + 27];
+        Inc(row);
+        if row >= grid.RowCount then
+          grid.RowCount := row + 1;
+        grid.Cells[0, row] := IntToStr(i + 1);
+        grid.Cells[1, row] := FormatDateTime('yyyy-mm-dd hh:nn', when);
+        grid.Cells[2, row] := IntToStr(reps);
+        grid.Cells[3, row] := IntToStr(lapses);
+        grid.Cells[4, row] := IntToStr(grade);
+        grid.Cells[5, row] := Format('%.3f', [newInt / 1000.0]);
+        grid.Cells[6, row] := IntToStr(fixed);
+        grid.Cells[7, row] := IntToStr(eid);
+        Inc(cnt);
+        Break;
+      end;
+  end;
+  if cnt = 0 then
+  begin
+    grid.RowCount := 2;
+    grid.Cells[0, 1] := 'no history records for the selected element(s)';
+  end;
+  title := '';
+  if (Length(slots) = 1) and (slots[0] >= 1) and (slots[0] <= Length(FElems)) then
+    title := TitleForSlot(slots[0]);
+  f.Caption := Format('Repetition history - slot %d %s - %d record(s)',
+    [slots[0], title, cnt]);
+  f.Show;
+  f.BringToFront;
+  LogTree(Format('history window: slots=%d records=%d fileRows=%d',
+    [Length(slots), cnt, n]));
+  for i := 0 to Min(cnt, 8) - 1 do
+    LogTree(Format('history row %s %s reps=%s lapses=%s grade=%s',
+      [grid.Cells[0, i + 1], grid.Cells[1, i + 1], grid.Cells[2, i + 1],
+       grid.Cells[3, i + 1], grid.Cells[4, i + 1]]));
+end;
+
+{ ------------------------------------------------------------------ 地图窗口 }
+procedure TContents.R15ShowMapWindow;
+var
+  f: TForm;
+  img: TImage;
+  bmp: TBitmap;
+  c: TCanvas;
+  root, i, depth, y, x, w: Integer;
+  slots: TIntArray;
+  title: string;
+begin
+  if FCollection = nil then
+  begin
+    NoteFail('View as map', 'No collection open.');
+    Exit;
+  end;
+  root := SelectedSlot;
+  if root < 1 then
+    root := R15RootSlot;
+  if root < 1 then
+  begin
+    NoteFail('View as map', 'Nothing to draw.');
+    Exit;
+  end;
+  slots := DescendantsOfSlot(root, True);
+  f := TForm.Create(Application);
+  f.Caption := 'Contents map - slot ' + IntToStr(root);
+  f.Width := 900;
+  f.Height := 620;
+  f.Position := poScreenCenter;
+  img := TImage.Create(f);
+  img.Parent := f;
+  img.Align := alClient;
+  bmp := TBitmap.Create;
+  bmp.Width := 900;
+  bmp.Height := 620;
+  c := bmp.Canvas;
+  c.Brush.Color := clWhite;
+  c.FillRect(0, 0, bmp.Width, bmp.Height);
+  c.Font.Name := 'Tahoma';
+  c.Font.Size := 8;
+  y := 10;
+  for i := 0 to High(slots) do
+  begin
+    depth := SlotDepth(slots[i]);
+    x := 10 + depth * 40;
+    w := 240;
+    c.Brush.Color := clCream;
+    c.Rectangle(x, y, x + w, y + 24);
+    title := TitleForSlot(slots[i]);
+    if Length(title) > 38 then
+      title := Copy(title, 1, 38) + '...';
+    c.TextOut(x + 4, y + 5, Format('%d %s', [slots[i], title]));
+    Inc(y, 30);
+    if y > bmp.Height - 40 then
+      Break;
+  end;
+  c.Brush.Style := bsClear;
+  c.TextOut(10, bmp.Height - 24, Format('map of %d element(s) under slot %d',
+    [Length(slots), root]));
+  img.Picture.Assign(bmp);
+  bmp.Free;
+  f.Show;
+  f.BringToFront;
+  LogTree(Format('map window: root=%d slots=%d', [root, Length(slots)]));
+end;
+
+{ ------------------------------------------------------------------ subset }
+function TContents.R15WriteSubset(const AName: string; out AMsg: string): Boolean;
+var
+  slots, all: TIntArray;
+  path: string;
+  fs: TFileStream;
+  i, sel, n: Integer;
+begin
+  Result := False;
+  AMsg := '';
+  sel := SelectedSlot;
+  if sel >= 1 then
+    slots := DescendantsOfSlot(sel, True)
+  else
+    slots := AllLiveSlots;
+  if Length(slots) = 0 then
+  begin
+    AMsg := 'Nothing selected.';
+    Exit;
+  end;
+  path := RootFile('subsets');
+  ForceDirectories(path);
+  path := IncludeTrailingPathDelimiter(path) + R15SafeName(AName) + '.sub';
+  n := 0;
+  fs := TFileStream.Create(path, fmCreate);
+  try
+    for i := 0 to High(slots) do
+    begin
+      all := nil;
+      SetLength(all, 1);
+      all[0] := slots[i];
+      fs.WriteBuffer(all[0], SizeOf(LongInt));
+      Inc(n);
+    end;
+    Result := True;
+  finally
+    fs.Free;
+  end;
+  AMsg := Format('%d slot(s) -> %s', [n, path]);
+  LogTree('subset: ' + AMsg);
+end;
+
+{ ------------------------------------------------------------------ 学习数据 CSV }
+function TContents.R15ExportLearning(const APath: string; out AMsg: string): Boolean;
+const
+  REC = 39;
+var
+  data: TBytes;
+  ok: Boolean;
+  slots: TIntArray;
+  ids: TIntArray;
+  sl: TStringList;
+  i, k, off, n: Integer;
+  eid, reps, lapses, grade, newInt: Integer;
+  fixed: Byte;
+  when: Double;
+begin
+  Result := False;
+  AMsg := '';
+  slots := SelectedSlots;
+  if Length(slots) = 0 then
+    slots := AllLiveSlots;
+  if Length(slots) = 0 then
+  begin
+    AMsg := 'No element selected.';
+    Exit;
+  end;
+  data := ReadBytes(RootFile('info\RepetitionHistory.dat'), ok);
+  if not ok then
+  begin
+    AMsg := 'Cannot read info\RepetitionHistory.dat';
+    Exit;
+  end;
+  { 同历史窗口：+0 = 元素槽位号。 }
+  SetLength(ids, Length(slots));
+  for i := 0 to High(slots) do
+    ids[i] := slots[i];
+  sl := TStringList.Create;
+  try
+    sl.Add('elementId,slot,title,reps,lapses,when,grade,newIntervalX1000,fixed');
+    n := Length(data) div REC;
+    for i := 0 to n - 1 do
+    begin
+      off := i * REC;
+      eid := Integer(data[off]) or (Integer(data[off + 1]) shl 8) or
+        (Integer(data[off + 2]) shl 16) or (Integer(data[off + 3]) shl 24);
+      for k := 0 to High(ids) do
+        if ids[k] = eid then
+        begin
+          reps := Integer(data[off + 4]) or (Integer(data[off + 5]) shl 8);
+          lapses := Integer(data[off + 6]) or (Integer(data[off + 7]) shl 8);
+          Move(data[off + 10], when, SizeOf(Double));
+          grade := data[off + 24];
+          newInt := Integer(data[off + 25]) or (Integer(data[off + 26]) shl 8);
+          fixed := data[off + 27];
+          sl.Add(Format('%d,%d,"%s",%d,%d,%s,%d,%.3f,%d',
+            [eid, slots[k], StringReplace(TitleForSlot(slots[k]), '"', '""',
+             [rfReplaceAll]), reps, lapses,
+             FormatDateTime('yyyy-mm-dd hh:nn:ss', when), grade,
+             newInt / 1000.0, fixed]));
+          Break;
+        end;
+    end;
+    Result := WriteUtf8File(APath, sl.Text, True);
+    if Result then
+      AMsg := Format('%d history row(s) -> %s', [sl.Count - 1, APath])
+    else
+      AMsg := 'Cannot write ' + APath;
+  finally
+    sl.Free;
+  end;
+  LogTree('export learning: ' + AMsg);
+end;
+
+{ ------------------------------------------------------------------ XML }
+function TContents.R15ExportXML(const APath: string; out AMsg: string): Boolean;
+var
+  slots: TIntArray;
+  sl: TStringList;
+  i: Integer;
+  body: string;
+begin
+  Result := False;
+  AMsg := '';
+  slots := SelectedSlots;
+  if Length(slots) = 0 then
+    slots := AllLiveSlots;
+  if Length(slots) = 0 then
+  begin
+    AMsg := 'No element selected.';
+    Exit;
+  end;
+  sl := TStringList.Create;
+  try
+    sl.Add('<?xml version="1.0" encoding="utf-8"?>');
+    sl.Add('<sm19collection root="' + HtmlOf(FRoot) + '">');
+    for i := 0 to High(slots) do
+    begin
+      try
+        body := FCollection.ElementBodyBySlot(slots[i]);
+      except
+        body := '';
+      end;
+      body := StringReplace(body, ']]>', ']]&gt;', [rfReplaceAll]);
+      sl.Add(Format('  <element slot="%d" type="%d" title="%s">',
+        [slots[i], FElems[slots[i] - 1].ElementType,
+         HtmlOf(TitleForSlot(slots[i]))]));
+      sl.Add('    <body><![CDATA[' + body + ']]></body>');
+      sl.Add('  </element>');
+    end;
+    sl.Add('</sm19collection>');
+    Result := WriteUtf8File(APath, sl.Text, True);
+    if Result then
+      AMsg := Format('%d element(s) -> %s', [Length(slots), APath])
+    else
+      AMsg := 'Cannot write ' + APath;
+  finally
+    sl.Free;
+  end;
+  LogTree('export xml: ' + AMsg);
+end;
+
+{ ------------------------------------------------------------------ A-Factor }
+function TContents.R15WriteAFactor(const ASlots: TIntArray; AValue: Double;
+  out AMsg: string): Boolean;
+var
+  info: TBytes;
+  ok: Boolean;
+  i, off, n: Integer;
+  six: TBytes;
+begin
+  Result := False;
+  AMsg := '';
+  if FCollection = nil then
+  begin
+    AMsg := 'No collection open.';
+    Exit;
+  end;
+  info := ReadBytes(RootFile('info\ElementInfo.dat'), ok);
+  if not ok then
+  begin
+    AMsg := 'Cannot read info\ElementInfo.dat';
+    Exit;
+  end;
+  six := smnumcodec.EncodeAF(AValue);
+  n := 0;
+  for i := 0 to High(ASlots) do
+  begin
+    off := (ASlots[i] - 1) * SM_ELEMENT_SIZE;
+    if (off < 0) or (off + SM_ELEMENT_SIZE > Length(info)) then
+      Continue;
+    Move(six[0], info[off + smnumcodec.SM_AF_OFFSET], smnumcodec.SM_NUM_SIZE);
+    Inc(n);
+  end;
+  if n = 0 then
+  begin
+    AMsg := 'Nothing selected.';
+    Exit;
+  end;
+  if not WriteElementInfo(info, AMsg) then
+    Exit;
+  AMsg := Format('A-Factor %.6g written to %d element(s)', [AValue, n]);
+  Result := True;
+end;
+
+{ ------------------------------------------------------------------ 文件夹分组 }
+function TContents.R15Folders(AParent: Integer; AFlatten: Boolean;
+  out AMsg: string): Boolean;
+var
+  kids: TIntArray;
+  i, k, folder, moved, p: Integer;
+  letter: Char;
+  names: TStringList;
+  msg: string;
+  isConcept: Boolean;
+begin
+  Result := False;
+  AMsg := '';
+  p := AParent;
+  if p < 1 then
+    p := SelectedSlot;
+  if p < 1 then
+    p := R15RootSlot;
+  if p < 1 then
+  begin
+    AMsg := 'Select the branch to arrange first.';
+    Exit;
+  end;
+  if AFlatten then
+  begin
+    { 先把已有 concept 文件夹的直接子元素提回当前父级，再重新分组。 }
+    kids := ChildrenOfSlot(p);
+    for i := 0 to High(kids) do
+      if (kids[i] <= Length(FElems)) and (FElems[kids[i] - 1].ElementType = 4) then
+      begin
+        kids := ChildrenOfSlot(kids[i]);
+        for k := 0 to High(kids) do
+          MoveElement(FCollection, kids[k], p, 0, msg);
+        kids := ChildrenOfSlot(p);
+      end;
+  end;
+  kids := ChildrenOfSlot(p);
+  names := TStringList.Create;
+  try
+    names.Sorted := True;
+    moved := 0;
+    for i := 0 to High(kids) do
+    begin
+      if (kids[i] < 1) or (kids[i] > Length(FElems)) then
+        Continue;
+      if FElems[kids[i] - 1].TitleId = -1 then
+        Continue;
+      isConcept := FElems[kids[i] - 1].ElementType = 4;
+      if isConcept then
+        Continue;
+      letter := R15FirstLetter(TitleForSlot(kids[i]));
+      k := names.IndexOf(letter);
+      if k < 0 then
+      begin
+        if not InsertNewElement(p, 0, p, 4, 'Folder ' + letter, '', folder, msg) then
+        begin
+          AMsg := 'Cannot create folder: ' + msg;
+          Exit;
+        end;
+        names.AddObject(letter, TObject(PtrInt(folder)));
+        k := names.IndexOf(letter);
+      end
+      else
+        folder := Integer(PtrInt(names.Objects[k]));
+      if MoveElement(FCollection, kids[i], folder, 0, msg) then
+        Inc(moved);
+    end;
+    if moved = 0 then
+    begin
+      AMsg := 'No element needed regrouping.';
+      Exit;
+    end;
+    Refresh;
+    AMsg := Format('%d element(s) arranged into %d folder(s) under slot %d',
+      [moved, names.Count, p]);
+    Result := True;
+  finally
+    names.Free;
+  end;
+end;
+
+{ ------------------------------------------------------------------ 查找 }
+function TContents.R15FindInTree(const ATerm: string; ABackwards: Boolean): Boolean;
+var
+  order: TIntArray;
+  term, title, body, lc: string;
+  i, start, posn, step, j: Integer;
+begin
+  Result := False;
+  term := LowerCase(Trim(ATerm));
+  if term = '' then
+    Exit;
+  order := BuildDisplayOrder;
+  if Length(order) = 0 then
+    order := AllLiveSlots;
+  if Length(order) = 0 then
+    Exit;
+  start := 0;
+  for i := 0 to High(order) do
+    if order[i] = SelectedSlot then
+    begin
+      start := i;
+      Break;
+    end;
+  if ABackwards then
+    step := -1
+  else
+    step := 1;
+  posn := start;
+  for j := 1 to Length(order) do
+  begin
+    posn := posn + step;
+    if posn > High(order) then
+      posn := 0
+    else if posn < 0 then
+      posn := High(order);
+    title := LowerCase(TitleForSlot(order[posn]));
+    body := '';
+    try
+      body := LowerCase(FCollection.ElementBodyBySlot(order[posn]));
+    except
+      body := '';
+    end;
+    lc := title + ' ' + body;
+    if Pos(term, lc) > 0 then
+    begin
+      FLastFindTerm := ATerm;
+      FLastFindPos := posn;
+      GoToSlot(order[posn]);
+      LogTree(Format('find "%s": slot %d (title match=%s)',
+        [ATerm, order[posn], BoolToStr(Pos(term, title) > 0, True)]));
+      Exit(True);
+    end;
+  end;
+  NoteFail('Find', 'Not found: ' + ATerm);
+end;
+
+{ ------------------------------------------------------------------ 学习动作 }
+procedure TContents.R15LearnSlots(const AAction, ATitle: string);
+var
+  slots: TIntArray;
+  i, n, nxt: Integer;
+begin
+  if not RequireSelection(ATitle, slots) then
+    Exit;
+  n := 0;
+  for i := 0 to High(slots) do
+    if LearnAction(Self, FCollection, slots[i], AAction, nxt) then
+      Inc(n);
+  if n > 0 then
+  begin
+    Refresh;
+    NoteOk(ATitle, Format('%d of %d element(s) processed.', [n, Length(slots)]));
+  end
+  else
+    NoteFail(ATitle, 'No element was processed (see contents_tree.log).');
+end;
+
+{ ------------------------------------------------------------------ 待复习队列 }
+procedure TContents.R15AddToQueue(const AKind, ATitle: string);
+var
+  slots: TIntArray;
+  i, n, slot: Integer;
+  msg: string;
+  path: string;
+  data: TBytes;
+  fs: TFileStream;
+  ok: Boolean;
+  exists: Boolean;
+  k: Integer;
+  infoBefore: TBytes;
+  infoOk: Boolean;
+  queueMsg, restoreMsg: string;
+begin
+  if AKind = 'all' then
+    slots := AllLiveSlots
+  else if not RequireSelection(ATitle, slots) then
+    Exit;
+  n := 0;
+  infoBefore := ReadBytes(RootFile('info\ElementInfo.dat'), infoOk);
+  if AKind = 'drill' then
+  begin
+    path := RootFile('info\drill.dat');
+    data := ReadBytes(path, ok);
+    if not ok then
+      data := nil;
+    for i := 0 to High(slots) do
+    begin
+      slot := slots[i];
+      exists := False;
+      k := 0;
+      while (k + 4) <= Length(data) do
+      begin
+        if (Integer(data[k]) or (Integer(data[k + 1]) shl 8) or
+            (Integer(data[k + 2]) shl 16) or (Integer(data[k + 3]) shl 24)) = slot then
+        begin
+          exists := True;
+          Break;
+        end;
+        Inc(k, 4);
+      end;
+      if exists then
+        Continue;
+      SetLength(data, Length(data) + 4);
+      data[High(data) - 3] := Byte(slot and $FF);
+      data[High(data) - 2] := Byte((slot shr 8) and $FF);
+      data[High(data) - 1] := 0;
+      data[High(data)] := 0;
+      Inc(n);
+    end;
+    if n = 0 then
+    begin
+      NoteOk(ATitle, 'All selected elements are already in the drill queue.');
+      Exit;
+    end;
+    fs := TFileStream.Create(path, fmCreate);
+    try
+      if Length(data) > 0 then
+        fs.WriteBuffer(data[0], Length(data));
+    finally
+      fs.Free;
+    end;
+    Refresh;
+    NoteOk(ATitle, Format('%d element(s) added to the drill queue.', [n]));
+    Exit;
+  end
+  else
+  begin
+    for i := 0 to High(slots) do
+      if QueueElement(FCollection, slots[i], msg) then
+        Inc(n);
+    { QueueElement 在拒绝时可能已经改动过元素记录（实测会把 +12/+16 清零），
+      所以只要不是全部成功，就把整份 ElementInfo 回滚到调用前的快照。 }
+    queueMsg := msg;
+    if (n < Length(slots)) and infoOk then
+      WriteElementInfo(infoBefore, restoreMsg);
+    msg := queueMsg;
+  end;
+  if n > 0 then
+  begin
+    Refresh;
+    NoteOk(ATitle, Format('%d element(s) added.', [n]));
+  end
+  else
+    NoteFail(ATitle, 'No element was added: ' + msg + LineEnding +
+      '(element records restored)');
+end;
+
+{ ------------------------------------------------------------------ 移到 concept }
+procedure TContents.R15MoveToCategory;
+var
+  slots: TIntArray;
+  i, n: Integer;
+  s, msg: string;
+  concept: Integer;
+begin
+  if not RequireSelection('Move to concept', slots) then
+    Exit;
+  if not AskText('Move to concept',
+    'Target concept slot (an element of type Concept):', '', s) then
+    Exit;
+  concept := StrToIntDef(Trim(s), 0);
+  if (concept < 1) or (concept > Length(FElems)) or
+     (FElems[concept - 1].ElementType <> 4) then
+  begin
+    NoteFail('Move to concept', 'Not a concept slot: ' + Trim(s));
+    Exit;
+  end;
+  n := 0;
+  for i := 0 to High(slots) do
+    if (slots[i] <> concept) and MoveElement(FCollection, slots[i], concept, 0, msg) then
+      Inc(n);
+  if n > 0 then
+  begin
+    Refresh;
+    SelectSlotInTree(concept, True);
+    NoteOk('Move to concept', Format('%d element(s) moved under concept %d.',
+      [n, concept]));
+  end
+  else
+    NoteFail('Move to concept', 'Nothing moved.');
+end;
+
 { ---------------------------------------------------------------- 小工具 }
 procedure TContents.WiredAction(Sender: TObject; const AHandler: string);
 begin
@@ -3328,6 +4202,70 @@ var
   rest, nm: string;
   c: TComponent;
   mi: TMenuItem;
+
+  { 菜单项 / 工具按钮的 Owner 是 TPopupMenu / TToolBar，不是窗体本身，
+    FindComponent 只在窗体的直接拥有者里找会找不到。这里做一次深度搜索。 }
+  function FindOwnerDeep(AOwner: TComponent; const AName: string): TComponent;
+  var
+    i: Integer;
+    c: TComponent;
+  begin
+    Result := nil;
+    if AOwner = nil then
+      Exit;
+    for i := 0 to AOwner.ComponentCount - 1 do
+    begin
+      c := AOwner.Components[i];
+      if SameText(c.Name, AName) then
+        Exit(c);
+      Result := FindOwnerDeep(c, AName);
+      if Result <> nil then
+        Exit;
+    end;
+  end;
+
+  { TMenuItem 可能挂在 TMenu.Items 里而不是窗体的 Components 里，
+    所以再沿所有 TMenu 的菜单树按 Name 找一遍。 }
+  function WalkMenuItems(AItems: TMenuItem; const AName: string): TMenuItem;
+  var
+    i: Integer;
+  begin
+    Result := nil;
+    if AItems = nil then
+      Exit;
+    for i := 0 to AItems.Count - 1 do
+    begin
+      if SameText(AItems.Items[i].Name, AName) then
+        Exit(AItems.Items[i]);
+      Result := WalkMenuItems(AItems.Items[i], AName);
+      if Result <> nil then
+        Exit;
+    end;
+  end;
+
+  function FindInMenus(AOwner: TComponent; const AName: string): TMenuItem;
+  var
+    i: Integer;
+    c: TComponent;
+  begin
+    Result := nil;
+    if AOwner = nil then
+      Exit;
+    for i := 0 to AOwner.ComponentCount - 1 do
+    begin
+      c := AOwner.Components[i];
+      if c is TMenu then
+      begin
+        Result := WalkMenuItems(TMenu(c).Items, AName);
+        if Result <> nil then
+          Exit;
+      end;
+      Result := FindInMenus(c, AName);
+      if Result <> nil then
+        Exit;
+    end;
+  end;
+
 begin
   rest := FAutoMenu;
   while Trim(rest) <> '' do
@@ -3336,7 +4274,9 @@ begin
     nm := Trim(nm);
     if nm = '' then
       Continue;
-    c := FindComponent(nm);
+    c := FindOwnerDeep(Self, nm);
+    if c = nil then
+      c := FindInMenus(Self, nm);
     if c = nil then
     begin
       LogTree('auto-menu: item not found: ' + nm);
@@ -3426,7 +4366,13 @@ end;
 
 procedure TContents.CommitClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'CommitClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'CommitClick');
+    Exit;
+  end;
+  R15LearnSlots(LRN_ACT_REMEMBER, 'Remember');
+  WiredAction(Sender, 'CommitClick');
 end;
 
 procedure TContents.DeleteClick(Sender: TObject);
@@ -3439,7 +4385,13 @@ end;
 
 procedure TContents.DismissClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'DismissClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'DismissClick');
+    Exit;
+  end;
+  R15LearnSlots(LRN_ACT_DISMISS, 'Dismiss');
+  WiredAction(Sender, 'DismissClick');
 end;
 
 procedure TContents.Done1Click(Sender: TObject);
@@ -3492,13 +4444,42 @@ begin
 end;
 
 procedure TContents.FindClick(Sender: TObject);
+var
+  term: string;
 begin
-  DispatchAction(Sender, 'FindClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'FindClick');
+    Exit;
+  end;
+  term := '';
+  if not AskText('Find', 'Find in titles and bodies:', FLastFindTerm, term) then
+  begin
+    WiredAction(Sender, 'FindClick');
+    Exit;
+  end;
+  R15FindInTree(term, False);
+  WiredAction(Sender, 'FindClick');
 end;
 
 procedure TContents.Findnext1Click(Sender: TObject);
+var
+  term: string;
 begin
-  DispatchAction(Sender, 'Findnext1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Findnext1Click');
+    Exit;
+  end;
+  term := FLastFindTerm;
+  if term = '' then
+    if not AskText('Find next', 'Find:', '', term) then
+    begin
+      WiredAction(Sender, 'Findnext1Click');
+      Exit;
+    end;
+  R15FindInTree(term, False);
+  WiredAction(Sender, 'Findnext1Click');
 end;
 
 procedure TContents.FormActivate(Sender: TObject);
@@ -3717,53 +4698,284 @@ begin
 end;
 
 procedure TContents.Goto1Click(Sender: TObject);
+var
+  s: string;
+  slot: Integer;
 begin
-  DispatchAction(Sender, 'Goto1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Goto1Click');
+    Exit;
+  end;
+  s := '';
+  if not AskText('Go to element', 'Slot number or title:', '', s) then
+  begin
+    WiredAction(Sender, 'Goto1Click');
+    Exit;
+  end;
+  slot := StrToIntDef(Trim(s), 0);
+  if (slot >= 1) and (slot <= Length(FConts)) and SlotAlive(slot) then
+    GoToSlot(slot)
+  else
+    R15FindInTree(s, False);
+  WiredAction(Sender, 'Goto1Click');
 end;
 
 procedure TContents.InfoButtonClick(Sender: TObject);
+var
+  slot, i, hist: Integer;
+  f: TForm;
+  memo: TMemo;
+  sl: TStringList;
+  info: TBytes;
+  ok: Boolean;
+  eid, off: Integer;
 begin
-  DispatchAction(Sender, 'InfoButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InfoButtonClick');
+    Exit;
+  end;
+  slot := SelectedSlot;
+  if slot < 1 then
+  begin
+    NoteFail('Element info', 'Select an element in the tree first.');
+    WiredAction(Sender, 'InfoButtonClick');
+    Exit;
+  end;
+  sl := TStringList.Create;
+  try
+    sl.Add(Format('Collection : %s', [FRoot]));
+    sl.Add(Format('Slot       : %d', [slot]));
+    sl.Add(Format('Title      : %s', [TitleForSlot(slot)]));
+    eid := -1;
+    if slot <= Length(FElems) then
+    begin
+      sl.Add(Format('Type       : %s (%d)',
+        [TypeNameOf(FElems[slot - 1].ElementType), FElems[slot - 1].ElementType]));
+      sl.Add(Format('TitleId    : %d', [FElems[slot - 1].TitleId]));
+      sl.Add(Format('ComponPos  : %d', [FElems[slot - 1].ComponPos]));
+      eid := FElems[slot - 1].TitleId;
+    end;
+    info := ReadBytes(RootFile('info\ElementInfo.dat'), ok);
+    off := (slot - 1) * SM_ELEMENT_SIZE;
+    if ok and (off >= 0) and (off + SM_ELEMENT_SIZE <= Length(info)) then
+    begin
+      sl.Add(Format('Reps (+12) : %d',
+        [Integer(info[off + 12]) or (Integer(info[off + 13]) shl 8)]));
+      sl.Add(Format('Interval(+16): %d day(s)',
+        [Integer(info[off + 16]) or (Integer(info[off + 17]) shl 8)]));
+      sl.Add(Format('AF (+28)   : %.6g',
+        [smnumcodec.DecodeAF(Copy(info, off + smnumcodec.SM_AF_OFFSET,
+          smnumcodec.SM_NUM_SIZE))]));
+      sl.Add(Format('FI (+48)   : %d%%', [info[off + 48]]));
+      sl.Add(Format('History +40: %d', [Integer(info[off + 40]) or
+        (Integer(info[off + 41]) shl 8) or (Integer(info[off + 42]) shl 16) or
+        (Integer(info[off + 43]) shl 24)]));
+    end;
+    sl.Add(Format('Children   : %d', [Length(ChildrenOfSlot(slot))]));
+    hist := 0;
+    info := ReadBytes(RootFile('info\RepetitionHistory.dat'), ok);
+    if ok then
+      for i := 0 to (Length(info) div 39) - 1 do
+        if (Integer(info[i * 39]) or (Integer(info[i * 39 + 1]) shl 8) or
+            (Integer(info[i * 39 + 2]) shl 16) or
+            (Integer(info[i * 39 + 3]) shl 24)) = slot then
+          Inc(hist);
+    sl.Add(Format('History rows: %d', [hist]));
+    f := TForm.Create(Application);
+    f.Caption := 'Element info - slot ' + IntToStr(slot);
+    f.Width := 560;
+    f.Height := 400;
+    f.Position := poScreenCenter;
+    memo := TMemo.Create(f);
+    memo.Parent := f;
+    memo.Align := alClient;
+    memo.ReadOnly := True;
+    memo.ScrollBars := ssBoth;
+    memo.Lines.Assign(sl);
+    f.Show;
+    f.BringToFront;
+    LogTree('info window: slot ' + IntToStr(slot));
+  finally
+    sl.Free;
+  end;
+  WiredAction(Sender, 'InfoButtonClick');
 end;
 
 procedure TContents.InvCountBurden1Click(Sender: TObject);
+var
+  slots: TIntArray;
+  info: TBytes;
+  ok: Boolean;
+  i, off, iv, itemB, topicB, otherB: Integer;
 begin
-  DispatchAction(Sender, 'InvCountBurden1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvCountBurden1Click');
+    Exit;
+  end;
+  if not RequireSelection('Count burden', slots) then
+  begin
+    WiredAction(Sender, 'InvCountBurden1Click');
+    Exit;
+  end;
+  info := ReadBytes(RootFile('info\ElementInfo.dat'), ok);
+  if not ok then
+  begin
+    NoteFail('Count burden', 'Cannot read info\ElementInfo.dat');
+    WiredAction(Sender, 'InvCountBurden1Click');
+    Exit;
+  end;
+  itemB := 0;
+  topicB := 0;
+  otherB := 0;
+  for i := 0 to High(slots) do
+  begin
+    off := (slots[i] - 1) * SM_ELEMENT_SIZE;
+    if (off < 0) or (off + SM_ELEMENT_SIZE > Length(info)) then
+      Continue;
+    iv := Integer(info[off + 16]) or (Integer(info[off + 17]) shl 8);
+    if iv <= 0 then
+      iv := 1;
+    case info[off] of
+      0: Inc(topicB, 1000 div iv);
+      1: Inc(itemB, 1000 div iv);
+    else
+      Inc(otherB, 1000 div iv);
+    end;
+  end;
+  NoteOk('Count burden', Format('%d element(s): item burden=%d, topic burden=%d, ' +
+    'other=%d (units of 1/1000 day, i.e. sum of 1000/interval)',
+    [Length(slots), itemB, topicB, otherB]));
+  LogTree(Format('count burden: slots=%d item=%d topic=%d other=%d',
+    [Length(slots), itemB, topicB, otherB]));
+  WiredAction(Sender, 'InvCountBurden1Click');
 end;
 
 procedure TContents.InvDone1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvDone1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvDone1Click');
+    Exit;
+  end;
+  R15LearnSlots(LRN_ACT_DONE, 'Done');
+  WiredAction(Sender, 'InvDone1Click');
 end;
 
 procedure TContents.InvElParams1Click(Sender: TObject);
+var
+  slots: TIntArray;
+  nxt: Integer;
 begin
-  DispatchAction(Sender, 'InvElParams1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvElParams1Click');
+    Exit;
+  end;
+  if not RequireSelection('Element parameters', slots) then
+  begin
+    WiredAction(Sender, 'InvElParams1Click');
+    Exit;
+  end;
+  if LearnAction(Self, FCollection, slots[0], LRN_ACT_PARAMS, nxt) then
+    Refresh;
+  WiredAction(Sender, 'InvElParams1Click');
 end;
 
 procedure TContents.InvExecuterepetition1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvExecuterepetition1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvExecuterepetition1Click');
+    Exit;
+  end;
+  R15LearnSlots(LRN_ACT_REPEAT, 'Execute repetition');
+  WiredAction(Sender, 'InvExecuterepetition1Click');
 end;
 
 procedure TContents.InvPostpone1Click(Sender: TObject);
+var
+  affected: Integer;
+  msg: string;
 begin
-  DispatchAction(Sender, 'InvPostpone1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvPostpone1Click');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    NoteFail('Postpone', 'No collection open.');
+    WiredAction(Sender, 'InvPostpone1Click');
+    Exit;
+  end;
+  if AutoPostpone(FCollection, affected, msg, True) then
+  begin
+    Refresh;
+    NoteOk('Postpone', Format('%d element(s) postponed.', [affected]));
+  end
+  else
+    NoteFail('Postpone', msg);
+  WiredAction(Sender, 'InvPostpone1Click');
 end;
 
 procedure TContents.InvPriority1Click(Sender: TObject);
+var
+  slots: TIntArray;
+  nxt: Integer;
 begin
-  DispatchAction(Sender, 'InvPriority1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvPriority1Click');
+    Exit;
+  end;
+  if not RequireSelection('Priority', slots) then
+  begin
+    WiredAction(Sender, 'InvPriority1Click');
+    Exit;
+  end;
+  if LearnAction(Self, FCollection, slots[0], LRN_ACT_PRIORITY, nxt) then
+    Refresh;
+  WiredAction(Sender, 'InvPriority1Click');
 end;
 
 procedure TContents.InvReviewall1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'InvReviewall1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'InvReviewall1Click');
+    Exit;
+  end;
+  if R15Confirm('Review all', 'Force a repetition on the selected element(s) now?') then
+    R15LearnSlots(LRN_ACT_REPEAT, 'Review all');
+  WiredAction(Sender, 'InvReviewall1Click');
 end;
 
 procedure TContents.ItemClick(Sender: TObject);
+var
+  slots: TIntArray;
+  msg: string;
 begin
-  DispatchAction(Sender, 'ItemClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ItemClick');
+    Exit;
+  end;
+  if not RequireSelection('Make items', slots) then
+  begin
+    WiredAction(Sender, 'ItemClick');
+    Exit;
+  end;
+  if SetElementTypes(slots, 1, msg) then
+  begin
+    Refresh;
+    NoteOk('Make items', Format('%d element(s) are now items.', [Length(slots)]));
+  end
+  else
+    NoteFail('Make items', msg);
+  WiredAction(Sender, 'ItemClick');
 end;
 
 procedure TContents.LearnClick(Sender: TObject);
@@ -3801,7 +5013,13 @@ end;
 
 procedure TContents.MIAddAllToOutstandingClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddAllToOutstandingClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIAddAllToOutstandingClick');
+    Exit;
+  end;
+  R15AddToQueue('all', 'Add all to outstanding');
+  WiredAction(Sender, 'MIAddAllToOutstandingClick');
 end;
 
 procedure TContents.MIAddElementClick(Sender: TObject);
@@ -3856,12 +5074,24 @@ end;
 
 procedure TContents.MIAddToDrillClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddToDrillClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIAddToDrillClick');
+    Exit;
+  end;
+  R15AddToQueue('drill', 'Add to drill');
+  WiredAction(Sender, 'MIAddToDrillClick');
 end;
 
 procedure TContents.MIAddToOutstandingClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddToOutstandingClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIAddToOutstandingClick');
+    Exit;
+  end;
+  R15AddToQueue('selected', 'Add to outstanding');
+  WiredAction(Sender, 'MIAddToOutstandingClick');
 end;
 
 procedure TContents.MIAddTopicClick(Sender: TObject);
@@ -3985,8 +5215,19 @@ end;
 
 
 procedure TContents.MIArrangeFoldersClick(Sender: TObject);
+var
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIArrangeFoldersClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIArrangeFoldersClick');
+    Exit;
+  end;
+  if R15Folders(SelectedSlot, False, msg) then
+    NoteOk('Arrange in folders', msg)
+  else
+    NoteFail('Arrange in folders', msg);
+  WiredAction(Sender, 'MIArrangeFoldersClick');
 end;
 
 procedure TContents.MIAutoScrollClick(Sender: TObject);
@@ -4106,8 +5347,38 @@ begin
 end;
 
 procedure TContents.MICopyClick(Sender: TObject);
+var
+  slots: TIntArray;
+  i: Integer;
+  s, body: string;
 begin
-  DispatchAction(Sender, 'MICopyClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MICopyClick');
+    Exit;
+  end;
+  if not RequireSelection('Copy element', slots) then
+  begin
+    WiredAction(Sender, 'MICopyClick');
+    Exit;
+  end;
+  s := '';
+  for i := 0 to High(slots) do
+  begin
+    body := '';
+    try
+      body := FCollection.ElementBodyBySlot(slots[i]);
+    except
+      body := '';
+    end;
+    s := s + TitleForSlot(slots[i]) + LineEnding + body;
+    if i < High(slots) then
+      s := s + LineEnding + '-----' + LineEnding;
+  end;
+  Clipboard.AsText := s;
+  NoteOk('Copy element', Format('%d element(s) copied to the clipboard.',
+    [Length(slots)]));
+  WiredAction(Sender, 'MICopyClick');
 end;
 
 procedure TContents.MIDecreaseClick(Sender: TObject);
@@ -4116,8 +5387,31 @@ begin
 end;
 
 procedure TContents.MIDefaultForgettingIndexClick(Sender: TObject);
+var
+  slots: TIntArray;
+  i, n: Integer;
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIDefaultForgettingIndexClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIDefaultForgettingIndexClick');
+    Exit;
+  end;
+  if not RequireSelection('Default forgetting index', slots) then
+  begin
+    WiredAction(Sender, 'MIDefaultForgettingIndexClick');
+    Exit;
+  end;
+  n := 0;
+  for i := 0 to High(slots) do
+    if LearnSetForgettingIndex(FCollection, slots[i], 10, msg) then
+      Inc(n);
+  Refresh;
+  if n > 0 then
+    NoteOk('Default forgetting index', Format('%d element(s) -> FI 10%%.', [n]))
+  else
+    NoteFail('Default forgetting index', msg);
+  WiredAction(Sender, 'MIDefaultForgettingIndexClick');
 end;
 
 procedure TContents.MIDeleteReferenceClick(Sender: TObject);
@@ -4162,8 +5456,34 @@ begin
 end;
 
 procedure TContents.MIDiluteClick(Sender: TObject);
+var
+  slots: TIntArray;
+  v: Double;
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIDiluteClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIDiluteClick');
+    Exit;
+  end;
+  if not RequireSelection('Dilute', slots) then
+  begin
+    WiredAction(Sender, 'MIDiluteClick');
+    Exit;
+  end;
+  if not AskNumber('Dilute', 'Shorten item intervals by [%]:', 50, v) then
+  begin
+    WiredAction(Sender, 'MIDiluteClick');
+    Exit;
+  end;
+  if AdvanceIntervals(slots, 'all', 0, v, msg) then
+  begin
+    Refresh;
+    NoteOk('Dilute', msg);
+  end
+  else
+    NoteFail('Dilute', msg);
+  WiredAction(Sender, 'MIDiluteClick');
 end;
 
 procedure TContents.MIDismissElementClick(Sender: TObject);
@@ -4278,8 +5598,32 @@ end;
 
 
 procedure TContents.MIExportDocumentClick(Sender: TObject);
+var
+  slots: TIntArray;
+  path: string;
 begin
-  DispatchAction(Sender, 'MIExportDocumentClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIExportDocumentClick');
+    Exit;
+  end;
+  if SelectedSlot >= 1 then
+    slots := DescendantsOfSlot(SelectedSlot, True)
+  else
+    slots := AllLiveSlots;
+  path := AskSavePath('Export document',
+    'document-' + FormatDateTime('yyyymmdd-hhnnss', Now) + '.html');
+  if path = '' then
+  begin
+    WiredAction(Sender, 'MIExportDocumentClick');
+    Exit;
+  end;
+  if ExportSlotsText(slots, path, 'html') then
+    NoteOk('Export document', Format('%d element(s) -> %s',
+      [Length(slots), path]))
+  else
+    NoteFail('Export document', 'Cannot write ' + path);
+  WiredAction(Sender, 'MIExportDocumentClick');
 end;
 
 procedure TContents.MIExportHTMLClick(Sender: TObject);
@@ -4303,8 +5647,26 @@ end;
 
 
 procedure TContents.MIExportLearningClick(Sender: TObject);
+var
+  path, msg: string;
 begin
-  DispatchAction(Sender, 'MIExportLearningClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIExportLearningClick');
+    Exit;
+  end;
+  path := AskSavePath('Export learning data',
+    'learning-' + FormatDateTime('yyyymmdd-hhnnss', Now) + '.csv');
+  if path = '' then
+  begin
+    WiredAction(Sender, 'MIExportLearningClick');
+    Exit;
+  end;
+  if R15ExportLearning(path, msg) then
+    NoteOk('Export learning data', msg)
+  else
+    NoteFail('Export learning data', msg);
+  WiredAction(Sender, 'MIExportLearningClick');
 end;
 
 procedure TContents.MIExportQAClick(Sender: TObject);
@@ -4335,8 +5697,26 @@ begin
 end;
 
 procedure TContents.MIExportXMLClick(Sender: TObject);
+var
+  path, msg: string;
 begin
-  DispatchAction(Sender, 'MIExportXMLClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIExportXMLClick');
+    Exit;
+  end;
+  path := AskSavePath('Export XML',
+    'collection-' + FormatDateTime('yyyymmdd-hhnnss', Now) + '.xml');
+  if path = '' then
+  begin
+    WiredAction(Sender, 'MIExportXMLClick');
+    Exit;
+  end;
+  if R15ExportXML(path, msg) then
+    NoteOk('Export XML', msg)
+  else
+    NoteFail('Export XML', msg);
+  WiredAction(Sender, 'MIExportXMLClick');
 end;
 
 procedure TContents.MIFirstChildClick(Sender: TObject);
@@ -4363,8 +5743,35 @@ begin
 end;
 
 procedure TContents.MIFolderClick(Sender: TObject);
+var
+  parentSlot, folder: Integer;
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIFolderClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIFolderClick');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    NoteFail('New folder', 'No collection open.');
+    WiredAction(Sender, 'MIFolderClick');
+    Exit;
+  end;
+  parentSlot := SelectedSlot;
+  if parentSlot < 1 then
+    parentSlot := R15RootSlot;
+  if not InsertNewElement(parentSlot, 0, parentSlot, 4, 'New folder', '', folder, msg) then
+  begin
+    NoteFail('New folder', msg);
+    WiredAction(Sender, 'MIFolderClick');
+    Exit;
+  end;
+  Refresh;
+  SelectSlotInTree(folder, True);
+  NoteOk('New folder', Format('Concept folder created as slot %d under %d.',
+    [folder, parentSlot]));
+  WiredAction(Sender, 'MIFolderClick');
 end;
 
 procedure TContents.MIFontClick(Sender: TObject);
@@ -4611,8 +6018,44 @@ begin
 end;
 
 procedure TContents.MIModifyAFactorClick(Sender: TObject);
+var
+  slots: TIntArray;
+  info: TBytes;
+  ok: Boolean;
+  cur, v: Double;
+  off: Integer;
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIModifyAFactorClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIModifyAFactorClick');
+    Exit;
+  end;
+  if not RequireSelection('Modify A-Factor', slots) then
+  begin
+    WiredAction(Sender, 'MIModifyAFactorClick');
+    Exit;
+  end;
+  cur := 1.2;
+  info := ReadBytes(RootFile('info\ElementInfo.dat'), ok);
+  off := (slots[0] - 1) * SM_ELEMENT_SIZE;
+  if ok and (off >= 0) and (off + SM_ELEMENT_SIZE <= Length(info)) then
+    cur := smnumcodec.DecodeAF(Copy(info, off + smnumcodec.SM_AF_OFFSET,
+      smnumcodec.SM_NUM_SIZE));
+  if not AskNumber('Modify A-Factor', 'Add to the current A-Factor (negative = decrease):',
+    0, v) then
+  begin
+    WiredAction(Sender, 'MIModifyAFactorClick');
+    Exit;
+  end;
+  if R15WriteAFactor(slots, cur + v, msg) then
+  begin
+    Refresh;
+    NoteOk('Modify A-Factor', Format('%.6g -> %.6g: %s', [cur, cur + v, msg]));
+  end
+  else
+    NoteFail('Modify A-Factor', msg);
+  WiredAction(Sender, 'MIModifyAFactorClick');
 end;
 
 procedure TContents.MIModifyOrdinalClick(Sender: TObject);
@@ -4704,7 +6147,13 @@ end;
 
 procedure TContents.MIMoveToCategoryClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIMoveToCategoryClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIMoveToCategoryClick');
+    Exit;
+  end;
+  R15MoveToCategory;
+  WiredAction(Sender, 'MIMoveToCategoryClick');
 end;
 
 procedure TContents.MINameNodeClick(Sender: TObject);
@@ -4738,8 +6187,69 @@ begin
 end;
 
 procedure TContents.MIPasteClick(Sender: TObject);
+var
+  clipText, title, body, msg: string;
+  p, parentSlot, newSlot, typ: Integer;
+  src: Integer;
 begin
-  DispatchAction(Sender, 'MIPasteClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIPasteClick');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    NoteFail('Paste element', 'No collection open.');
+    WiredAction(Sender, 'MIPasteClick');
+    Exit;
+  end;
+  clipText := Clipboard.AsText;
+  if Trim(clipText) = '' then
+  begin
+    NoteFail('Paste element', 'The clipboard is empty.');
+    WiredAction(Sender, 'MIPasteClick');
+    Exit;
+  end;
+  p := Pos(LineEnding, clipText);
+  if p > 0 then
+  begin
+    title := Trim(Copy(clipText, 1, p - 1));
+    body := Copy(clipText, p + Length(LineEnding), MaxInt);
+  end
+  else
+  begin
+    title := Trim(clipText);
+    body := '';
+  end;
+  { 去掉我们自己的多元素分隔符 }
+  p := Pos(LineEnding + '-----', body);
+  if p > 0 then
+    body := Copy(body, 1, p - 1);
+  if title = '' then
+    title := 'Pasted element';
+  parentSlot := SelectedSlot;
+  if parentSlot < 1 then
+    parentSlot := R15RootSlot;
+  if parentSlot < 1 then
+  begin
+    NoteFail('Paste element', 'No parent element.');
+    WiredAction(Sender, 'MIPasteClick');
+    Exit;
+  end;
+  typ := 1;
+  src := parentSlot;
+  if not InsertNewElement(parentSlot, 0, src, Byte(typ), title, body, newSlot, msg) then
+  begin
+    NoteFail('Paste element', msg);
+    WiredAction(Sender, 'MIPasteClick');
+    Exit;
+  end;
+  Refresh;
+  SelectSlotInTree(newSlot, True);
+  if ElWind <> nil then
+    ElWind.ShowElement(newSlot);
+  NoteOk('Paste element', Format('Pasted "%s" as slot %d.', [title, newSlot]));
+  WiredAction(Sender, 'MIPasteClick');
 end;
 
 procedure TContents.MIPostponeClick(Sender: TObject);
@@ -4773,12 +6283,37 @@ end;
 
 procedure TContents.MIProcessBranchClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIProcessBranchClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIProcessBranchClick');
+    Exit;
+  end;
+  ProcessMenu.PopUp(Mouse.CursorPos.X, Mouse.CursorPos.Y);
+  LogTree('process branch popup opened');
+  WiredAction(Sender, 'MIProcessBranchClick');
 end;
 
 procedure TContents.MIRegroupInFoldersClick(Sender: TObject);
+var
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIRegroupInFoldersClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRegroupInFoldersClick');
+    Exit;
+  end;
+  if not R15Confirm('Regroup in folders',
+    'Flatten the existing concept folders under the selected branch and regroup ' +
+    'all direct children by their first letter?') then
+  begin
+    WiredAction(Sender, 'MIRegroupInFoldersClick');
+    Exit;
+  end;
+  if R15Folders(SelectedSlot, True, msg) then
+    NoteOk('Regroup in folders', msg)
+  else
+    NoteFail('Regroup in folders', msg);
+  WiredAction(Sender, 'MIRegroupInFoldersClick');
 end;
 
 procedure TContents.MIRenameClick(Sender: TObject);
@@ -4844,8 +6379,38 @@ begin
 end;
 
 procedure TContents.MIResetHistoryClick(Sender: TObject);
+var
+  slots: TIntArray;
+  i, n, nxt: Integer;
+  msg: string;
 begin
-  DispatchAction(Sender, 'MIResetHistoryClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIResetHistoryClick');
+    Exit;
+  end;
+  if not RequireSelection('Reset history', slots) then
+  begin
+    WiredAction(Sender, 'MIResetHistoryClick');
+    Exit;
+  end;
+  if not R15Confirm('Reset history',
+    Format('Delete the RepetitionHistory records of %d selected element(s)?',
+    [Length(slots)])) then
+  begin
+    WiredAction(Sender, 'MIResetHistoryClick');
+    Exit;
+  end;
+  n := 0;
+  for i := 0 to High(slots) do
+  begin
+    nxt := 0;
+    if LearnAction(nil, FCollection, slots[i], LRN_ACT_RESET_HIST, nxt) then
+      Inc(n);
+  end;
+  Refresh;
+  NoteOk('Reset history', Format('%d of %d element(s) cleared.', [n, Length(slots)]));
+  WiredAction(Sender, 'MIResetHistoryClick');
 end;
 
 procedure TContents.MIReviewTopicsClick(Sender: TObject);
@@ -4854,23 +6419,150 @@ begin
 end;
 
 procedure TContents.MISaveAsSubsetClick(Sender: TObject);
+var
+  subsetName, newName, msg: string;
 begin
-  DispatchAction(Sender, 'MISaveAsSubsetClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISaveAsSubsetClick');
+    Exit;
+  end;
+  subsetName := 'subset-' + FormatDateTime('yyyymmdd-hhnnss', Now);
+  if not AskText('Save as subset', 'Subset name (written to subsets\<name>.sub):',
+    subsetName, newName) then
+  begin
+    WiredAction(Sender, 'MISaveAsSubsetClick');
+    Exit;
+  end;
+  if R15WriteSubset(newName, msg) then
+    NoteOk('Save as subset', msg)
+  else
+    NoteFail('Save as subset', msg);
+  WiredAction(Sender, 'MISaveAsSubsetClick');
 end;
 
 procedure TContents.MISaveClick(Sender: TObject);
+var
+  path: string;
 begin
-  DispatchAction(Sender, 'MISaveClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISaveClick');
+    Exit;
+  end;
+  path := AskSavePath('Save contents',
+    'contents-' + FormatDateTime('yyyymmdd-hhnnss', Now) + '.txt');
+  if path = '' then
+  begin
+    WiredAction(Sender, 'MISaveClick');
+    Exit;
+  end;
+  if ExportTreeText(path) then
+    NoteOk('Save contents', 'Tree written to ' + path)
+  else
+    NoteFail('Save contents', 'Cannot write ' + path);
+  WiredAction(Sender, 'MISaveClick');
 end;
 
 procedure TContents.MISearchBranchClick(Sender: TObject);
+var
+  term, msg: string;
+  slots: TIntArray;
+  i, n: Integer;
+  t, b, lc: string;
 begin
-  DispatchAction(Sender, 'MISearchBranchClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISearchBranchClick');
+    Exit;
+  end;
+  if not AskText('Search branch', 'Search string:', '', term) then
+  begin
+    WiredAction(Sender, 'MISearchBranchClick');
+    Exit;
+  end;
+  term := LowerCase(Trim(term));
+  if SelectedSlot >= 1 then
+    slots := DescendantsOfSlot(SelectedSlot, True)
+  else
+    slots := AllLiveSlots;
+  n := 0;
+  for i := 0 to High(slots) do
+  begin
+    t := LowerCase(TitleForSlot(slots[i]));
+    b := '';
+    try
+      b := LowerCase(FCollection.ElementBodyBySlot(slots[i]));
+    except
+      b := '';
+    end;
+    lc := t + ' ' + b;
+    if Pos(term, lc) > 0 then
+      Inc(n);
+  end;
+  if n = 0 then
+    NoteFail('Search branch', 'No match in ' + IntToStr(Length(slots)) + ' element(s).')
+  else
+  begin
+    NoteOk('Search branch', Format('%d match(es); jumping to the first.', [n]));
+    for i := 0 to High(slots) do
+    begin
+      t := LowerCase(TitleForSlot(slots[i]));
+      b := '';
+      try
+        b := LowerCase(FCollection.ElementBodyBySlot(slots[i]));
+      except
+        b := '';
+      end;
+      if Pos(term, t + ' ' + b) > 0 then
+      begin
+        GoToSlot(slots[i]);
+        Break;
+      end;
+    end;
+  end;
+  WiredAction(Sender, 'MISearchBranchClick');
 end;
 
 procedure TContents.MISetAFactorClick(Sender: TObject);
+var
+  slots: TIntArray;
+  info: TBytes;
+  ok: Boolean;
+  cur: Double;
+  v: Double;
+  off: Integer;
+  msg: string;
 begin
-  DispatchAction(Sender, 'MISetAFactorClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISetAFactorClick');
+    Exit;
+  end;
+  if not RequireSelection('Set A-Factor', slots) then
+  begin
+    WiredAction(Sender, 'MISetAFactorClick');
+    Exit;
+  end;
+  cur := 1.2;
+  info := ReadBytes(RootFile('info\ElementInfo.dat'), ok);
+  off := (slots[0] - 1) * SM_ELEMENT_SIZE;
+  if ok and (off >= 0) and (off + SM_ELEMENT_SIZE <= Length(info)) then
+    cur := smnumcodec.DecodeAF(Copy(info, off + smnumcodec.SM_AF_OFFSET,
+      smnumcodec.SM_NUM_SIZE));
+  if not AskNumber('Set A-Factor', 'A-Factor (e.g. 1.2 .. 6):', cur, v) then
+  begin
+    WiredAction(Sender, 'MISetAFactorClick');
+    Exit;
+  end;
+  if R15WriteAFactor(slots, v, msg) then
+  begin
+    Refresh;
+    NoteOk('Set A-Factor', msg);
+  end
+  else
+    NoteFail('Set A-Factor', msg);
+  WiredAction(Sender, 'MISetAFactorClick');
 end;
 
 procedure TContents.MISetConceptGroupClick(Sender: TObject);
@@ -5072,7 +6764,13 @@ end;
 
 procedure TContents.MIStatisticsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIStatisticsClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIStatisticsClick');
+    Exit;
+  end;
+  R15ShowStatsWindow;
+  WiredAction(Sender, 'MIStatisticsClick');
 end;
 
 procedure TContents.MITransferClick(Sender: TObject);
@@ -5082,7 +6780,13 @@ end;
 
 procedure TContents.MIViewAsMapClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIViewAsMapClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIViewAsMapClick');
+    Exit;
+  end;
+  R15ShowMapWindow;
+  WiredAction(Sender, 'MIViewAsMapClick');
 end;
 
 procedure TContents.MIViewBranchClick(Sender: TObject);
@@ -5343,18 +7047,60 @@ begin
 end;
 
 procedure TContents.RandomTestClick(Sender: TObject);
+var
+  slots: TIntArray;
+  slot: Integer;
 begin
-  DispatchAction(Sender, 'RandomTestClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'RandomTestClick');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    NoteFail('Random test', 'No collection open.');
+    WiredAction(Sender, 'RandomTestClick');
+    Exit;
+  end;
+  if SelectedSlot >= 1 then
+    slots := DescendantsOfSlot(SelectedSlot, True)
+  else
+    slots := AllLiveSlots;
+  if Length(slots) = 0 then
+  begin
+    NoteFail('Random test', 'No element in the selected branch.');
+    WiredAction(Sender, 'RandomTestClick');
+    Exit;
+  end;
+  Randomize;
+  slot := slots[Random(Length(slots))];
+  GoToSlot(slot);
+  NoteOk('Random test', Format('Random element: slot %d - %s',
+    [slot, TitleForSlot(slot)]));
+  WiredAction(Sender, 'RandomTestClick');
 end;
 
 procedure TContents.RepetitionHistory1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'RepetitionHistory1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'RepetitionHistory1Click');
+    Exit;
+  end;
+  R15ShowHistoryWindow;
+  WiredAction(Sender, 'RepetitionHistory1Click');
 end;
 
 procedure TContents.ResetClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ResetClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ResetClick');
+    Exit;
+  end;
+  if R15Confirm('Forget', 'Reset the learning schedule of the selected element(s)?') then
+    R15LearnSlots(LRN_ACT_FORGET, 'Forget');
+  WiredAction(Sender, 'ResetClick');
 end;
 
 procedure TContents.RootBtnClick(Sender: TObject);
@@ -5388,13 +7134,57 @@ begin
 end;
 
 procedure TContents.SelectTheElementClick(Sender: TObject);
+var
+  slot: Integer;
 begin
-  DispatchAction(Sender, 'SelectTheElementClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SelectTheElementClick');
+    Exit;
+  end;
+  slot := 0;
+  if ElWind <> nil then
+    slot := ElWind.CurrentSlot;
+  if slot < 1 then
+    NoteFail('Select the element', 'No element is open in the element window.')
+  else
+    GoToSlot(slot);
+  WiredAction(Sender, 'SelectTheElementClick');
 end;
 
 procedure TContents.SetForgettingIndex1Click(Sender: TObject);
+var
+  slots: TIntArray;
+  i, n, fi: Integer;
+  v: Double;
+  msg: string;
 begin
-  DispatchAction(Sender, 'SetForgettingIndex1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SetForgettingIndex1Click');
+    Exit;
+  end;
+  if not RequireSelection('Set forgetting index', slots) then
+  begin
+    WiredAction(Sender, 'SetForgettingIndex1Click');
+    Exit;
+  end;
+  if not AskNumber('Set forgetting index', 'New forgetting index [%]:', 10, v) then
+  begin
+    WiredAction(Sender, 'SetForgettingIndex1Click');
+    Exit;
+  end;
+  fi := Round(v);
+  n := 0;
+  for i := 0 to High(slots) do
+    if LearnSetForgettingIndex(FCollection, slots[i], fi, msg) then
+      Inc(n);
+  Refresh;
+  if n > 0 then
+    NoteOk('Set forgetting index', Format('%d element(s) -> FI %d%%.', [n, fi]))
+  else
+    NoteFail('Set forgetting index', 'No element was changed: ' + msg);
+  WiredAction(Sender, 'SetForgettingIndex1Click');
 end;
 
 procedure TContents.Setpendingordinal1Click(Sender: TObject);
@@ -5507,18 +7297,81 @@ begin
 end;
 
 procedure TContents.SplitWithElementClick(Sender: TObject);
+var
+  waW, waH: Integer;
 begin
-  DispatchAction(Sender, 'SplitWithElementClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SplitWithElementClick');
+    Exit;
+  end;
+  waW := Screen.WorkAreaWidth;
+  waH := Screen.WorkAreaHeight;
+  Self.Position := poDesigned;
+  Self.Left := 0;
+  Self.Top := 0;
+  Self.Width := waW div 2;
+  Self.Height := waH;
+  if ElWind <> nil then
+  begin
+    ElWind.Position := poDesigned;
+    ElWind.Left := waW div 2;
+    ElWind.Top := 0;
+    ElWind.Width := waW div 2;
+    ElWind.Height := waH;
+  end;
+  LogTree(Format('split with element: contents=%d,%d,%d,%d', [Self.Left,
+    Self.Top, Self.Width, Self.Height]));
+  WiredAction(Sender, 'SplitWithElementClick');
 end;
 
 procedure TContents.SynchClick(Sender: TObject);
+var
+  slot: Integer;
 begin
-  DispatchAction(Sender, 'SynchClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SynchClick');
+    Exit;
+  end;
+  slot := 0;
+  if ElWind <> nil then
+    slot := ElWind.CurrentSlot;
+  Refresh;
+  if (slot >= 1) and (slot <= Length(FConts)) and SlotAlive(slot) then
+  begin
+    SelectSlotInTree(slot, True);
+    NoteOk('Synchronize', Format('Tree reloaded from disk; element window is at slot %d.',
+      [slot]));
+  end
+  else
+    NoteOk('Synchronize', 'Tree reloaded from disk.');
+  WiredAction(Sender, 'SynchClick');
 end;
 
 procedure TContents.Topic_Click(Sender: TObject);
+var
+  slots: TIntArray;
+  msg: string;
 begin
-  DispatchAction(Sender, 'Topic_Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Topic_Click');
+    Exit;
+  end;
+  if not RequireSelection('Make topics', slots) then
+  begin
+    WiredAction(Sender, 'Topic_Click');
+    Exit;
+  end;
+  if SetElementTypes(slots, 0, msg) then
+  begin
+    Refresh;
+    NoteOk('Make topics', Format('%d element(s) are now topics.', [Length(slots)]));
+  end
+  else
+    NoteFail('Make topics', msg);
+  WiredAction(Sender, 'Topic_Click');
 end;
 
 procedure TContents.TypeComboChange(Sender: TObject);
@@ -5584,8 +7437,32 @@ begin
 end;
 
 procedure TContents.Webimport1Click(Sender: TObject);
+var
+  f: TBrImp;
 begin
-  DispatchAction(Sender, 'Webimport1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Webimport1Click');
+    Exit;
+  end;
+  if FCollection = nil then
+  begin
+    NoteFail('Web import', 'No collection open.');
+    WiredAction(Sender, 'Webimport1Click');
+    Exit;
+  end;
+  SetDefaultCollection(FRoot);
+  f := TBrImp.Create(Application);
+  try
+    LoadFormFromIni(f, 'TBrImp');
+    WireOkButtons(f);
+    PopulateForm(f, FRoot);
+    f.ShowModal;
+  finally
+    f.Free;
+  end;
+  Refresh;
+  WiredAction(Sender, 'Webimport1Click');
 end;
 
 { ================================================= 第 3 轮：功能子菜单 ====

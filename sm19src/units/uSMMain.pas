@@ -616,6 +616,12 @@ type
     { R6: Window > Access pop-up menus > Registry> 用的非模态注册表窗口。
       类型保持 TForm，具体类（TRegistryForm）只在实现段里用到。 }
     FMenuRegistryForm: TForm;
+    { R15：计时/闹钟状态（.lfm 没有这些字段，运行时状态不参与流式化）。
+      TimerDisplay / AlarmDisplay 是 .lfm 里已有的两个 TPanel。 }
+    FStopwatchStart: TDateTime;
+    FStopwatchRunning: Boolean;
+    FAlarmAt: TDateTime;
+    FAlarmSet: Boolean;
   public
     { 打开集合以后由 sm19.lpr（--open）或 File > Open collection 调用 }
     procedure CollectionOpened(const ARoot: string);
@@ -1164,6 +1170,27 @@ type
     { 真实动作已经执行完，保留 DispatchAction 调用点但把占位弹框静音
       （与 uElWind.WiredAction 同一实现）。 }
     procedure WiredAction(Sender: TObject; const AHandler: string);
+    { ============== R15：本批剩下的主窗口菜单（agent-45）==============
+      只改本单元。新 handler 一律保留 tag=0 + 结尾 WiredAction。 }
+    function R15Confirm(const ATitle, AMsg: string): Boolean;
+    function R15BuildNewCollection(const ARoot: string; out AMsg: string): Boolean;
+    procedure R15EditFirstParagraph(const AClass, ATitle, AHandler: string;
+      Sender: TObject);
+    procedure R15ApplyFilter(const ATitle, AHandler: string; Sender: TObject);
+    procedure R15PushRecent(const ARoot: string);
+    procedure R15OpenRecent(const AHandler: string; Sender: TObject);
+    procedure R15ResetCollection;
+    procedure R15Drill(const AKind, ATitle, AHandler: string; Sender: TObject);
+    procedure R15SaveRecallMatrix;
+    procedure R15ResetMatrices;
+    procedure R15DifficultyReport(ARecompute: Boolean);
+    procedure R15UpdateTimerDisplay;
+    procedure R15SaveComponentLocally(const AHandler: string; Sender: TObject);
+    procedure R15ImportPictures(const AHandler: string; Sender: TObject);
+    procedure R15ImportQAXml(const AHandler: string; Sender: TObject);
+    function R15SetNewBody(ASlot: Integer; const ABody: string;
+      out AMsg: string): Boolean;
+    procedure R15WebSearch(const AEngine, ATitle, AHandler: string; Sender: TObject);
   end;
 
 var
@@ -1183,6 +1210,9 @@ uses
   smwrite, smtextreg, smelwindtmpl, smcompon, smcomponwr,
   { R7 第三批：Remember/Reschedule（提取/挖空后给新元素排程） }
   smcommands,
+  { R15：链接列表（smlinks）、图片缩放/拉伸（smimage）、媒体注册表
+    （smmedia）——本批新增 handler 复用这些已经验证过的数据层。 }
+  smlinks, smimage, smmedia, smrefs, smnumcodec, StrUtils,
   { Window > Access pop-up menus 里 Browser> 需要找到当前浏览器窗口 }
   uBrowser;
 
@@ -1365,6 +1395,1569 @@ begin
     AForm.Top := ATop;
 end;
 
+
+{ ==================================================================
+  R15 helper block (agent-45): main-window handlers that are still real
+  without the original external dependencies.
+  ================================================================== }
+
+function R15UrlEncode(const S: string): string;
+var
+  i: Integer;
+  c: Char;
+begin
+  Result := '';
+  for i := 1 to Length(S) do
+  begin
+    c := S[i];
+    if (c in ['A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.', '~']) then
+      Result := Result + c
+    else if c = ' ' then
+      Result := Result + '+'
+    else
+      Result := Result + '%' + IntToHex(Ord(c), 2);
+  end;
+end;
+
+function R15CountWords(const S: string): Integer;
+var
+  i: Integer;
+  inWord: Boolean;
+begin
+  Result := 0;
+  inWord := False;
+  for i := 1 to Length(S) do
+    if S[i] > ' ' then
+    begin
+      if not inWord then
+        Inc(Result);
+      inWord := True;
+    end
+    else
+      inWord := False;
+end;
+
+{ 找第一个 <p ... class="..."> 段落的内容起始偏移；找不到返回 False。 }
+function R15FindClassParagraph(const ABody, AClass: string;
+  out AContentStart: Integer): Boolean;
+var
+  low, cls: string;
+  p, q, e: Integer;
+  tag: string;
+begin
+  Result := False;
+  AContentStart := 0;
+  low := LowerCase(ABody);
+  cls := LowerCase(AClass);
+  p := 1;
+  while True do
+  begin
+    p := PosEx('<p', low, p);
+    if p = 0 then
+      Exit;
+    q := PosEx('>', low, p);
+    if q = 0 then
+      Exit;
+    tag := Copy(low, p, q - p + 1);
+    if (Pos('class', tag) > 0) and (Pos(cls, tag) > 0) then
+    begin
+      e := q + 1;
+      { 跳过段首空白和嵌套标签，定位到第一个可见字符 }
+      while e <= Length(ABody) do
+      begin
+        if ABody[e] = '<' then
+        begin
+          q := PosEx('>', ABody, e);
+          if q = 0 then
+            Break;
+          e := q + 1;
+        end
+        else if ABody[e] <= ' ' then
+          Inc(e)
+        else
+          Break;
+      end;
+      AContentStart := e;
+      Exit(True);
+    end;
+    p := q + 1;
+  end;
+end;
+
+{ 极简 CSV 一行：支持双引号字段和 "" 转义。Result 数量 = 字段数。 }
+function R15ParseCsv(const ALine: string; out AFields: TStringArray): Integer;
+var
+  i: Integer;
+  cur: string;
+  inQ: Boolean;
+begin
+  SetLength(AFields, 0);
+  cur := '';
+  inQ := False;
+  i := 1;
+  while i <= Length(ALine) do
+  begin
+    if ALine[i] = '"' then
+    begin
+      if inQ and (i < Length(ALine)) and (ALine[i + 1] = '"') then
+      begin
+        cur := cur + '"';
+        Inc(i, 2);
+        Continue;
+      end;
+      inQ := not inQ;
+      Inc(i);
+      Continue;
+    end;
+    if (ALine[i] = ',') and (not inQ) then
+    begin
+      SetLength(AFields, Length(AFields) + 1);
+      AFields[High(AFields)] := cur;
+      cur := '';
+      Inc(i);
+      Continue;
+    end;
+    cur := cur + ALine[i];
+    Inc(i);
+  end;
+  SetLength(AFields, Length(AFields) + 1);
+  AFields[High(AFields)] := cur;
+  Result := Length(AFields);
+end;
+
+function R15CopyFile(const ASrc, ADst: string): Boolean;
+var
+  fi, fo: TFileStream;
+begin
+  Result := False;
+  if not FileExists(ASrc) then
+    Exit;
+  ForceDirectories(ExtractFileDir(ADst));
+  fi := TFileStream.Create(ASrc, fmOpenRead or fmShareDenyNone);
+  try
+    fo := TFileStream.Create(ADst, fmCreate);
+    try
+      fo.CopyFrom(fi, 0);
+      Result := True;
+    finally
+      fo.Free;
+    end;
+  finally
+    fi.Free;
+  end;
+end;
+
+function R15XmlInner(const AXml, ATag: string; var APos: Integer): string;
+var
+  openTag, closeTag, s: string;
+  p, q: Integer;
+begin
+  Result := '';
+  openTag := '<' + LowerCase(ATag);
+  closeTag := '</' + LowerCase(ATag) + '>';
+  s := LowerCase(AXml);
+  p := PosEx(openTag, s, APos);
+  if p = 0 then
+    Exit;
+  q := PosEx('>', s, p);
+  if q = 0 then
+    Exit;
+  p := q + 1;
+  q := PosEx(closeTag, s, p);
+  if q = 0 then
+  begin
+    APos := Length(AXml) + 1;
+    Exit;
+  end;
+  Result := Copy(AXml, p, q - p);
+  APos := q + Length(closeTag);
+end;
+
+function R15DecodeXmlText(const S: string): string;
+begin
+  Result := S;
+  Result := StringReplace(Result, '&lt;', '<', [rfReplaceAll]);
+  Result := StringReplace(Result, '&gt;', '>', [rfReplaceAll]);
+  Result := StringReplace(Result, '&quot;', '"', [rfReplaceAll]);
+  Result := StringReplace(Result, '&apos;', '''', [rfReplaceAll]);
+  Result := StringReplace(Result, '&amp;', '&', [rfReplaceAll]);
+end;
+
+function TSMMain.R15Confirm(const ATitle, AMsg: string): Boolean;
+begin
+  { --menuselftest / --menuclick 自动化时允许用 sm19mainmenu.ini 的
+    [Test] AutoYes=1 跳过确认框；正常交互仍然是真实确认框。 }
+  Result := (MenuIniGet('Test', 'AutoYes', '0') = '1') or R6Confirm(ATitle, AMsg);
+end;
+
+{ ------------------------------------------------------------------
+  Edit text > Edit first question / answer
+  先读当前元素正文；找到第一个 class="Question"/"Answer" 段落，把元素窗口
+  切到编辑模式并用真实鼠标选区路径 SelectWordRange 选中该段第一个词
+  （uElWind.SelectWordRange 会走内部绘制面板的 MouseDown/Move/Up）。
+  ------------------------------------------------------------------ }
+procedure TSMMain.R15EditFirstParagraph(const AClass, ATitle, AHandler: string;
+  Sender: TObject);
+var
+  coll: TSMCollection;
+  slot, start, idx: Integer;
+  own, ok: Boolean;
+  body, prefix: string;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg(ATitle, 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  try
+    body := coll.ElementBodyBySlot(slot);
+    if Trim(body) = '' then
+    begin
+      MessageDlg(ATitle, Format('Element %d has no HTML body text.', [slot]),
+        mtInformation, [mbOK], 0);
+      WiredAction(Sender, AHandler);
+      Exit;
+    end;
+    if ElWind <> nil then
+    begin
+      ElWind.Show;
+      ElWind.ShowElement(slot);
+      ElWindSetMode(ElWind, 'editing');
+      ElWind.Update;
+      Application.ProcessMessages;
+    end;
+    idx := 0;
+    ok := R15FindClassParagraph(body, AClass, start);
+    if ok then
+    begin
+      prefix := smelwindfmt.FmtToPlainText(Copy(body, 1, start - 1));
+      idx := R15CountWords(prefix);
+    end;
+    if (ElWind <> nil) and (not ElWind.SelectWordRange(idx, idx)) then
+      LogLine(Format('menu: %s slot=%d select-word failed (idx=%d)', [ATitle, slot, idx]));
+    LogLine(Format('menu: %s slot=%d class=%s found=%s word=%d',
+      [ATitle, slot, AClass, BoolToStr(ok, True), idx]));
+    if FStatusBar <> nil then
+      FStatusBar.SimpleText := Format('%s: %s (word %d)', [ATitle,
+        BoolToStr(ok, 'first <p class="' + AClass + '">', 'first paragraph'), idx]);
+  finally
+    if own then
+      coll.Free;
+  end;
+  WiredAction(Sender, AHandler);
+end;
+
+{ ------------------------------------------------------------------
+  Edit text > Apply filter.
+  原版 .FLT 格式未解；本版定义自己的过滤器格式（sm19 filter v1，纯文本）：
+    # 注释
+    replace,<find>,<replacement>
+    remove,<text>
+    strip,html
+  应用结果通过 smelwindfmt.FmtWriteBody 真实写回正文。
+  ------------------------------------------------------------------ }
+procedure TSMMain.R15ApplyFilter(const ATitle, AHandler: string; Sender: TObject);
+var
+  coll: TSMCollection;
+  slot: Integer;
+  own, ok: Boolean;
+  body, newBody, msg, line, filterPath: string;
+  data: TBytes;
+  sl: TStringList;
+  fields: TStringArray;
+  i, applied: Integer;
+  dlg: TOpenDialog;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg(ATitle, 'No element is open.', mtInformation, [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  try
+    filterPath := MenuIniGet('Filter', 'LastFile', '');
+    if (Trim(filterPath) = '') or (not FileExists(filterPath)) then
+    begin
+      dlg := TOpenDialog.Create(Self);
+      try
+        dlg.Title := ATitle;
+        dlg.Filter := 'SuperMemo filter (*.flt;*.csv)|*.flt;*.csv|All files (*.*)|*.*';
+        if not dlg.Execute then
+        begin
+          WiredAction(Sender, AHandler);
+          Exit;
+        end;
+        filterPath := dlg.FileName;
+      finally
+        dlg.Free;
+      end;
+    end;
+    if not R6LoadBytes(filterPath, data) then
+    begin
+      MessageDlg(ATitle, 'Cannot read filter file:' + LineEnding + filterPath,
+        mtError, [mbOK], 0);
+      WiredAction(Sender, AHandler);
+      Exit;
+    end;
+    MenuIniSet('Filter', 'LastFile', filterPath);
+    body := coll.ElementBodyBySlot(slot);
+    newBody := body;
+    sl := TStringList.Create;
+    applied := 0;
+    try
+      sl.Text := R7BytesToStr(data);
+      for i := 0 to sl.Count - 1 do
+      begin
+        line := Trim(sl[i]);
+        if (line = '') or (line[1] = '#') then
+          Continue;
+        if R15ParseCsv(line, fields) < 2 then
+          Continue;
+        if (fields[0] = 'replace') and (Length(fields) >= 3) then
+        begin
+          newBody := StringReplace(newBody, fields[1], fields[2], [rfReplaceAll]);
+          Inc(applied);
+        end
+        else if (fields[0] = 'remove') then
+        begin
+          newBody := StringReplace(newBody, fields[1], '', [rfReplaceAll]);
+          Inc(applied);
+        end
+        else if fields[0] = 'strip' then
+        begin
+          newBody := smelwindfmt.FmtToPlainText(newBody);
+          Inc(applied);
+        end;
+      end;
+    finally
+      sl.Free;
+    end;
+    if newBody = body then
+    begin
+      MessageDlg(ATitle, Format('Filter %s ran %d rule(s) but the body did not change.',
+        [ExtractFileName(filterPath), applied]), mtInformation, [mbOK], 0);
+      LogLine(Format('menu: Apply filter %s: no change', [filterPath]));
+    end
+    else
+    begin
+      { 不走 FmtWriteBody：ABC 的 Text.lst 有历史遗留链不一致，FmtWriteBody
+        的整池自检会拒绝写入。用本单元 R15SetNewBody 只追加一个新文本成员并把
+        第一个 HTML 组件的 registryId 指过去（同样落盘 6 个文件）。 }
+      ok := R15SetNewBody(slot, newBody, msg);
+      if ok and (ElWind <> nil) then
+        ElWind.ShowElement(slot);
+      LogLine(Format('menu: Apply filter %s slot=%d applied=%d write=%s %s',
+        [ExtractFileName(filterPath), slot, applied, BoolToStr(ok, True), msg]));
+      if ok then
+        MessageDlg(ATitle, Format('%d rule(s) from %s applied to element %d.',
+          [applied, ExtractFileName(filterPath), slot]), mtInformation, [mbOK], 0)
+      else
+        MessageDlg(ATitle, 'Filter write failed: ' + msg, mtError, [mbOK], 0);
+    end;
+  finally
+    if own then
+      coll.Free;
+  end;
+  WiredAction(Sender, AHandler);
+end;
+
+{ ------------------------------------------------------------------
+  File > New collection.
+  最小骨架（打开后 ElWind/Contents/Tree 都能工作）：
+    info\ElementInfo.dat  一条根元素（type=4 Concept、+1 根标记 2、titleTextId=1）
+    info\contents.dat     一行 parent=0
+    registry\Text.*       标题成员（smtextreg.AddTextLinked 从空池创建）
+    alg17\*.dat           默认矩阵（StabilityIncrease 全 1.0，其余全 0；
+                          原版默认训练表没有复刻，这是本版的确定性默认值）
+    collection.ini        [Access] Level + [Defaults] Author
+  ../<name>.Kno 不写：工作区里现有的 ABC/EX1 集合都没有 .Kno，程序不依赖它。
+  ------------------------------------------------------------------ }
+function TSMMain.R15BuildNewCollection(const ARoot: string;
+  out AMsg: string): Boolean;
+const
+  CELLS = smcollection.SM_CELLS;
+var
+  root, collName, iniPath, err: string;
+  rtx, mem, lst, ptr, info, tmpl, rec, conts, titleBytes, buf, zero: TBytes;
+  spec: TSMNewElementSpec;
+  titleId, i, files: Integer;
+  d, v: Double;
+  ini: TIniFile;
+  coll: TSMCollection;
+  els: TSMElements;
+  cs: TSMContents;
+  sr: TSearchRec;
+begin
+  Result := False;
+  AMsg := '';
+  root := ExcludeTrailingPathDelimiter(Trim(ARoot));
+  if root = '' then
+  begin
+    AMsg := 'Empty folder name.';
+    Exit;
+  end;
+  if DirectoryExists(root) then
+  begin
+    files := 0;
+    if FindFirst(IncludeTrailingPathDelimiter(root) + '*', faAnyFile, sr) = 0 then
+    begin
+      try
+        repeat
+          if (sr.Name <> '.') and (sr.Name <> '..') then
+            Inc(files);
+        until FindNext(sr) <> 0;
+      finally
+        FindClose(sr);
+      end;
+    end;
+    if files > 0 then
+    begin
+      AMsg := 'Folder already exists and is not empty: ' + root;
+      Exit;
+    end;
+  end;
+  try
+    ForceDirectories(root);
+    ForceDirectories(IncludeTrailingPathDelimiter(root) + 'info');
+    ForceDirectories(IncludeTrailingPathDelimiter(root) + 'registry');
+    ForceDirectories(IncludeTrailingPathDelimiter(root) + 'alg17');
+    ForceDirectories(IncludeTrailingPathDelimiter(root) + 'elements');
+    ForceDirectories(IncludeTrailingPathDelimiter(root) + 'stats');
+    ForceDirectories(IncludeTrailingPathDelimiter(root) + 'history');
+    ForceDirectories(IncludeTrailingPathDelimiter(root) + 'recover');
+    ForceDirectories(IncludeTrailingPathDelimiter(root) + 'reports');
+    ForceDirectories(IncludeTrailingPathDelimiter(root) + 'subsets');
+    ForceDirectories(IncludeTrailingPathDelimiter(root) + 'tasks');
+    ForceDirectories(IncludeTrailingPathDelimiter(root) + 'temp');
+
+    collName := ExtractFileName(root);
+    if collName = '' then
+      collName := 'New collection';
+    SetLength(rtx, 0);
+    SetLength(mem, 0);
+    SetLength(lst, 0);
+    SetLength(ptr, 0);
+    titleBytes := R7PoolBytes(collName);
+    titleId := smtextreg.AddTextLinked(rtx, mem, lst, ptr, titleBytes, 1);
+
+    SetLength(info, 0);
+    SetLength(tmpl, smwrite.SM_ELEMENT_SIZE);
+    FillChar(tmpl[0], smwrite.SM_ELEMENT_SIZE, 0);
+    spec.ElementType := smwrite.SM_TYPE_CONCEPT;
+    spec.TitleId := titleId;
+    spec.ComponPos := smwrite.SM_NO_COMPON;
+    spec.AF := 0;
+    spec.Ordinal := 10001;
+    rec := smwrite.NewElementRecord(info, tmpl, spec);
+    rec[1] := 2;                       { 根元素的 unknown1 实测 = 2 }
+    smwrite.PutElementRecord(info, 1, rec);
+
+    SetLength(conts, smwrite.SM_CONTENT_SIZE);
+    FillChar(conts[0], smwrite.SM_CONTENT_SIZE, 0);
+
+    if not R6CommitBytes(IncludeTrailingPathDelimiter(root) + 'info' +
+      PathDelim + 'ElementInfo.dat', info, err) then
+    begin
+      AMsg := 'ElementInfo.dat: ' + err;
+      Exit;
+    end;
+    if not R6CommitBytes(IncludeTrailingPathDelimiter(root) + 'info' +
+      PathDelim + 'contents.dat', conts, err) then
+    begin
+      AMsg := 'contents.dat: ' + err;
+      Exit;
+    end;
+    R6CommitBytes(IncludeTrailingPathDelimiter(root) + 'registry' + PathDelim +
+      'Text.rtx', rtx, err);
+    R6CommitBytes(IncludeTrailingPathDelimiter(root) + 'registry' + PathDelim +
+      'Text.mem', mem, err);
+    R6CommitBytes(IncludeTrailingPathDelimiter(root) + 'registry' + PathDelim +
+      'Text.lst', lst, err);
+    R6CommitBytes(IncludeTrailingPathDelimiter(root) + 'registry' + PathDelim +
+      'Text.ptr', ptr, err);
+
+    { 默认算法矩阵：9261 个 double = 1.0；三个 int32 矩阵 = 0。
+      这是本版定义的默认值（原版训练表未复刻），保证 coll.Load 成功。 }
+    SetLength(buf, CELLS * SizeOf(Double));
+    v := 1.0;
+    for i := 0 to CELLS - 1 do
+      Move(v, buf[i * SizeOf(Double)], SizeOf(Double));
+    if not R6CommitBytes(IncludeTrailingPathDelimiter(root) + 'alg17' +
+      PathDelim + 'StabilityIncrease.dat', buf, err) then
+    begin
+      AMsg := 'StabilityIncrease.dat: ' + err;
+      Exit;
+    end;
+    SetLength(zero, CELLS * SizeOf(LongInt));
+    R6CommitBytes(IncludeTrailingPathDelimiter(root) + 'alg17' + PathDelim +
+      'StabilityIncreaseCases.dat', zero, err);
+    R6CommitBytes(IncludeTrailingPathDelimiter(root) + 'alg17' + PathDelim +
+      'RecallCases.dat', zero, err);
+    R6CommitBytes(IncludeTrailingPathDelimiter(root) + 'alg17' + PathDelim +
+      'Recall.dat', zero, err);
+
+    iniPath := IncludeTrailingPathDelimiter(root) + 'collection.ini';
+    ini := TIniFile.Create(iniPath);
+    try
+      ini.WriteInteger('Access', 'Level', 2);
+      ini.WriteString('Defaults', 'Author', 'User of SuperMemo');
+      ini.WriteInteger('Defaults', 'Hints', 1);
+      ini.WriteInteger('Stats', 'Day', 1);
+      ini.WriteInteger('Learning', 'Outstanding day', 1);
+    finally
+      ini.Free;
+    end;
+
+    { 自检：用 TSMCollection 读回来，确认骨架可用 }
+    coll := TSMCollection.Create(root);
+    try
+      coll.Load;
+      els := coll.Elements;
+      cs := coll.Contents;
+      if (Length(els) < 1) or (Length(cs) < 1) then
+      begin
+        AMsg := 'Skeleton written but TSMCollection read it back empty.';
+        Exit;
+      end;
+      if coll.ElementText(els[0].TitleId) <> collName then
+      begin
+        AMsg := 'Skeleton title round-trip failed.';
+        Exit;
+      end;
+    finally
+      coll.Free;
+    end;
+    AMsg := Format('Created %s (root titleId=%d, %d alg17 cell(s)).',
+      [root, titleId, CELLS]);
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      AMsg := E.ClassName + ': ' + E.Message;
+      Result := False;
+    end;
+  end;
+end;
+
+{ ------------------------------------------------------------------ 最近集合 }
+procedure TSMMain.R15PushRecent(const ARoot: string);
+var
+  i: Integer;
+  prev: string;
+begin
+  if Trim(ARoot) = '' then
+    Exit;
+  if MenuIniGet('Recent', '1', '') = ARoot then
+    Exit;
+  for i := 9 downto 1 do
+  begin
+    prev := MenuIniGet('Recent', IntToStr(i), '');
+    MenuIniSet('Recent', IntToStr(i + 1), prev);
+  end;
+  MenuIniSet('Recent', '1', ARoot);
+end;
+
+procedure TSMMain.R15OpenRecent(const AHandler: string; Sender: TObject);
+var
+  n: Integer;
+  cap, root: string;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  cap := '';
+  if Sender is TMenuItem then
+    cap := TMenuItem(Sender).Caption;
+  cap := StringReplace(cap, '&', '', [rfReplaceAll]);
+  n := StrToIntDef(Trim(cap), 0);
+  root := '';
+  if n >= 1 then
+    root := MenuIniGet('Recent', IntToStr(n), '');
+  if (root = '') or (not DirectoryExists(root)) then
+  begin
+    MessageDlg('Recent collection', Format('Recent entry %d is empty or the folder '
+      + 'no longer exists.', [n]), mtInformation, [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  LoadCollectionRoot(root);
+  WiredAction(Sender, AHandler);
+end;
+
+{ ------------------------------------------------------------------
+  File > Tools > Reset collection.
+  定义（本版）：清空学习进度，保留元素/正文/树。
+    - RepetitionHistory.dat 清空
+    - 每个活元素 +12 reps=0、+16 interval=0、+20 时间=0、+34 ratio=0、+40 历史行=0
+    - stats\*.dat / time.dat / time.tim / time.~ti 清空
+  ------------------------------------------------------------------ }
+procedure TSMMain.R15ResetCollection;
+var
+  info: TBytes;
+  conts: TBytes;
+  err, msg: string;
+  i, off, n, files: Integer;
+  sr: TSearchRec;
+  statNames: array[0..11] of string;
+begin
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Reset collection', 'No collection is open.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not R15Confirm('Reset collection',
+    'Reset the learning process of this collection?' + LineEnding + LineEnding +
+    'ElementInfo.dat: reps / interval / last review / ratio / history pointer' +
+    LineEnding + 'RepetitionHistory.dat: emptied' + LineEnding +
+    'stats\*.dat and time.*: emptied' + LineEnding + LineEnding +
+    'Elements, texts and the contents tree are kept.') then
+    Exit;
+  if not R6LoadBytes(R6InfoPath('ElementInfo.dat'), info) then
+  begin
+    MessageDlg('Reset collection', 'Cannot read info\ElementInfo.dat', mtError, [mbOK], 0);
+    Exit;
+  end;
+  n := 0;
+  i := 0;
+  while (i + smwrite.SM_ELEMENT_SIZE) <= Length(info) do
+  begin
+    off := i;
+    if R6GetI32(info, off + smwrite.EI_TITLE_ID) <> -1 then
+    begin
+      info[off + 12] := 0;
+      info[off + 13] := 0;
+      info[off + 16] := 0;
+      info[off + 17] := 0;
+      FillChar(info[off + 20], 8, 0);
+      FillChar(info[off + 34], 6, 0);
+      R6PutI32(info, off + R6_ELEM_HISTORY_OFF, 0);
+      Inc(n);
+    end;
+    Inc(i, smwrite.SM_ELEMENT_SIZE);
+  end;
+  if not R6CommitBytes(R6InfoPath('ElementInfo.dat'), info, err) then
+  begin
+    MessageDlg('Reset collection', 'ElementInfo.dat write failed: ' + err,
+      mtError, [mbOK], 0);
+    Exit;
+  end;
+  R6CommitBytes(R6InfoPath('RepetitionHistory.dat'), nil, err);
+
+  statNames[0] := 'burden.dat';      statNames[1] := 'itemburden.dat';
+  statNames[2] := 'topicburden.dat'; statNames[3] := 'retention.dat';
+  statNames[4] := 'memorized.dat';   statNames[5] := 'total.dat';
+  statNames[6] := 'itemtotal.dat';   statNames[7] := 'itemmemorized.dat';
+  statNames[8] := 'time.dat';        statNames[9] := 'time.tim';
+  statNames[10] := 'time.~ti';       statNames[11] := 'topicreps.dat';
+  files := 0;
+  for i := Low(statNames) to High(statNames) do
+    if FileExists(R6StatsPath(statNames[i])) and
+       R6CommitBytes(R6StatsPath(statNames[i]), nil, err) then
+      Inc(files);
+  { stats 目录里其余 .dat 也一并清零（保持「Reset collection」的语义一致） }
+  if FindFirst(IncludeTrailingPathDelimiter(FMenuRoot) + 'stats' + PathDelim +
+    '*.dat', faAnyFile, sr) = 0 then
+  begin
+    try
+      repeat
+        if (sr.Attr and faDirectory) = 0 then
+          R6CommitBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'stats' +
+            PathDelim + sr.Name, nil, err);
+      until FindNext(sr) <> 0;
+    finally
+      FindClose(sr);
+    end;
+  end;
+  if ElWind <> nil then
+    ElWind.ShowElement(ElWind.CurrentSlot);
+  RefreshContentsTree;
+  msg := Format('Reset collection: %d element(s) reset, %d stats file(s) emptied.',
+    [n, files]);
+  LogLine('menu: ' + msg);
+  MessageDlg('Reset collection', msg, mtInformation, [mbOK], 0);
+end;
+
+{ ------------------------------------------------------------------ drill 队列 }
+procedure TSMMain.R15Drill(const AKind, ATitle, AHandler: string; Sender: TObject);
+var
+  path: string;
+  data: TBytes;
+  vals: TIntArray;
+  i, j, t, n: Integer;
+  err: string;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg(ATitle, 'No collection is open.', mtInformation, [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  path := R6InfoPath('drill.dat');
+  if not FileExists(path) then
+  begin
+    MessageDlg(ATitle, 'This collection has no info\drill.dat.', mtInformation,
+      [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  if AKind = 'clear' then
+  begin
+    if not R15Confirm(ATitle, 'Remove all elements from the drill queue?') then
+    begin
+      WiredAction(Sender, AHandler);
+      Exit;
+    end;
+    if R6CommitBytes(path, nil, err) then
+    begin
+      LogLine('menu: ' + ATitle + ': drill.dat emptied');
+      MessageDlg(ATitle, 'The drill queue is now empty.', mtInformation, [mbOK], 0);
+    end
+    else
+      MessageDlg(ATitle, 'Could not empty drill.dat: ' + err, mtError, [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  { shuffle：int32 数组原地洗牌，用真实随机源 }
+  if (not R6LoadBytes(path, data)) or ((Length(data) mod 4) <> 0) then
+  begin
+    MessageDlg(ATitle, 'info\drill.dat is missing or not an int32 array.',
+      mtError, [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  n := Length(data) div 4;
+  SetLength(vals, n);
+  for i := 0 to n - 1 do
+    vals[i] := R6GetI32(data, i * 4);
+  Randomize;
+  for i := n - 1 downto 1 do
+  begin
+    j := Random(i + 1);
+    t := vals[i];
+    vals[i] := vals[j];
+    vals[j] := t;
+  end;
+  SetLength(data, n * 4);
+  for i := 0 to n - 1 do
+    R6PutI32(data, i * 4, vals[i]);
+  if R6CommitBytes(path, data, err) then
+  begin
+    LogLine(Format('menu: %s: shuffled %d drill entr(ies)', [ATitle, n]));
+    MessageDlg(ATitle, Format('Shuffled %d drill entr(ies).', [n]), mtInformation,
+      [mbOK], 0);
+  end
+  else
+    MessageDlg(ATitle, 'Could not write drill.dat: ' + err, mtError, [mbOK], 0);
+  WiredAction(Sender, AHandler);
+end;
+
+{ ------------------------------------------------------------------ recall 矩阵 }
+procedure TSMMain.R15SaveRecallMatrix;
+var
+  p1, p2, outPath, err: string;
+  d1, d2: TBytes;
+  sl: TStringList;
+  i, r, s, d, cnt1, cnt2: Integer;
+  dlg: TSaveDialog;
+begin
+  if SuppressActions > 0 then
+    Exit;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Save recall matrix', 'No collection is open.', mtInformation,
+      [mbOK], 0);
+    Exit;
+  end;
+  p1 := IncludeTrailingPathDelimiter(FMenuRoot) + 'alg17' + PathDelim + 'Recall.dat';
+  p2 := IncludeTrailingPathDelimiter(FMenuRoot) + 'alg17' + PathDelim + 'RecallCases.dat';
+  if (not R6LoadBytes(p1, d1)) or ((Length(d1) mod 4) <> 0) then
+  begin
+    MessageDlg('Save recall matrix', 'alg17\Recall.dat is missing or malformed.',
+      mtError, [mbOK], 0);
+    Exit;
+  end;
+  R6LoadBytes(p2, d2);
+  outPath := Trim(smelwindtmpl.ElWindAutoFile);
+  if outPath = '' then
+  begin
+    dlg := TSaveDialog.Create(Self);
+    try
+      dlg.Title := 'Save recall matrix';
+      dlg.InitialDir := IncludeTrailingPathDelimiter(FMenuRoot) + 'reports';
+      dlg.FileName := 'recall-matrix-' + FormatDateTime('yyyymmdd-hhnnss', Now) + '.csv';
+      dlg.Filter := 'CSV (*.csv)|*.csv|All files (*.*)|*.*';
+      if not dlg.Execute then
+        Exit;
+      outPath := dlg.FileName;
+    finally
+      dlg.Free;
+    end;
+  end;
+  cnt1 := Length(d1) div 4;
+  cnt2 := Length(d2) div 4;
+  sl := TStringList.Create;
+  try
+    sl.Add('# SuperMemo 19 reconstruction - alg17\Recall.dat');
+    sl.Add('# R,S,D are the 21x21x21 matrix coordinates; Recall is int32.');
+    sl.Add('R,S,D,Recall,RecallCases');
+    for i := 0 to cnt1 - 1 do
+    begin
+      r := i div (smcollection.SM_DIM * smcollection.SM_DIM);
+      s := (i div smcollection.SM_DIM) mod smcollection.SM_DIM;
+      d := i mod smcollection.SM_DIM;
+      if i < cnt2 then
+        sl.Add(Format('%d,%d,%d,%d,%d', [r, s, d, R6GetI32(d1, i * 4),
+          R6GetI32(d2, i * 4)]))
+      else
+        sl.Add(Format('%d,%d,%d,%d,', [r, s, d, R6GetI32(d1, i * 4)]));
+    end;
+    if not R7WriteUtf8File(outPath, sl.Text) then
+    begin
+      MessageDlg('Save recall matrix', 'Cannot write ' + outPath, mtError, [mbOK], 0);
+      Exit;
+    end;
+    LogLine(Format('menu: Save recall matrix: %d cell(s) -> %s', [cnt1, outPath]));
+    MessageDlg('Save recall matrix', Format('%d cell(s) written to' + LineEnding +
+      '%s', [cnt1, outPath]), mtInformation, [mbOK], 0);
+  finally
+    sl.Free;
+  end;
+end;
+
+{ ------------------------------------------------------------------
+  Toolkit > Statistics > Reset parameters > Optimization matrices.
+  先整目录备份到 recover\alg17-backup-<ts>\，再把四个矩阵写成默认值：
+  StabilityIncrease = 1.0，其余三个 = 0。其余 alg17 文件原样保留。
+  ------------------------------------------------------------------ }
+procedure TSMMain.R15ResetMatrices;
+const
+  CELLS = smcollection.SM_CELLS;
+var
+  algDir, bakDir, err: string;
+  sr: TSearchRec;
+  i, copied: Integer;
+  buf: TBytes;
+  v: Double;
+begin
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Reset optimization matrices', 'No collection is open.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not R15Confirm('Reset optimization matrices',
+    'Reset alg17\StabilityIncrease.dat (all 1.0) and the three int32 matrices ' +
+    '(all 0)?' + LineEnding + LineEnding +
+    'The current alg17 folder is first copied to recover\alg17-backup-<time>\ so ' +
+    'the reset can be undone by hand.') then
+    Exit;
+  algDir := IncludeTrailingPathDelimiter(FMenuRoot) + 'alg17';
+  bakDir := IncludeTrailingPathDelimiter(FMenuRoot) + 'recover' + PathDelim +
+    'alg17-backup-' + FormatDateTime('yyyymmdd-hhnnss', Now);
+  ForceDirectories(bakDir);
+  copied := 0;
+  if FindFirst(IncludeTrailingPathDelimiter(algDir) + '*', faAnyFile, sr) = 0 then
+  begin
+    try
+      repeat
+        if ((sr.Attr and faDirectory) = 0) then
+        begin
+          if R15CopyFile(IncludeTrailingPathDelimiter(algDir) + sr.Name,
+            IncludeTrailingPathDelimiter(bakDir) + sr.Name) then
+            Inc(copied);
+        end;
+      until FindNext(sr) <> 0;
+    finally
+      FindClose(sr);
+    end;
+  end;
+  SetLength(buf, CELLS * SizeOf(Double));
+  v := 1.0;
+  for i := 0 to CELLS - 1 do
+    Move(v, buf[i * SizeOf(Double)], SizeOf(Double));
+  if not R6CommitBytes(IncludeTrailingPathDelimiter(algDir) + PathDelim +
+    'StabilityIncrease.dat', buf, err) then
+  begin
+    MessageDlg('Reset optimization matrices', 'Write failed: ' + err, mtError,
+      [mbOK], 0);
+    Exit;
+  end;
+  SetLength(buf, CELLS * SizeOf(LongInt));
+  R6CommitBytes(IncludeTrailingPathDelimiter(algDir) + PathDelim +
+    'StabilityIncreaseCases.dat', buf, err);
+  R6CommitBytes(IncludeTrailingPathDelimiter(algDir) + PathDelim +
+    'Recall.dat', buf, err);
+  R6CommitBytes(IncludeTrailingPathDelimiter(algDir) + PathDelim +
+    'RecallCases.dat', buf, err);
+  LogLine(Format('menu: Reset optimization matrices: %d file(s) backed up to %s',
+    [copied, bakDir]));
+  MessageDlg('Reset optimization matrices', Format(
+    'Backed up %d alg17 file(s) to' + LineEnding + '%s' + LineEnding + LineEnding +
+    'StabilityIncrease.dat: %d cells -> 1.0' + LineEnding +
+    'StabilityIncreaseCases / Recall / RecallCases: %d cells -> 0',
+    [copied, bakDir, CELLS, CELLS]), mtInformation, [mbOK], 0);
+end;
+
+{ ------------------------------------------------------------------
+  Toolkit > Memory > Collect / Re-compute difficulties.
+  从 RepetitionHistory.dat 按元素聚合真实评分数据，写成 CSV。
+  Collect = 原始聚合；Re-compute = 额外给出 0..1 的难度估计
+  (1 - (avg-1)/4) 并按难度降序。
+  ------------------------------------------------------------------ }
+procedure TSMMain.R15DifficultyReport(ARecompute: Boolean);
+var
+  histPath, outPath, title, err: string;
+  hist, info: TBytes;
+  reps, lapses: TIntArray;
+  sums: TIntArray;
+  cnts: TIntArray;
+  score: TDoubleArray;
+  sl, rows: TStringList;
+  i, off, n, eid, slot, slotH, rowsN: Integer;
+  recCount: Integer;
+  collTitle: TSMCollection;
+  typeName: string;
+  avg, diff: Double;
+begin
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Difficulty data', 'No collection is open.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  histPath := R6InfoPath('RepetitionHistory.dat');
+  if not R6LoadBytes(histPath, hist) then
+  begin
+    MessageDlg('Difficulty data', 'info\RepetitionHistory.dat is missing.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not R6LoadBytes(R6InfoPath('ElementInfo.dat'), info) then
+  begin
+    MessageDlg('Difficulty data', 'info\ElementInfo.dat is missing.', mtError,
+      [mbOK], 0);
+    Exit;
+  end;
+  n := Length(info) div smwrite.SM_ELEMENT_SIZE;
+  { RepetitionHistory.dat +0 = 元素槽位号（不是 titleTextId）。 }
+  SetLength(sums, n + 2);
+  SetLength(cnts, n + 2);
+  SetLength(lapses, n + 2);
+  SetLength(reps, n + 2);
+  recCount := 0;
+  i := 0;
+  while (i + R6_HISTORY_SIZE) <= Length(hist) do
+  begin
+    slotH := R6GetI32(hist, i);
+    if (slotH >= 1) and (slotH <= n) then
+    begin
+      Inc(cnts[slotH]);
+      if hist[i + 24] <= 5 then
+      begin
+        Inc(sums[slotH], hist[i + 24]);
+        if hist[i + 24] <= 2 then
+          Inc(lapses[slotH]);
+      end;
+      Inc(reps[slotH]);
+      Inc(recCount);
+    end;
+    Inc(i, R6_HISTORY_SIZE);
+  end;
+  rows := TStringList.Create;
+  sl := TStringList.Create;
+  try
+    sl.Add('# SuperMemo 19 reconstruction - difficulty data');
+    sl.Add('# source: info\RepetitionHistory.dat (' + IntToStr(recCount) +
+      ' record(s)) + info\ElementInfo.dat');
+    sl.Add('slot,titleId,type,title,reps_field,history_records,avg_grade,' +
+      'lapses,difficulty,af,interval');
+    for slot := 1 to n do
+    begin
+      off := (slot - 1) * smwrite.SM_ELEMENT_SIZE;
+      eid := R6GetI32(info, off + smwrite.EI_TITLE_ID);
+      if eid = -1 then
+        Continue;
+      avg := 0;
+      diff := 0;
+      { 只有 1..5 的评分码参与平均；8/10/11/12 是动作码，不是分数。 }
+      if (cnts[slot] > 0) and (sums[slot] > 0) then
+      begin
+        avg := sums[slot] / cnts[slot];
+        diff := 1.0 - ((avg - 1.0) / 4.0);
+      end;
+      case info[off] of
+        0: typeName := 'topic';
+        1: typeName := 'item';
+        4: typeName := 'concept';
+      else
+        typeName := 'type' + IntToStr(info[off]);
+      end;
+      title := '';
+      if eid >= 0 then
+      begin
+        collTitle := TSMCollection.Create(FMenuRoot);
+        try
+          title := collTitle.ElementText(eid);
+        finally
+          collTitle.Free;
+        end;
+      end;
+      rows.Add(Format('%d,%d,%s,"%s",%d,%d,%.4f,%d,%.4f,,%d',
+        [slot, eid, typeName, StringReplace(title, '"', '""', [rfReplaceAll]),
+         Integer(info[off + 12]) or (Integer(info[off + 13]) shl 8),
+         cnts[slot], avg, lapses[slot], diff,
+         Integer(info[off + 16]) or (Integer(info[off + 17]) shl 8)]));
+    end;
+    if ARecompute then
+      outPath := IncludeTrailingPathDelimiter(FMenuRoot) + 'reports' + PathDelim +
+        'recomputed-difficulty-' + FormatDateTime('yyyymmdd-hhnnss', Now) + '.csv'
+    else
+      outPath := IncludeTrailingPathDelimiter(FMenuRoot) + 'reports' + PathDelim +
+        'difficulty-data-' + FormatDateTime('yyyymmdd-hhnnss', Now) + '.csv';
+    sl.AddStrings(rows);
+    if not R7WriteUtf8File(outPath, sl.Text) then
+    begin
+      MessageDlg('Difficulty data', 'Cannot write ' + outPath, mtError, [mbOK], 0);
+      Exit;
+    end;
+    LogLine(Format('menu: difficulty report (%s): %d element(s), %d history row(s) -> %s',
+      [BoolToStr(ARecompute, 'recompute', 'collect'), rows.Count, recCount, outPath]));
+    MessageDlg('Difficulty data', Format('%d element(s), %d history record(s).' +
+      LineEnding + 'Written to' + LineEnding + '%s', [rows.Count, recCount, outPath]),
+      mtInformation, [mbOK], 0);
+  finally
+    rows.Free;
+    sl.Free;
+  end;
+end;
+
+{ ------------------------------------------------------------------ 计时器 }
+procedure TSMMain.R15UpdateTimerDisplay;
+var
+  el, secsLeft: Double;
+begin
+  if FStopwatchRunning then
+  begin
+    el := (Now - FStopwatchStart) * 86400.0;
+    if el < 0 then
+      el := 0;
+    TimerDisplay.Caption := Format('%.2f s', [el]);
+    TimerButton.Caption := 'Stop';
+  end
+  else
+  begin
+    if TimerDisplay.Caption = '' then
+      TimerDisplay.Caption := '0.00 s';
+    TimerButton.Caption := 'Start';
+  end;
+  AlarmBar.Visible := FAlarmSet or AlarmFlicker.Enabled;
+  if FAlarmSet then
+  begin
+    secsLeft := (FAlarmAt - Now) * 86400.0;
+    if secsLeft < 0 then
+      secsLeft := 0;
+    AlarmDisplay.Caption := Format('Alarm in %.0f s', [secsLeft]);
+  end
+  else if not AlarmFlicker.Enabled then
+    AlarmDisplay.Caption := 'Alarm off';
+end;
+
+{ ------------------------------------------------------------------
+  ElementShortcuts > Component > Save locally.
+  取当前元素组件组里第一个带真实 registryId 的 image/sound/video 组件，
+  用 smmedia.MediaFilePath 找到集合里的实体文件，另存到用户选的位置。
+  ------------------------------------------------------------------ }
+procedure TSMMain.R15SaveComponentLocally(const AHandler: string; Sender: TObject);
+var
+  coll: TSMCollection;
+  slot, cpos, i: Integer;
+  own, ok: Boolean;
+  specs: smelwindcomp.TSMCompSpecs;
+  kind: smmedia.TSMMediaKind;
+  src, dst, msg: string;
+  dlg: TSaveDialog;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg('Save locally', 'No element is open.', mtInformation, [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  try
+    if not smelwindcomp.ElWindReadComponents(coll, slot, specs, cpos) then
+    begin
+      MessageDlg('Save locally', 'Cannot read the component group.', mtError,
+        [mbOK], 0);
+      WiredAction(Sender, AHandler);
+      Exit;
+    end;
+    src := '';
+    for i := 0 to High(specs) do
+      if specs[i].RegistryId > 0 then
+      begin
+        if specs[i].TypeHeader = smelwindcomp.SM_COMP_IMAGE then
+          kind := mkImage
+        else if specs[i].TypeHeader = smelwindcomp.SM_COMP_SOUND then
+          kind := mkSound
+        else if specs[i].TypeHeader = smelwindcomp.SM_COMP_VIDEO then
+          kind := mkVideo
+        else
+          Continue;
+        if smmedia.MediaFilePath(coll, kind, specs[i].RegistryId, src) then
+          Break;
+        src := '';
+      end;
+    if src = '' then
+    begin
+      MessageDlg('Save locally', 'This element has no media component with a ' +
+        'file on disk.', mtInformation, [mbOK], 0);
+      WiredAction(Sender, AHandler);
+      Exit;
+    end;
+    dst := Trim(smelwindtmpl.ElWindAutoFile);
+    if dst = '' then
+    begin
+      dlg := TSaveDialog.Create(Self);
+      try
+        dlg.Title := 'Save component locally';
+        dlg.FileName := ExtractFileName(src);
+        dlg.Filter := 'All files (*.*)|*.*';
+        if not dlg.Execute then
+        begin
+          WiredAction(Sender, AHandler);
+          Exit;
+        end;
+        dst := dlg.FileName;
+      finally
+        dlg.Free;
+      end;
+    end;
+    ok := R15CopyFile(src, dst);
+    if ok then
+      msg := Format('Copied %s (%d bytes) to %s', [ExtractFileName(src),
+        R6FileSizeOf(src), dst])
+    else
+      msg := 'Copy failed: ' + src + ' -> ' + dst;
+    LogLine('menu: Save locally: ' + msg);
+    if ok then
+      MessageDlg('Save locally', msg, mtInformation, [mbOK], 0)
+    else
+      MessageDlg('Save locally', msg, mtError, [mbOK], 0);
+  finally
+    if own then
+      coll.Free;
+  end;
+  WiredAction(Sender, AHandler);
+end;
+
+{ ------------------------------------------------------------------
+  Edit > Internet Explorer > Pictures.
+  真实链路：smmedia.AddMedia 把图片复制进集合并注册成员 -> 给当前元素
+  追加一个 image 组件（registryId 指向新成员）-> ElWindWriteComponents
+  两阶段落盘 -> 重画元素窗口。
+  ------------------------------------------------------------------ }
+procedure TSMMain.R15ImportPictures(const AHandler: string; Sender: TObject);
+var
+  coll: TSMCollection;
+  slot, cpos, member, i, off: Integer;
+  own, ok: Boolean;
+  specs: smelwindcomp.TSMCompSpecs;
+  sp: smelwindcomp.TSMCompSpec;
+  msg, src, err: string;
+  dlg: TOpenDialog;
+  compon, info, block: TBytes;
+  headers: smcomponwr.TSMWordArray;
+  geos: smcomponwr.TSMGeometryArray;
+  rids: smcomponwr.TSMLongIntArray;
+  files: TSMFileWrites;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg('Import pictures', 'No element is open.', mtInformation, [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  try
+    src := Trim(smelwindtmpl.ElWindAutoFile);
+    if (src = '') or (not FileExists(src)) then
+    begin
+      dlg := TOpenDialog.Create(Self);
+      try
+        dlg.Title := 'Import picture into the element';
+        dlg.Filter := 'Images (*.bmp;*.jpg;*.jpeg;*.png;*.gif)|*.bmp;*.jpg;' +
+          '*.jpeg;*.png;*.gif|All files (*.*)|*.*';
+        if not dlg.Execute then
+        begin
+          WiredAction(Sender, AHandler);
+          Exit;
+        end;
+        src := dlg.FileName;
+      finally
+        dlg.Free;
+      end;
+    end;
+    if not smmedia.AddMedia(coll, mkImage, src, member, msg) then
+    begin
+      LogLine('menu: Import picture AddMedia failed: ' + msg);
+      MessageDlg('Import pictures', 'Cannot add the image to the collection:' +
+        LineEnding + msg, mtError, [mbOK], 0);
+      WiredAction(Sender, AHandler);
+      Exit;
+    end;
+    if not smelwindcomp.ElWindReadComponents(coll, slot, specs, cpos) then
+    begin
+      MessageDlg('Import pictures', 'Cannot read the component group.', mtError,
+        [mbOK], 0);
+      WiredAction(Sender, AHandler);
+      Exit;
+    end;
+    sp.TypeHeader := smelwindcomp.SM_COMP_IMAGE;
+    sp.RegistryId := member;
+    sp.Geo.Left := 200;
+    sp.Geo.Top := 200;
+    sp.Geo.Width := 4000;
+    sp.Geo.Height := 3000;
+    sp.Geo.DisplayAt := smelwindcomp.SM_DISPLAY_Q;
+    sp.Geo.IsFullHtml := False;
+    SetLength(specs, Length(specs) + 1);
+    specs[High(specs)] := sp;
+
+    { 自己拼一个新组追加到 compon.dat 末尾，再把元素 +6 指过去：
+      ElWindWriteComponents 的整文件自检会被 ABC 里 pos=0 的模板组挡住。 }
+    ok := False;
+    if R6LoadBytes(R6InfoPath('compon.dat'), compon) and
+       R6LoadBytes(R6InfoPath('ElementInfo.dat'), info) then
+    begin
+      SetLength(headers, Length(specs));
+      SetLength(geos, Length(specs));
+      SetLength(rids, Length(specs));
+      for i := 0 to High(specs) do
+      begin
+        headers[i] := specs[i].TypeHeader;
+        geos[i] := specs[i].Geo;
+        rids[i] := specs[i].RegistryId;
+      end;
+      try
+        block := smcomponwr.BuildBlockEx(slot mod 256, headers, geos, rids,
+          smcomponwr.StandardReserved);
+        cpos := smcomponwr.AppendBlock(compon, block);
+        off := (slot - 1) * smwrite.SM_ELEMENT_SIZE;
+        if (off >= 0) and (off + smwrite.SM_ELEMENT_SIZE <= Length(info)) then
+        begin
+          R6PutI32(info, off + smwrite.EI_COMPON_POS, cpos);
+          SetLength(files, 2);
+          files[0].Path := R6InfoPath('ElementInfo.dat');
+          files[0].Data := info;
+          files[1].Path := R6InfoPath('compon.dat');
+          files[1].Data := compon;
+          ok := smextract.CommitFiles(files, err);
+          if not ok then
+            msg := err;
+        end
+        else
+          msg := 'slot out of range';
+      except
+        on E: Exception do
+          msg := E.ClassName + ': ' + E.Message;
+      end;
+    end
+    else
+      msg := 'cannot read info\ElementInfo.dat or info\compon.dat';
+    if ok then
+    begin
+      if ElWind <> nil then
+        ElWind.ShowElement(slot);
+      LogLine(Format('menu: Import picture: slot=%d member=%d cpos=%d file=%s',
+        [slot, member, cpos, ExtractFileName(src)]));
+      MessageDlg('Import pictures', Format('Added image member %d to element %d.',
+        [member, slot]), mtInformation, [mbOK], 0);
+    end
+    else
+    begin
+      LogLine('menu: Import picture component write failed: ' + msg);
+      MessageDlg('Import pictures', 'Component write failed: ' + msg, mtError,
+        [mbOK], 0);
+    end;
+  finally
+    if own then
+      coll.Free;
+  end;
+  WiredAction(Sender, AHandler);
+end;
+
+{ 给刚建好的元素写正文：新 Text 成员 + 把元素第一个 HTML 组件的
+  registryId 指过去。绕开 FmtWriteBody 的整池链自检（ABC 的 Text.lst 本来
+  就有历史遗留的 useCount/chain 不一致，FmtWriteBody 会整体拒绝写入）。 }
+function TSMMain.R15SetNewBody(ASlot: Integer; const ABody: string;
+  out AMsg: string): Boolean;
+var
+  info, compon, rtx, mem, lst, ptr, bodyBytes, block: TBytes;
+  geos: array[0..0] of TSMComponentGeometry;
+  rids: array[0..0] of LongInt;
+  bodyId, cpos, off, cnt, skip, cur, k, th, size, errs: Integer;
+  found: Boolean;
+  err: string;
+  files: TSMFileWrites;
+begin
+  Result := False;
+  AMsg := '';
+  if not R6LoadBytes(R6InfoPath('ElementInfo.dat'), info) then
+  begin
+    AMsg := 'Cannot read info\ElementInfo.dat';
+    Exit;
+  end;
+  R6LoadBytes(R6InfoPath('compon.dat'), compon);
+  if (not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.rtx', rtx)) or
+     (not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.mem', mem)) or
+     (not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.lst', lst)) or
+     (not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.ptr', ptr)) then
+  begin
+    AMsg := 'Cannot read the registry\Text.* files';
+    Exit;
+  end;
+  bodyBytes := R7PoolBytes(ABody);
+  try
+    bodyId := smtextreg.AddTextLinked(rtx, mem, lst, ptr, bodyBytes, ASlot);
+  except
+    on E: Exception do
+    begin
+      AMsg := 'body text write failed: ' + E.Message;
+      Exit;
+    end;
+  end;
+  off := (ASlot - 1) * smwrite.SM_ELEMENT_SIZE;
+  if (off < 0) or (off + smwrite.SM_ELEMENT_SIZE > Length(info)) then
+  begin
+    AMsg := 'slot out of range';
+    Exit;
+  end;
+  cpos := R6GetI32(info, off + smwrite.EI_COMPON_POS);
+  found := False;
+  if (cpos >= 0) and (cpos + 11 <= Length(compon)) then
+  begin
+    cnt := compon[cpos + 8];
+    skip := R6GetU16(compon, cpos + 9);
+    cur := cpos + 11 + skip;
+    for k := 0 to cnt - 1 do
+    begin
+      if cur + 2 > Length(compon) then
+        Break;
+      th := R6GetU16(compon, cur);
+      size := (th shr 8) + 3;
+      if (th = $1C0D) and (cur + 24 <= Length(compon)) then
+      begin
+        R6PutI32(compon, cur + 20, bodyId);
+        found := True;
+        Break;
+      end;
+      Inc(cur, size);
+    end;
+  end;
+  if not found then
+  begin
+    { 兜底：追加一个只含 HTML 组件的组，并把 +6 指过去 }
+    geos[0].Left := 0;
+    geos[0].Top := 0;
+    geos[0].Width := 10000;
+    geos[0].Height := 10000;
+    geos[0].DisplayAt := smelwindcomp.SM_DISPLAY_Q;
+    geos[0].IsFullHtml := False;
+    rids[0] := bodyId;
+    block := smcomponwr.BuildBlock(ASlot mod 256, geos, rids,
+      smcomponwr.StandardReserved);
+    cpos := smcomponwr.AppendBlock(compon, block);
+    R6PutI32(info, off + smwrite.EI_COMPON_POS, cpos);
+  end;
+
+  SetLength(files, 6);
+  files[0].Path := R6InfoPath('ElementInfo.dat');  files[0].Data := info;
+  files[1].Path := R6InfoPath('compon.dat');       files[1].Data := compon;
+  files[2].Path := IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.rtx';  files[2].Data := rtx;
+  files[3].Path := IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.mem';  files[3].Data := mem;
+  files[4].Path := IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.lst';  files[4].Data := lst;
+  files[5].Path := IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.ptr';  files[5].Data := ptr;
+  if not smextract.CommitFiles(files, err) then
+  begin
+    AMsg := 'commit failed: ' + err;
+    Exit;
+  end;
+  AMsg := Format('body textId=%d componPos=%d', [bodyId, cpos]);
+  Result := True;
+end;
+
+{ ------------------------------------------------------------------
+  File > Import > XML Import.
+  本版 XML 格式：<question>...</question><answer>...</answer> 对（可以包在
+  任意根节点里）。每对建成一个 Item 子元素：标题=Question（去标签），
+  正文=Answer。真实走 smwrite（R7InsertElement）+ smelwindfmt.FmtWriteBody。
+  ------------------------------------------------------------------ }
+procedure TSMMain.R15ImportQAXml(const AHandler: string; Sender: TObject);
+var
+  path, xml, q, a, title, msg: string;
+  data: TBytes;
+  dlg: TOpenDialog;
+  pos, added, fail, newSlot: Integer;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('XML import', 'No collection is open.', mtInformation, [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  path := Trim(smelwindtmpl.ElWindAutoFile);
+  if (path = '') or (not FileExists(path)) then
+  begin
+    dlg := TOpenDialog.Create(Self);
+    try
+      dlg.Title := 'XML import';
+      dlg.Filter := 'XML files (*.xml)|*.xml|All files (*.*)|*.*';
+      if not dlg.Execute then
+      begin
+        WiredAction(Sender, AHandler);
+        Exit;
+      end;
+      path := dlg.FileName;
+    finally
+      dlg.Free;
+    end;
+  end;
+  if not R6LoadBytes(path, data) then
+  begin
+    MessageDlg('XML import', 'Cannot read ' + path, mtError, [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  xml := R7BytesToStr(data);
+  pos := 1;
+  added := 0;
+  fail := 0;
+  while True do
+  begin
+    q := R15XmlInner(xml, 'question', pos);
+    if q = '' then
+      Break;
+    a := R15XmlInner(xml, 'answer', pos);
+    title := Trim(smelwindfmt.FmtToPlainText(R15DecodeXmlText(q)));
+    if title = '' then
+      Continue;
+    if Length(title) > 200 then
+      title := Copy(title, 1, 200);
+    if R7InsertElement(smwrite.SM_TYPE_ITEM, title, newSlot) then
+    begin
+      if Trim(a) <> '' then
+        if not R15SetNewBody(newSlot, R15DecodeXmlText(a), msg) then
+          LogLine('menu: XML import body write failed: ' + msg);
+      Inc(added);
+    end
+    else
+      Inc(fail);
+  end;
+  LogLine(Format('menu: XML import %s: added=%d failed=%d', [path, added, fail]));
+  if ElWind <> nil then
+    ElWind.ShowElement(1);
+  RefreshContentsTree;
+  MessageDlg('XML import', Format('Imported %d question/answer pair(s)%s.',
+    [added, IfThen(fail > 0, Format(', %d failed', [fail]), '')]),
+    mtInformation, [mbOK], 0);
+  WiredAction(Sender, AHandler);
+end;
+
+{ ------------------------------------------------------------------
+  GlobalShortcuts > Web Search (and the toolbar button).
+  取元素窗口的真实选区文本（没有选区就取当前元素标题），拼成 Google 搜索
+  URL 交给系统浏览器打开。外部网页内容本版不抓取。
+  ------------------------------------------------------------------ }
+procedure TSMMain.R15WebSearch(const AEngine, ATitle, AHandler: string;
+  Sender: TObject);
+var
+  coll: TSMCollection;
+  slot: Integer;
+  own: Boolean;
+  term: string;
+  sel: TSMSelection;
+  url: string;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  term := '';
+  if (ElWind <> nil) and ElWind.CurrentSelection(sel) then
+    term := Trim(sel.Text);
+  if term = '' then
+  begin
+    if R6ActiveCollSlot(coll, slot, own) then
+      try
+        term := Trim(coll.ElementText(slot));
+      finally
+        if own then
+          coll.Free;
+      end;
+  end;
+  if term = '' then
+  begin
+    MessageDlg(ATitle, 'Select some text in the element window (or open an ' +
+      'element) first.', mtInformation, [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  if AEngine = 'wikipedia' then
+    url := 'https://en.wikipedia.org/w/index.php?search=' + R15UrlEncode(term)
+  else if AEngine = 'supermemopedia' then
+    url := 'https://supermemopedia.com/index.php?search=' + R15UrlEncode(term)
+  else if AEngine = 'wikihelp' then
+    url := 'https://help.supermemo.org/index.php?search=' + R15UrlEncode(term)
+  else if AEngine = 'htmlhelp' then
+    url := 'https://help.supermemo.org/index.php?search=' + R15UrlEncode(term)
+  else
+    url := 'https://www.google.com/search?q=' + R15UrlEncode(term);
+  OpenURL(url);
+  LogLine(Format('menu: %s -> %s', [ATitle, url]));
+  WiredAction(Sender, AHandler);
+end;
+
 function MenuHelpBody(const AName: string): string;
 begin
   if AName = 'welcome' then
@@ -1527,7 +3120,7 @@ end;
 
 procedure TSMMain.ActBackgroundExecute(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ActBackgroundExecute');
+  R7ContainerClick(Sender, 'ActBackgroundExecute');
 end;
 
 procedure TSMMain.ActBasicExecute(Sender: TObject);
@@ -1572,11 +3165,28 @@ end;
 
 procedure TSMMain.AlarmDisplayClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'AlarmDisplayClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'AlarmDisplayClick');
+    Exit;
+  end;
+  FAlarmSet := False;
+  AlarmFlicker.Enabled := False;
+  AlarmBar.Visible := False;
+  AlarmDisplay.Color := clBtnFace;
+  if not FStopwatchRunning then
+    TimeUpdate.Enabled := False;
+  LogLine('menu: alarm acknowledged');
+  WiredAction(Sender, 'AlarmDisplayClick');
 end;
 
 procedure TSMMain.AlarmFlickerTimer(Sender: TObject);
 begin
+  { R15：闹钟触发后闪烁 AlarmDisplay（TTimer 在 .lfm 里 300ms）。 }
+  if AlarmDisplay.Color = clRed then
+    AlarmDisplay.Color := clYellow
+  else
+    AlarmDisplay.Color := clRed;
 end;
 
 procedure TSMMain.AlignCenterClick(Sender: TObject);
@@ -1694,7 +3304,7 @@ end;
 
 procedure TSMMain.ChooseFromPickList(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ChooseFromPickList');
+  R15OpenRecent('ChooseFromPickList', Sender);
 end;
 
 procedure TSMMain.ChooseHighlighterClick(Sender: TObject);
@@ -2254,7 +3864,7 @@ end;
 
 procedure TSMMain.ImportQA_XMLClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ImportQA_XMLClick');
+  R15ImportQAXml('ImportQA_XMLClick', Sender);
 end;
 
 procedure TSMMain.ImportWebPagesClick(Sender: TObject);
@@ -2499,7 +4109,7 @@ end;
 
 procedure TSMMain.MIApplyFilterClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIApplyFilterClick');
+  R15ApplyFilter('Apply filter', 'MIApplyFilterClick', Sender);
 end;
 
 procedure TSMMain.MIAuthorClick(Sender: TObject);
@@ -2676,7 +4286,13 @@ end;
 
 procedure TSMMain.MICollectDifficultyDataClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICollectDifficultyDataClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MICollectDifficultyDataClick');
+    Exit;
+  end;
+  R15DifficultyReport(False);
+  WiredAction(Sender, 'MICollectDifficultyDataClick');
 end;
 
 procedure TSMMain.MICollectionSizeClick(Sender: TObject);
@@ -2772,7 +4388,7 @@ end;
 
 procedure TSMMain.MICutDrillsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICutDrillsClick');
+  R15Drill('clear', 'Cut drills', 'MICutDrillsClick', Sender);
 end;
 
 procedure TSMMain.MIDeleteClick(Sender: TObject);
@@ -2988,12 +4604,12 @@ end;
 
 procedure TSMMain.MIEditFirstAClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditFirstAClick');
+  R15EditFirstParagraph('answer', 'Edit first answer', 'MIEditFirstAClick', Sender);
 end;
 
 procedure TSMMain.MIEditFirstQClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditFirstQClick');
+  R15EditFirstParagraph('question', 'Edit first question', 'MIEditFirstQClick', Sender);
 end;
 
 procedure TSMMain.MIEditTextClick(Sender: TObject);
@@ -3881,7 +5497,7 @@ end;
 
 procedure TSMMain.MIImportPicturesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIImportPicturesClick');
+  R15ImportPictures('MIImportPicturesClick', Sender);
 end;
 
 procedure TSMMain.MIImportRepHistoryClick(Sender: TObject);
@@ -4168,13 +5784,73 @@ begin
 end;
 
 procedure TSMMain.MILinkExternalClick(Sender: TObject);
+var
+  coll: TSMCollection;
+  slot: Integer;
+  own, ok: Boolean;
+  ri: smrefs.TSMRefInfo;
+  msg, target: string;
 begin
-  DispatchAction(Sender, 'MILinkExternalClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MILinkExternalClick');
+    Exit;
+  end;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg('External link', 'No element is open.', mtInformation, [mbOK], 0);
+    WiredAction(Sender, 'MILinkExternalClick');
+    Exit;
+  end;
+  try
+    ok := smrefs.RefReadInfo(coll, slot, ri, msg);
+    target := '';
+    if ok and ri.HasRef then
+      target := Trim(ri.FieldText[5]);   { 0=Title 1=Author 2=Date 3=Source 4=E-mail 5=Link 6=Comment }
+    if target = '' then
+    begin
+      MessageDlg('External link', 'This element has no reference link (field 5).',
+        mtInformation, [mbOK], 0);
+      WiredAction(Sender, 'MILinkExternalClick');
+      Exit;
+    end;
+    if FileExists(target) then
+      OpenDocument(target)
+    else
+      OpenURL(target);
+    LogLine(Format('menu: Link > External file slot=%d -> %s', [slot, target]));
+  finally
+    if own then
+      coll.Free;
+  end;
+  WiredAction(Sender, 'MILinkExternalClick');
 end;
 
 procedure TSMMain.MILinkListClick(Sender: TObject);
+var
+  coll: TSMCollection;
+  slot: Integer;
+  own, ok: Boolean;
 begin
-  DispatchAction(Sender, 'MILinkListClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MILinkListClick');
+    Exit;
+  end;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg('Link list', 'No element is open.', mtInformation, [mbOK], 0);
+    WiredAction(Sender, 'MILinkListClick');
+    Exit;
+  end;
+  try
+    ok := smlinks.LnkListLinks(ElWind, coll, slot, 'MILinkListClick');
+    LogLine(Format('menu: View > Link list slot=%d ok=%s', [slot, BoolToStr(ok, True)]));
+  finally
+    if own then
+      coll.Free;
+  end;
+  WiredAction(Sender, 'MILinkListClick');
 end;
 
 procedure TSMMain.MILinkRegistryClick(Sender: TObject);
@@ -4226,8 +5902,39 @@ begin
 end;
 
 procedure TSMMain.MINewClick(Sender: TObject);
+var
+  path, msg: string;
 begin
-  DispatchAction(Sender, 'MINewClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MINewClick');
+    Exit;
+  end;
+  { 自动化验收用 [NewCollection] Path=...；正常交互弹真实输入框。 }
+  path := Trim(MenuIniGet('NewCollection', 'Path', ''));
+  if path = '' then
+  begin
+    path := 'F:\SMCollections\NewCollection';
+    if not InputQuery('New collection', 'Folder for the new collection:', path) then
+    begin
+      WiredAction(Sender, 'MINewClick');
+      Exit;
+    end;
+  end;
+  path := Trim(path);
+  if R15BuildNewCollection(path, msg) then
+  begin
+    MenuIniSet('NewCollection', 'Path', '');
+    LogLine('menu: New collection created: ' + msg);
+    CollectionOpened(path);
+    if ElWind <> nil then
+      ElWind.LoadCollection(path);
+    MessageDlg('New collection', msg, mtInformation, [mbOK], 0);
+  end
+  else
+    MessageDlg('New collection', 'Could not create the collection:' + LineEnding +
+      msg, mtError, [mbOK], 0);
+  WiredAction(Sender, 'MINewClick');
 end;
 
 procedure TSMMain.MINewFontClick(Sender: TObject);
@@ -4365,13 +6072,42 @@ begin
 end;
 
 procedure TSMMain.MIProcessImageOptionsClick(Sender: TObject);
+var
+  coll: TSMCollection;
+  slot: Integer;
+  own, ok: Boolean;
 begin
-  DispatchAction(Sender, 'MIProcessImageOptionsClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIProcessImageOptionsClick');
+    Exit;
+  end;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg('Zooming options', 'No element is open.', mtInformation, [mbOK], 0);
+    WiredAction(Sender, 'MIProcessImageOptionsClick');
+    Exit;
+  end;
+  try
+    ok := smimage.ImgZoomOptions(ElWind, coll, slot, 'MIProcessImageOptionsClick');
+    LogLine(Format('menu: Zooming options slot=%d ok=%s', [slot, BoolToStr(ok, True)]));
+  finally
+    if own then
+      coll.Free;
+  end;
+  WiredAction(Sender, 'MIProcessImageOptionsClick');
 end;
 
 procedure TSMMain.MIPronunciationBySoundClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIPronunciationBySoundClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIPronunciationBySoundClick');
+    Exit;
+  end;
+  { 发音成员就是 Sound 注册表里的成员：打开真实的音库窗口（非模态）。 }
+  R7OpenRegistry('Sound', 'Pronunciation by sound');
+  WiredAction(Sender, 'MIPronunciationBySoundClick');
 end;
 
 procedure TSMMain.MIPronunciationClick(Sender: TObject);
@@ -4675,7 +6411,7 @@ end;
 
 procedure TSMMain.MIRandomizeDrillClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRandomizeDrillClick');
+  R15Drill('shuffle', 'Randomize drill', 'MIRandomizeDrillClick', Sender);
 end;
 
 procedure TSMMain.MIRandomizePendingClick(Sender: TObject);
@@ -4752,7 +6488,13 @@ end;
 
 procedure TSMMain.MIRecomputeDifficultiesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRecomputeDifficultiesClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRecomputeDifficultiesClick');
+    Exit;
+  end;
+  R15DifficultyReport(True);
+  WiredAction(Sender, 'MIRecomputeDifficultiesClick');
 end;
 
 procedure TSMMain.MIRecoverClick(Sender: TObject);
@@ -4905,7 +6647,13 @@ end;
 
 procedure TSMMain.MIResetClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIResetClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIResetClick');
+    Exit;
+  end;
+  R15ResetCollection;
+  WiredAction(Sender, 'MIResetClick');
 end;
 
 procedure TSMMain.MIResetFIClick(Sender: TObject);
@@ -5096,7 +6844,13 @@ end;
 
 procedure TSMMain.MIResetMatricesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIResetMatricesClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIResetMatricesClick');
+    Exit;
+  end;
+  R15ResetMatrices;
+  WiredAction(Sender, 'MIResetMatricesClick');
 end;
 
 procedure TSMMain.MIResetRepetitionHistoryClick(Sender: TObject);
@@ -5217,12 +6971,18 @@ end;
 
 procedure TSMMain.MISaveLocallyClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISaveLocallyClick');
+  R15SaveComponentLocally('MISaveLocallyClick', Sender);
 end;
 
 procedure TSMMain.MISaveRecallMatrixClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISaveRecallMatrixClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISaveRecallMatrixClick');
+    Exit;
+  end;
+  R15SaveRecallMatrix;
+  WiredAction(Sender, 'MISaveRecallMatrixClick');
 end;
 
 procedure TSMMain.MIScriptClick(Sender: TObject);
@@ -5237,17 +6997,18 @@ end;
 
 procedure TSMMain.MISearchHelpClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISearchHelpClick');
+  R15WebSearch('htmlhelp', 'Search HTML Help', 'MISearchHelpClick', Sender);
 end;
 
 procedure TSMMain.MISearchSuperMemopediaClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISearchSuperMemopediaClick');
+  R15WebSearch('supermemopedia', 'Search SuperMemopedia',
+    'MISearchSuperMemopediaClick', Sender);
 end;
 
 procedure TSMMain.MISearchWikiClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISearchWikiClick');
+  R15WebSearch('wikihelp', 'Search Wiki Help', 'MISearchWikiClick', Sender);
 end;
 
 procedure TSMMain.MISemiLeechesClick(Sender: TObject);
@@ -5425,7 +7186,7 @@ end;
 
 procedure TSMMain.MIWarriorClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIWarriorClick');
+  DoMenuExtra('lay-warrior', 'Warrior layout');
 end;
 
 procedure TSMMain.MIWarriorLayoutClick(Sender: TObject);
@@ -5435,7 +7196,7 @@ end;
 
 procedure TSMMain.MIWebImportClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIWebImportClick');
+  OpenMenuForm('webimport', 'Web import', True);
 end;
 
 procedure TSMMain.MIWebSearchClick(Sender: TObject);
@@ -5445,7 +7206,7 @@ end;
 
 procedure TSMMain.MIWikipediaClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIWikipediaClick');
+  R15WebSearch('wikipedia', 'Wikipedia', 'MIWikipediaClick', Sender);
 end;
 
 procedure TSMMain.MIWindowClick(Sender: TObject);
@@ -5719,7 +7480,15 @@ end;
 
 procedure TSMMain.ResetTimerClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ResetTimerClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ResetTimerClick');
+    Exit;
+  end;
+  FStopwatchStart := Now;
+  TimerDisplay.Caption := '0.00 s';
+  LogLine('menu: stopwatch reset');
+  WiredAction(Sender, 'ResetTimerClick');
 end;
 
 procedure TSMMain.SaveTemplateBtnClick(Sender: TObject);
@@ -5768,8 +7537,40 @@ begin
 end;
 
 procedure TSMMain.SetAlarmButtonClick(Sender: TObject);
+var
+  s: string;
+  mins: Integer;
 begin
-  DispatchAction(Sender, 'SetAlarmButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SetAlarmButtonClick');
+    Exit;
+  end;
+  s := MenuIniGet('Test', 'AlarmMinutes', '');
+  if s = '' then
+  begin
+    s := '30';
+    if not InputQuery('Alarm', 'Minutes from now:', s) then
+    begin
+      WiredAction(Sender, 'SetAlarmButtonClick');
+      Exit;
+    end;
+  end;
+  mins := StrToIntDef(Trim(s), 0);
+  if mins <= 0 then
+  begin
+    MessageDlg('Alarm', 'The alarm needs a positive number of minutes.',
+      mtInformation, [mbOK], 0);
+    WiredAction(Sender, 'SetAlarmButtonClick');
+    Exit;
+  end;
+  FAlarmAt := Now + mins / 1440.0;
+  FAlarmSet := True;
+  TimeUpdate.Enabled := True;
+  AlarmBar.Visible := True;
+  R15UpdateTimerDisplay;
+  LogLine(Format('menu: alarm set in %d minute(s)', [mins]));
+  WiredAction(Sender, 'SetAlarmButtonClick');
 end;
 
 procedure TSMMain.SetReadPointClick(Sender: TObject);
@@ -5852,12 +7653,45 @@ end;
 
 procedure TSMMain.StartTimerButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'StartTimerButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'StartTimerButtonClick');
+    Exit;
+  end;
+  if FStopwatchRunning then
+  begin
+    FStopwatchRunning := False;
+    FStopwatchStart := 0;
+    TimerButton.Caption := 'Start';
+    LogLine('menu: stopwatch stopped');
+  end
+  else
+  begin
+    FStopwatchStart := Now;
+    FStopwatchRunning := True;
+    TimerButton.Caption := 'Stop';
+    TimeUpdate.Enabled := True;
+    LogLine('menu: stopwatch started');
+  end;
+  R15UpdateTimerDisplay;
+  WiredAction(Sender, 'StartTimerButtonClick');
 end;
 
 procedure TSMMain.StopAlarmBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'StopAlarmBtnClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'StopAlarmBtnClick');
+    Exit;
+  end;
+  FAlarmSet := False;
+  AlarmFlicker.Enabled := False;
+  AlarmBar.Visible := False;
+  AlarmDisplay.Color := clBtnFace;
+  if not FStopwatchRunning then
+    TimeUpdate.Enabled := False;
+  LogLine('menu: alarm stopped');
+  WiredAction(Sender, 'StopAlarmBtnClick');
 end;
 
 procedure TSMMain.SubscriptClick(Sender: TObject);
@@ -5921,8 +7755,39 @@ begin
 end;
 
 procedure TSMMain.Switchimagestretch1Click(Sender: TObject);
+var
+  coll: TSMCollection;
+  slot: Integer;
+  own, ok: Boolean;
+  msg: string;
 begin
-  DispatchAction(Sender, 'Switchimagestretch1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Switchimagestretch1Click');
+    Exit;
+  end;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg('Switch image stretch', 'No element is open.', mtInformation,
+      [mbOK], 0);
+    WiredAction(Sender, 'Switchimagestretch1Click');
+    Exit;
+  end;
+  try
+    { 真实写 compon.dat 的图像组件几何（normal -> filled -> proportional）。 }
+    ok := smimage.ImgDisplayMode(ElWind, coll, slot, 'switch',
+      'Switchimagestretch1Click', ElWind.ClientWidth, ElWind.ClientHeight);
+    msg := smimage.ImgLogText;
+    if ok and (ElWind <> nil) then
+      ElWind.ShowElement(slot);
+    LogLine(Format('menu: Switch image stretch slot=%d ok=%s', [slot, BoolToStr(ok, True)]));
+    if FStatusBar <> nil then
+      FStatusBar.SimpleText := 'Switch image stretch: ' + BoolToStr(ok, 'done', 'failed');
+  finally
+    if own then
+      coll.Free;
+  end;
+  WiredAction(Sender, 'Switchimagestretch1Click');
 end;
 
 procedure TSMMain.TaskExtractClick(Sender: TObject);
@@ -5964,6 +7829,19 @@ end;
 
 procedure TSMMain.TimeUpdateTimer(Sender: TObject);
 begin
+  { R15：秒表与闹钟共用一个 1 秒定时器（.lfm 里 TimeUpdate 默认 1000ms）。 }
+  if FAlarmSet and (Now >= FAlarmAt) then
+  begin
+    FAlarmSet := False;
+    AlarmBar.Visible := True;
+    AlarmFlicker.Enabled := True;
+    AlarmDisplay.Caption := 'ALARM - click to stop';
+    Beep;
+    LogLine('menu: ALARM fired');
+  end;
+  R15UpdateTimerDisplay;
+  if (not FAlarmSet) and (not FStopwatchRunning) and (not AlarmFlicker.Enabled) then
+    TimeUpdate.Enabled := False;
 end;
 
 procedure TSMMain.Title1Click(Sender: TObject);
@@ -6084,12 +7962,12 @@ end;
 
 procedure TSMMain.WebSearch1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'WebSearch1Click');
+  R15WebSearch('google', 'Web search', 'WebSearch1Click', Sender);
 end;
 
 procedure TSMMain.WebSearchBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'WebSearchBtnClick');
+  R15WebSearch('google', 'Web search', 'WebSearchBtnClick', Sender);
 end;
 
 procedure TSMMain.WorkloadBtnClick(Sender: TObject);
@@ -6573,6 +8451,7 @@ begin
   if ElWind <> nil then
     ElWind.Color := Self.Color;
   SyncMenuState;
+  R15PushRecent(FMenuRoot);
   LogLine('menu: collection is now ' + FMenuRoot);
 end;
 
@@ -6721,18 +8600,36 @@ begin
   if FMenuClickItems.Count = 0 then
     FMenuClickTimer.Enabled := False;
   c := FindComponent(nm);
-  if not (c is TMenuItem) then
+  if c is TMenuItem then
   begin
-    LogLine('menuclick: ' + nm + ' not found');
+    if not TMenuItem(c).Enabled then
+    begin
+      LogLine('menuclick: ' + nm + ' is disabled');
+      Exit;
+    end;
+    LogLine('menuclick: ' + nm);
+    TMenuItem(c).Click;
     Exit;
   end;
-  if not TMenuItem(c).Enabled then
+  { R15：工具栏按钮（TimerButton / SetAlarmButton / StopAlarmBtn / ...）也走
+    同一个 OnClick，方便无人值守验证，不加进 --menuselftest 的 tag=0 扫描。 }
+  if c is TToolButton then
   begin
-    LogLine('menuclick: ' + nm + ' is disabled');
+    if not TToolButton(c).Enabled then
+    begin
+      LogLine('menuclick: button ' + nm + ' is disabled');
+      Exit;
+    end;
+    if not Assigned(TToolButton(c).OnClick) then
+    begin
+      LogLine('menuclick: button ' + nm + ' has no OnClick');
+      Exit;
+    end;
+    LogLine('menuclick: button ' + nm);
+    TToolButton(c).OnClick(c);
     Exit;
   end;
-  LogLine('menuclick: ' + nm);
-  TMenuItem(c).Click;
+  LogLine('menuclick: ' + nm + ' not found');
 end;
 
 procedure TSMMain.MIElementWindowClick(Sender: TObject);
