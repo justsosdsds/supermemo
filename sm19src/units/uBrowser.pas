@@ -47,6 +47,30 @@ unit uBrowser;
     导出      CSV / TSV / 选中 CSV / 源码文本 / 复习历史 CSV。
     .lfm 一个字节不动：缺入口的功能（待复习过滤、优先级列、载入/列出/删除子集、
     导出 CSV/TSV）用 SetupRuntimeMenu 在运行期挂到右键菜单最后一项「浏览器工具」。
+
+  ── R11-A：排序 / 筛选 / 查找 接线（本单元第三版）────────────────────
+    排序键（SORT_COLS = 22，后 10 个只排序不显示，同时写进 GridDump 末尾）：
+      difficulty  AF -> D（smsched.AFToDifficulty）
+      fi          +48 单字节 Forgetting index
+      firstrep    RepetitionHistory 里该元素第一条 When（无历史退化 +20）
+      postpone    +49 int32 TotalPostpones
+      r           R = 0.9^(elapsed/S)（smitem 口径）
+      s           S = interval / kFI，kFI = ln(1-FI/100)/ln(0.9)
+      ufactor     alg17 StabilityIncrease[0,1,D]（缺矩阵退化 AF）
+      filesize    elements\<slot>.<ext> 的文件大小
+      textsize    正文（第一个 HTML 组件）文本长度
+      lapses      历史里 Bad(1)/Fail(2)/Forget(12) 的行数
+    Child 菜单：fmUnselected / fmBranch / fmDescendants / fmArticles /
+      fmExtracts / fmSources / fmTask / fmTasksTopics。判据全部来自
+      contents 树 + 元素记录 +0（Task = 2，见 uTaskManager）。
+    查找：Find/Find next 在标题里按顺序跳；Find all titles 列出并选中；
+      Search browser 搜标题 + 正文。
+    其它：Save pending（写 info\priority.sub）、Save repetitions
+      （info\repetitions.dat = 1 = 今天到期）、Text subset、导出 Q&A、
+      Swap Q&A、Memorize、Advance、Postpone、Sources 列表、StandardSize、
+      GoTo、缩略图双击。
+    真实效果跑完仍然调用一次 DispatchAction（WiredAction + SuppressActions），
+    所以 .lfm 的接线和「每个 handler 只有一个调用点」都不变。
 }
 
 interface
@@ -56,19 +80,37 @@ uses
   ExtCtrls, ComCtrls, Buttons, Grids, ExtDlgs, ImgList, FileCtrl, CheckLst, Spin,
   ColorBox, MaskEdit, ActnList, Calendar, LCLType, LCLIntf, LMessages, LResources,
   compat, smactions, smcollection, smnav, smsched, smnumcodec, smsettings,
-  smelementops, smtemplate, smextract, uElWind, uElParamDlg, uPriorityDlg,
+  smelementops, smtemplate, smextract, smcompon, smitem, smrefs,
+  smcommands, smpriority,
+  uElWind, uElParamDlg, uPriorityDlg,
   uSpreadPrioritiesDlg, uLearnForm, uRepHistoryForm;
 
 const
   BROWSER_COLS = 9;
 
-  { 排序键比显示列多两个（下次/上次复习日期），它们只参与排序、不显示。 }
-  SORT_COLS = 12;
+  { 排序键比显示列多：只参与排序、不显示的键。R11-A 把元素记录里
+    +48 FI / +49 TotalPostpones / 首次重复 / R / S / U-Factor / 文件大小 /
+    正文长度 / 失误次数 都接成了排序键。这些键同时写进 GridDump（末尾列），
+    所以自测能直接核对「排出来的顺序就是按这个值单调」。 }
+  SORT_COLS = 22;
 
   { 第 10 列：优先级位置（info\priority.sub 下标 + 1），默认隐藏 }
   COL_PRI     = 9;
   COL_NEXT    = 10;   { 仅排序键：下次复习日期 }
   COL_LASTREP = 11;   { 仅排序键：上次复习日期 }
+  COL_DIFF    = 12;   { 仅排序键：难度 D = smsched.AFToDifficulty(AF) }
+  COL_FI      = 13;   { 仅排序键：+48 单字节 Forgetting index }
+  COL_FIRSTREP = 14;  { 仅排序键：首次重复日期（历史首行；无历史退化到 +20） }
+  COL_POST    = 15;   { 仅排序键：+49 int32 TotalPostpones }
+  COL_R       = 16;   { 仅排序键：可提取性 R（smitem 口径） }
+  COL_S       = 17;   { 仅排序键：稳定性 S（smitem 口径） }
+  COL_UF      = 18;   { 仅排序键：U-Factor（alg17 SInc[0,1,D]；缺矩阵退化到 AF） }
+  COL_FSIZE   = 19;   { 仅排序键：elements/<slot>.<ext> 的文件大小 }
+  COL_TSIZE   = 20;   { 仅排序键：正文文本长度 }
+  COL_LAPSES  = 21;   { 仅排序键：记忆失误次数（历史里 Bad/Fail/Forget 的行数） }
+
+  { 任务元素：+0 = 2（见 uTaskManager.AddTaskRecord 的 spec.ElementType := 2） }
+  SM_TYPE_TASK = 2;
 
   SUBSET_ENTRY = 4;   { .sub = 4 字节小端 int32 数组 }
   SUBSET_EXT   = '.sub';
@@ -92,15 +134,19 @@ const
 type
   { 浏览器内部的筛选档位。fmAll 之外都只看一个维度。 }
   { fmDue = 下次复习 <= 今天；fmSelection = 只看选中；fmSubset = 只看载入的子集 }
+  { R11-A 追加：fmUnselected / fmBranch / fmDescendants / fmArticles /
+    fmExtracts / fmSources / fmTask / fmTasksTopics —— Child 菜单那一批。 }
   TFilterMode = (fmAll, fmTopics, fmItems, fmMemorized, fmUnmemorized,
-    fmDue, fmSelection, fmSubset);
+    fmDue, fmSelection, fmSubset,
+    fmUnselected, fmBranch, fmDescendants, fmArticles, fmExtracts,
+    fmSources, fmTask, fmTasksTopics);
 
   { 一行浏览数据：从 smcollection / smsched / smnumcodec 聚合出来，
     与界面解耦；筛选和排序都在这份数据上做，最后才写进 StringGrid。 }
   TBrowserRow = record
     TreeIndex: Integer;    { FlattenTree 里的序号，1-based }
     Slot: Integer;         { 元素槽位，1-based（= TSMElement.Slot + 1） }
-    Kind: Byte;            { 0 = Topic, 1 = Item, 4 = Concept }
+    Kind: Byte;            { 0 = Topic, 1 = Item, 2 = Task, 4 = Concept }
     TitleId: Integer;
     Title: string;
     Reps: Integer;
@@ -114,6 +160,17 @@ type
     PriorityPos: Integer;  { info\priority.sub 里的位置，1 = 队首；0 = 不在队列 }
     LastRep: TDateTime;    { 上次复习（历史优先，退化为元素创建时间） }
     NextDue: TDateTime;    { 下次复习 = LastRep + Interval；0 = 立即到期 }
+    { ---- R11-A 追加的排序键（全部只读，直接从元素记录/历史/文件算） ---- }
+    FI: Integer;           { +48 单字节 Forgetting index }
+    Postpones: Integer;    { +49 int32 TotalPostpones }
+    FirstRep: TDateTime;   { 历史里该元素的第一条 When；无历史 = +20 Created }
+    Difficulty: Double;    { AF -> D（smsched.AFToDifficulty） }
+    Stability: Double;     { S（smitem 口径：R = 0.9 处的间隔天数） }
+    Retrievability: Double;{ R = 0.9^(elapsed / S) }
+    UFactor: Double;       { alg17 StabilityIncrease[0,1,D]；缺矩阵时 = AF }
+    FileSize: Int64;       { elements/<slot>.<ext> 的文件大小；0 = 没有文件 }
+    TextSize: Integer;     { 正文（第一个 HTML 组件）文本长度 }
+    Lapses: Integer;       { 历史里 Bad/Fail/Forget 的行数 }
   end;
   TBrowserRows = array of TBrowserRow;
   PBrowserRow = ^TBrowserRow;
@@ -497,11 +554,25 @@ type
     FSubsetName: string;           { 当前子集文件名 }
     FHistoryMap: TLastRepEntries;  { 槽位 -> 上次复习（来自 RepetitionHistory.dat） }
     FSilentDialogs: Boolean;       { 自测：不弹任何模态框 }
+    FSilentText: string;           { 自测：InputQuery 的「替身答案」 }
+    FSilentNumber: Double;         { 自测：AskNumber 的替身答案；0 = 用默认值 }
     FTestDir: string;              { 自测导出目录 }
     FLastRandomSlot: Integer;
+    { ---- R11-A：Child 菜单的成员集合 + Find 的状态 ---- }
+    FChildSlots: TIntArray;        { fmBranch / fmDescendants / fmSources 的成员 }
+    FChildRoot: Integer;           { fmBranch 的根槽位 }
+    FFindText: string;             { Find / Find next 用的搜索串 }
+    FLastFindRow: Integer;         { 上次命中的显示行（1-based）；0 = 还没有 }
+    FLastFindSlot: Integer;        { 上次命中的槽位（自测用） }
+    FFileSizes: array of Int64;    { 槽位（0-based）-> elements/<slot>.* 大小 }
+    FHistoryFirst: array of TDateTime; { 槽位 -> 历史首条 When }
+    FHistoryLapses: array of Integer;  { 槽位 -> Bad/Fail/Forget 行数 }
+    FStdLeft, FStdTop, FStdWidth, FStdHeight: Integer; { StandardSize 的基准 }
     FMenuTools: TMenuItem;         { 运行期补的菜单，.lfm 不动 }
     FMIViewDue: TMenuItem;
     FMIViewSelected: TMenuItem;
+    FMIViewUnmem: TMenuItem;
+    FMIViewAll: TMenuItem;
     FMIShowPriority: TMenuItem;
     FMIPrioForward: TMenuItem;
     FMIPrioBack: TMenuItem;
@@ -593,6 +664,44 @@ type
       out AErr: string): Boolean;
     function ExportRepHistoryCsv(const APath: string; ASep: Char;
       out AErr: string): Boolean;
+    { ---- R11-A：排序键 / 子元素筛选 / 查找 / 其它真实现 ---- }
+    { 真实现跑完仍然保留 DispatchAction 调用点（原 .lfm 的接线不变），
+      用 smsettings.SuppressActions 把占位消息框关掉。与 uElWind 同名实现一致。 }
+    procedure WiredAction(Sender: TObject; const AHandler: string);
+    procedure BuildHistoryIndex;
+    procedure BuildElementFileSizes;
+    procedure RefreshAfterWrite;
+    function HistoryFirstOf(ASlot: Integer; ACreated: TDateTime): TDateTime;
+    function HistoryLapsesOf(ASlot: Integer): Integer;
+    procedure ComputeDerived(var ARow: TBrowserRow; ACreated: TDateTime);
+    function RootElementSlot: Integer;
+    function IsArticleSlot(ASlot: Integer): Boolean;
+    function IsExtractSlot(ASlot: Integer): Boolean;
+    function DescendantsOf(ASlot: Integer): TIntArray;
+    function UnionOfDescendants: TIntArray;
+    function ParentSourcesOfView: TIntArray;
+    procedure SetChildFilter(AMode: TFilterMode; const ASlots: TIntArray);
+    function TextComponentOffsets(ASlot: Integer; out AIds: TIntArray): TIntArray;
+    function TextOfRegistryId(const APool: TSMTextRecords; AId: Integer): string;
+    function FindTitleRow(AStartViewRow: Integer; const AText: string;
+      out AFoundViewRow: Integer): Boolean;
+    function CollectTitleHits(const AText: string): TIntArray;
+    function CollectTextHits(const AText: string; out ASnippets: TStringList): TIntArray;
+    function AskText(const ATitle, APrompt, ADefault: string): string;
+    function AskNumber(const ATitle, APrompt: string; ADefault: Double;
+      out AValue: Double): Boolean;
+    function ConfirmOp(const ATitle, AMsg: string): Boolean;
+    function AdvanceIntervals(const ASlots: TIntArray; const AKind: string;
+      ADays, APercent: Double; out AMsg: string): Boolean;
+    procedure MemorizeSlots(const ASlots: TIntArray);
+    procedure PostponeOutstanding;
+    procedure SavePendingQueue;
+    procedure ScheduleRepetitionsForToday;
+    procedure ExportQAText;
+    procedure SwapQAOfSelection;
+    procedure ListSourcesOfView;
+    procedure StandardSizeNow;
+    procedure TextSubset;
     procedure TellUser(const ATitle, AMsg: string);
     { 运行期补的菜单项处理 }
     procedure ViewDueOnlyClick(Sender: TObject);
@@ -641,6 +750,16 @@ type
     property SilentDialogs: Boolean read FSilentDialogs write FSilentDialogs;
     property LastRandomSlot: Integer read FLastRandomSlot;
     property SubsetLoadedName: string read FSubsetName;
+    { ---- R11-A 暴露给自测的接口 ---- }
+    { 静默模式下 InputQuery 的「替身答案」：Find / Find all / Search browser /
+      Text subset 用它，避免自测里弹模态框。 }
+    property SilentText: string read FSilentText write FSilentText;
+    property SilentNumber: Double read FSilentNumber write FSilentNumber;
+    property FindTextValue: string read FFindText write FFindText;
+    property LastFindSlot: Integer read FLastFindSlot;
+    property ChildFilterRoot: Integer read FChildRoot;
+    { 当前 fmBranch/fmDescendants/fmSources 的成员数 }
+    function ChildSlotsCount: Integer;
   end;
 
 var
@@ -657,7 +776,9 @@ const
 
   COL_HEADERS: array[0..SORT_COLS - 1] of string =
     ('序号', '类型', '标题', 'Reps', 'Interval', 'AF', 'Ordinal', '子元素', '子孙',
-     '优先级', '下次复习', '上次复习');
+     '优先级', '下次复习', '上次复习',
+     '难度', 'FI', '首次重复', '推迟次数', 'R', 'S', 'U-Factor', '文件大小',
+     '文本长度', '失误次数');
 
   COL_BG_TOPIC   = $00FFF4E6;
   COL_BG_ITEM    = $00EAF7EA;
@@ -684,6 +805,14 @@ begin
     fmDue:         Result := 'due';
     fmSelection:   Result := 'selected';
     fmSubset:      Result := 'subset';
+    fmUnselected:  Result := 'unselected';
+    fmBranch:      Result := 'branch';
+    fmDescendants: Result := 'descendants';
+    fmArticles:    Result := 'articles';
+    fmExtracts:    Result := 'extracts';
+    fmSources:     Result := 'sources';
+    fmTask:        Result := 'tasks';
+    fmTasksTopics: Result := 'tasks+topics';
   else
     Result := 'all';
   end;
@@ -699,6 +828,14 @@ begin
     fmDue:         Result := '只看待复习 (下次<=今天)';
     fmSelection:   Result := '只看选中';
     fmSubset:      Result := '只看子集';
+    fmUnselected:  Result := '只看未选中';
+    fmBranch:      Result := '只看当前分支';
+    fmDescendants: Result := '只看子孙';
+    fmArticles:    Result := '只看文章 (顶层 Topic/Task)';
+    fmExtracts:    Result := '只看摘录 (非顶层)';
+    fmSources:     Result := '只看来源 (摘录的所属文章)';
+    fmTask:        Result := '只看任务';
+    fmTasksTopics: Result := '只看任务 + Topic';
   else
     Result := '全部';
   end;
@@ -723,6 +860,22 @@ begin
     Result := fmSelection
   else if (k = 'subset') or (k = 'sub') then
     Result := fmSubset
+  else if (k = 'unselected') or (k = 'unsel') then
+    Result := fmUnselected
+  else if (k = 'branch') then
+    Result := fmBranch
+  else if (k = 'descendants') or (k = 'desc') then
+    Result := fmDescendants
+  else if (k = 'articles') or (k = 'article') then
+    Result := fmArticles
+  else if (k = 'extracts') or (k = 'extract') then
+    Result := fmExtracts
+  else if (k = 'sources') or (k = 'source') then
+    Result := fmSources
+  else if (k = 'tasks') or (k = 'task') then
+    Result := fmTask
+  else if (k = 'taskstopic') or (k = 'tasks+topics') or (k = 'tasktopic') then
+    Result := fmTasksTopics
   else
     Result := fmAll;
 end;
@@ -732,6 +885,7 @@ begin
   case AKind of
     SM_TYPE_TOPIC:   Result := 'Topic';
     SM_TYPE_ITEM:    Result := 'Item';
+    SM_TYPE_TASK:    Result := 'Task';
     SM_TYPE_CONCEPT: Result := 'Concept';
   else
     Result := 'Type' + IntToStr(AKind);
@@ -835,6 +989,30 @@ begin
   Move(AElem.Raw[0], Result[0], SM_ELEMENT_SIZE);
 end;
 
+{ 整文件读进 TBytes（R11-A 的 Advance 要改 info\ElementInfo.dat 的两个字节）。 }
+function ReadWholeFileBytes(const APath: string; out Ok: Boolean): TBytes;
+var
+  fs: TFileStream;
+begin
+  Result := nil;
+  Ok := False;
+  if not FileExists(APath) then
+    Exit;
+  try
+    fs := TFileStream.Create(APath, fmOpenRead or fmShareDenyWrite);
+    try
+      SetLength(Result, fs.Size);
+      if fs.Size > 0 then
+        fs.ReadBuffer(Result[0], fs.Size);
+      Ok := True;
+    finally
+      fs.Free;
+    end;
+  except
+    Ok := False;
+  end;
+end;
+
 { +103..+108 的 6 字节排序号 }
 function OrdinalOfElement(const AElem: TSMElement): Double;
 var
@@ -936,6 +1114,26 @@ begin
           db := 1.0E9;
         Result := CmpFloat(da, db);
       end;
+    COL_DIFF:   Result := CmpFloat(A.Difficulty, B.Difficulty);
+    COL_FI:     Result := CmpInt(A.FI, B.FI);
+    COL_POST:   Result := CmpInt(A.Postpones, B.Postpones);
+    COL_R:      Result := CmpFloat(A.Retrievability, B.Retrievability);
+    COL_S:      Result := CmpFloat(A.Stability, B.Stability);
+    COL_UF:     Result := CmpFloat(A.UFactor, B.UFactor);
+    COL_FSIZE:  Result := CmpInt(Int64(A.FileSize), Int64(B.FileSize));
+    COL_TSIZE:  Result := CmpInt(A.TextSize, B.TextSize);
+    COL_LAPSES: Result := CmpInt(A.Lapses, B.Lapses);
+    COL_FIRSTREP:
+      begin
+        { 没有首次重复日期 = 最后 }
+        da := A.FirstRep;
+        db := B.FirstRep;
+        if da = 0 then
+          da := 1.0E9;
+        if db = 0 then
+          db := 1.0E9;
+        Result := CmpFloat(da, db);
+      end;
   else
     Result := CmpInt(A.TreeIndex, B.TreeIndex);
   end;
@@ -983,6 +1181,26 @@ begin
     Result := COL_NEXT
   else if (k = 'lastrep') or (k = 'last') then
     Result := COL_LASTREP
+  else if (k = 'difficulty') or (k = 'diff') or (k = 'd') then
+    Result := COL_DIFF
+  else if (k = 'fi') or (k = 'forgettingindex') or (k = 'forgetting') then
+    Result := COL_FI
+  else if (k = 'firstrep') or (k = 'first') then
+    Result := COL_FIRSTREP
+  else if (k = 'postpone') or (k = 'postpones') or (k = 'post') then
+    Result := COL_POST
+  else if (k = 'r') or (k = 'retrievability') or (k = 'recall') then
+    Result := COL_R
+  else if (k = 's') or (k = 'stability') then
+    Result := COL_S
+  else if (k = 'ufactor') or (k = 'uf') then
+    Result := COL_UF
+  else if (k = 'filesize') or (k = 'fsize') or (k = 'file') then
+    Result := COL_FSIZE
+  else if (k = 'textsize') or (k = 'tsize') then
+    Result := COL_TSIZE
+  else if (k = 'lapses') or (k = 'lapse') or (k = 'forgettingcount') then
+    Result := COL_LAPSES
   else
     Result := -1;
 end;
@@ -995,13 +1213,61 @@ begin
 end;
 
 procedure TBrowser.AdvanceItemsBtnClick(Sender: TObject);
+var
+  slots: TIntArray;
+  p: Double;
+  msg: string;
 begin
-  DispatchAction(Sender, 'AdvanceItemsBtnClick');
+  { Hint：Shorten item intervals —— Item 是「相对」间隔，按百分比乘。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'AdvanceItemsBtnClick');
+    Exit;
+  end;
+  slots := SelectionOrCurrentSlots;
+  if Length(slots) = 0 then
+    TellUser('Advance items', 'Nothing selected.')
+  else if AskNumber('Advance items',
+    'Shorten item intervals by percent [%]:', 10, p) then
+  begin
+    if AdvanceIntervals(slots, 'items', 0, p, msg) then
+    begin
+      TellUser('Advance items', msg);
+      RefreshAfterWrite;
+    end
+    else
+      TellUser('Advance items', msg);
+  end;
+  WiredAction(Sender, 'AdvanceItemsBtnClick');
 end;
 
 procedure TBrowser.AdvanceTopicsBtnClick(Sender: TObject);
+var
+  slots: TIntArray;
+  d: Double;
+  msg: string;
 begin
-  DispatchAction(Sender, 'AdvanceTopicsBtnClick');
+  { Hint：Advance topic review —— Topic 是「绝对」间隔，按天数减。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'AdvanceTopicsBtnClick');
+    Exit;
+  end;
+  slots := SelectionOrCurrentSlots;
+  if Length(slots) = 0 then
+    TellUser('Advance topics', 'Nothing selected.')
+  else if AskNumber('Advance topics',
+    'Shorten topic intervals by how many days?', 1, d) then
+  begin
+    if AdvanceIntervals(slots, 'topics', d, 0, msg) then
+    begin
+      TellUser('Advance topics', msg);
+      RefreshAfterWrite;
+    end
+    else
+      TellUser('Advance topics', msg);
+  end;
+  WiredAction(Sender, 'AdvanceTopicsBtnClick');
 end;
 
 procedure TBrowser.ApplyTemplateBtnClick(Sender: TObject);
@@ -1011,12 +1277,29 @@ end;
 
 procedure TBrowser.Byfilesize1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Byfilesize1Click');
+  { Hint：Sort the browser for the size of pictures included in elements。
+    我们按 elements\<slot>.<ext> 的实际文件大小排（元素可以有 .HTM / 图片）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Byfilesize1Click');
+    Exit;
+  end;
+  SetSortColumn(COL_FSIZE, False);
+  LogLine(Format('browser: sort by element file size desc rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'Byfilesize1Click');
 end;
 
 procedure TBrowser.Bytextsize1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Bytextsize1Click');
+  { Hint：Sort the browser for the size of texts included in elements。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Bytextsize1Click');
+    Exit;
+  end;
+  SetSortColumn(COL_TSIZE, False);
+  LogLine(Format('browser: sort by body text size desc rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'Bytextsize1Click');
 end;
 
 procedure TBrowser.ChildSelectedClick(Sender: TObject);
@@ -1029,17 +1312,90 @@ end;
 
 procedure TBrowser.ChildUnselectedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ChildUnselectedClick');
+  { Hint：Open a new browser with only unselected elements。
+    和 ChildSelected 一样，这里不新开窗体，直接把当前浏览器过滤成未选中。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ChildUnselectedClick');
+    Exit;
+  end;
+  SetFilterMode(fmUnselected);
+  LogLine(Format('browser: Child > Unselected rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'ChildUnselectedClick');
 end;
 
 procedure TBrowser.FindButtonClick(Sender: TObject);
+var
+  term: string;
+  startRow, found, slot: Integer;
 begin
-  DispatchAction(Sender, 'FindButtonClick');
+  { Hint：Find text in element titles in the browser (Alt+F and F3)。
+    从当前行开始往下找，找不到就从头回绕。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'FindButtonClick');
+    Exit;
+  end;
+  term := AskText('Find title', 'Text to find among the displayed titles:', FFindText);
+  if term <> '' then
+  begin
+    FFindText := term;
+    startRow := StringGrid1.Row - 1;
+    if startRow < 0 then
+      startRow := 0;
+    if FindTitleRow(startRow, term, found) or FindTitleRow(0, term, found) then
+    begin
+      slot := FView[found].Slot;
+      StringGrid1.Row := found + 1;
+      FLastFindRow := found + 1;
+      FLastFindSlot := slot;
+      SetLength(FSelected, 0);
+      AddSelectedSlot(slot);
+      JumpToSlot(slot);
+      LogLine(Format('browser: find title "%s" -> row=%d slot=%d',
+        [AsciiOnly(term), found + 1, slot]));
+    end
+    else
+      TellUser('Find title', 'Not found: ' + term);
+  end;
+  WiredAction(Sender, 'FindButtonClick');
 end;
 
 procedure TBrowser.Findnext1Click(Sender: TObject);
+var
+  startRow, found, slot: Integer;
 begin
-  DispatchAction(Sender, 'Findnext1Click');
+  { Hint：Find the same string again (in browsed element titles)。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Findnext1Click');
+    Exit;
+  end;
+  if FFindText = '' then
+  begin
+    FindButtonClick(Sender);
+    WiredAction(Sender, 'Findnext1Click');
+    Exit;
+  end;
+  startRow := FLastFindRow;          { 上一次命中的下一行（0-based） }
+  if startRow < 0 then
+    startRow := 0;
+  if FindTitleRow(startRow, FFindText, found) or
+     FindTitleRow(0, FFindText, found) then
+  begin
+    slot := FView[found].Slot;
+    StringGrid1.Row := found + 1;
+    FLastFindRow := found + 1;
+    FLastFindSlot := slot;
+    SetLength(FSelected, 0);
+    AddSelectedSlot(slot);
+    JumpToSlot(slot);
+    LogLine(Format('browser: find next "%s" -> row=%d slot=%d',
+      [AsciiOnly(FFindText), found + 1, slot]));
+  end
+  else
+    TellUser('Find next', 'Not found: ' + FFindText);
+  WiredAction(Sender, 'Findnext1Click');
 end;
 
 procedure TBrowser.FormActivate(Sender: TObject);
@@ -1064,8 +1420,25 @@ begin
 end;
 
 procedure TBrowser.GoToButtonClick(Sender: TObject);
+var
+  slot: Integer;
 begin
-  DispatchAction(Sender, 'GoToButtonClick');
+  { Hint：Go to the currently selected element (Enter or double-click)。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'GoToButtonClick');
+    Exit;
+  end;
+  slot := GridSlotAt(StringGrid1.Row);
+  if slot <= 0 then
+    TellUser('Go to', 'No element on the current row.')
+  else
+  begin
+    JumpToSlot(slot);
+    LogLine(Format('browser: go to row=%d slot=%d',
+      [StringGrid1.Row, slot]));
+  end;
+  WiredAction(Sender, 'GoToButtonClick');
 end;
 
 procedure TBrowser.InsertPictureClick(Sender: TObject);
@@ -1179,8 +1552,18 @@ begin
 end;
 
 procedure TBrowser.Memorize1Click(Sender: TObject);
+var
+  slots: TIntArray;
 begin
-  DispatchAction(Sender, 'Memorize1Click');
+  { Hint：Memorize —— 按 smcommands.Remember 把元素纳入学习（完整排程）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Memorize1Click');
+    Exit;
+  end;
+  slots := SelectionOrCurrentSlots;
+  MemorizeSlots(slots);
+  WiredAction(Sender, 'Memorize1Click');
 end;
 
 procedure TBrowser.MenuButtonClick(Sender: TObject);
@@ -1196,7 +1579,14 @@ end;
 
 procedure TBrowser.PostponeBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'PostponeBtnClick');
+  { Hint：Delay repetitions —— smpriority.AutoPostpone（AForce=True）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'PostponeBtnClick');
+    Exit;
+  end;
+  PostponeOutstanding;
+  WiredAction(Sender, 'PostponeBtnClick');
 end;
 
 procedure TBrowser.ProcessElementsButtonMouseDown(Sender: TObject; AButton: TMouseButton;
@@ -1254,14 +1644,28 @@ end;
 
 procedure TBrowser.SourcesClick(Sender: TObject);
 begin
-  { .lfm 把 Sources 接到这里；运行时 OnClick 被改成 AllFilterClick，
-    这个 stub 保留是为了 .lfm 的接线仍然解析得到方法。 }
-  DispatchAction(Sender, 'SourcesClick');
+  { Hint：List sources of the elements in the browser。
+    .lfm 把 Sources 接到这里；运行期不再把它改成「显示全部」（见
+    SetupFilterButtons 的说明），所以这里就是真实的引用列表。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SourcesClick');
+    Exit;
+  end;
+  ListSourcesOfView;
+  WiredAction(Sender, 'SourcesClick');
 end;
 
 procedure TBrowser.StandardSizeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'StandardSizeClick');
+  { Hint：Align the browser with the Element and Element data windows。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'StandardSizeClick');
+    Exit;
+  end;
+  StandardSizeNow;
+  WiredAction(Sender, 'StandardSizeClick');
 end;
 
 procedure TBrowser.SynchClick(Sender: TObject);
@@ -1270,8 +1674,22 @@ begin
 end;
 
 procedure TBrowser.ThumbCanvasDblClick(Sender: TObject);
+var
+  slot: Integer;
 begin
-  DispatchAction(Sender, 'ThumbCanvasDblClick');
+  { 双击缩略图 = 打开它对应的元素（当前行）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ThumbCanvasDblClick');
+    Exit;
+  end;
+  slot := GridSlotAt(StringGrid1.Row);
+  if slot > 0 then
+  begin
+    JumpToSlot(slot);
+    LogLine(Format('browser: thumb dblclick -> slot=%d', [slot]));
+  end;
+  WiredAction(Sender, 'ThumbCanvasDblClick');
 end;
 
 procedure TBrowser.ThumbCanvasMouseDown(Sender: TObject; AButton: TMouseButton;
@@ -1296,7 +1714,16 @@ end;
 
 procedure TBrowser.MIByForgettingClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIByForgettingClick');
+  { Hint：Sort the browser for the number of memory lapses。
+    失误次数来自 RepetitionHistory.dat 的 +24（Bad/Fail/Forget）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIByForgettingClick');
+    Exit;
+  end;
+  SetSortColumn(COL_LAPSES, False);
+  LogLine(Format('browser: sort by memory lapses desc rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MIByForgettingClick');
 end;
 
 procedure TBrowser.MIByLastRepClick(Sender: TObject);
@@ -1313,17 +1740,70 @@ end;
 
 procedure TBrowser.MIChildArticlesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIChildArticlesClick');
+  { Hint：top-level topics and tasks (i.e. non-extract articles)。
+    判定：父 = 根元素（或没有父）的 Topic/Task。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIChildArticlesClick');
+    Exit;
+  end;
+  SetFilterMode(fmArticles);
+  LogLine(Format('browser: Child > Articles rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MIChildArticlesClick');
 end;
 
 procedure TBrowser.MIChildBranchClick(Sender: TObject);
+var
+  root, i, n: Integer;
+  slots, d: TIntArray;
 begin
-  DispatchAction(Sender, 'MIChildBranchClick');
+  { Hint：only elements belonging to a given branch in the contents window。
+    当前行元素 = 分支根；分支 = 根 + 全部子孙。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIChildBranchClick');
+    Exit;
+  end;
+  root := GridSlotAt(StringGrid1.Row);
+  if root <= 0 then
+  begin
+    TellUser('Child > Branch', 'Select an element first.');
+    WiredAction(Sender, 'MIChildBranchClick');
+    Exit;
+  end;
+  SetLength(slots, 1);
+  slots[0] := root;
+  n := 1;
+  d := DescendantsOf(root);
+  for i := 0 to High(d) do
+  begin
+    SetLength(slots, n + 1);
+    slots[n] := d[i];
+    Inc(n);
+  end;
+  FChildRoot := root;
+  SetChildFilter(fmBranch, slots);
+  LogLine(Format('browser: Child > Branch root=%d rows=%d', [root, Length(FView)]));
+  WiredAction(Sender, 'MIChildBranchClick');
 end;
 
 procedure TBrowser.MIChildDescendantsClick(Sender: TObject);
+var
+  slots: TIntArray;
 begin
-  DispatchAction(Sender, 'MIChildDescendantsClick');
+  { Hint：Create a new browser with children and descendants of the elements
+    currently held in the browser。这里过滤成这些元素的全部子孙（不含自己）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIChildDescendantsClick');
+    Exit;
+  end;
+  slots := UnionOfDescendants;
+  FChildRoot := 0;
+  SetChildFilter(fmDescendants, slots);
+  LogLine(Format('browser: Child > Descendants rows=%d (members=%d)',
+    [Length(FView), Length(FChildSlots)]));
+  WiredAction(Sender, 'MIChildDescendantsClick');
 end;
 
 procedure TBrowser.MIChildFilterClick(Sender: TObject);
@@ -1343,18 +1823,48 @@ begin
 end;
 
 procedure TBrowser.MIChildSourcesClick(Sender: TObject);
+var
+  slots: TIntArray;
 begin
-  DispatchAction(Sender, 'MIChildSourcesClick');
+  { Hint：Open a browser with sources of all extracts and clozes in the
+    present browser。来源 = 这些元素的文章型祖先（顶层 Topic/Task）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIChildSourcesClick');
+    Exit;
+  end;
+  slots := ParentSourcesOfView;
+  FChildRoot := 0;
+  SetChildFilter(fmSources, slots);
+  LogLine(Format('browser: Child > Sources rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MIChildSourcesClick');
 end;
 
 procedure TBrowser.MIChildTaskClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIChildTaskClick');
+  { Hint：Open a child browser with tasks only。任务元素的 +0 = 2
+    （uTaskManager.AddTaskRecord 的 spec.ElementType := 2）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIChildTaskClick');
+    Exit;
+  end;
+  SetFilterMode(fmTask);
+  LogLine(Format('browser: Child > Tasks rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MIChildTaskClick');
 end;
 
 procedure TBrowser.MIChildTasksAndTopicsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIChildTasksAndTopicsClick');
+  { Hint：Open a child browser with tasks and topics only。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIChildTasksAndTopicsClick');
+    Exit;
+  end;
+  SetFilterMode(fmTasksTopics);
+  LogLine(Format('browser: Child > Tasks/Topics rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MIChildTasksAndTopicsClick');
 end;
 
 procedure TBrowser.MIChildTopicClick(Sender: TObject);
@@ -1403,7 +1913,14 @@ end;
 
 procedure TBrowser.MIExportQATextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIExportQATextClick');
+  { Hint：Export questions and answers from the browser into a Q&A file。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIExportQATextClick');
+    Exit;
+  end;
+  ExportQAText;
+  WiredAction(Sender, 'MIExportQATextClick');
 end;
 
 procedure TBrowser.MIExportRepetitionHistoryCSVClick(Sender: TObject);
@@ -1437,12 +1954,63 @@ end;
 
 procedure TBrowser.MIExtractsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIExtractsClick');
+  { Hint：Open a child browser that includes only article extracts
+    (as opposed to top-level articles)。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIExtractsClick');
+    Exit;
+  end;
+  SetFilterMode(fmExtracts);
+  LogLine(Format('browser: Child > Extracts rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MIExtractsClick');
 end;
 
 procedure TBrowser.MIFindAllClick(Sender: TObject);
+var
+  term, t: string;
+  hits: TIntArray;
+  L: TStringList;
+  i: Integer;
 begin
-  DispatchAction(Sender, 'MIFindAllClick');
+  { Hint：Find all titles including a given substring。命中行同时被选中，
+    所以「找到哪些」在网格上直接看得见。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIFindAllClick');
+    Exit;
+  end;
+  term := AskText('Find all titles', 'Substring to find in all titles:', FFindText);
+  if term = '' then
+  begin
+    WiredAction(Sender, 'MIFindAllClick');
+    Exit;
+  end;
+  FFindText := term;
+  hits := CollectTitleHits(term);
+  SetSelectionFromSlots(hits);
+  L := TStringList.Create;
+  try
+    for i := 0 to High(hits) do
+    begin
+      t := UiText(FCollection.ElementText(FElems[hits[i] - 1].TitleId));
+      L.Add(Format('slot %d: %s', [hits[i], Copy(OneLine(t), 1, 80)]));
+    end;
+    if Length(hits) = 0 then
+      TellUser('Find all titles', 'No title contains: ' + term)
+    else
+    begin
+      LogLine(Format('browser: find all titles "%s" -> %d hit(s)',
+        [AsciiOnly(term), Length(hits)]));
+      TellUser('Find all titles',
+        Format('%d title(s) contain "%s" (selected in the grid):',
+          [Length(hits), term]) + LineEnding + L.Text);
+      JumpToSlot(hits[0]);
+    end;
+  finally
+    L.Free;
+  end;
+  WiredAction(Sender, 'MIFindAllClick');
 end;
 
 procedure TBrowser.MIGoNeuralClick(Sender: TObject);
@@ -1536,7 +2104,15 @@ end;
 
 procedure TBrowser.MISavePendingClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISavePendingClick');
+  { Hint：Save pending browser in the pending queue (e.g. after sorting)。
+    pending/outstanding 队列 = info\priority.sub（见 PRIORITY_POSTPONE_REPORT.md）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISavePendingClick');
+    Exit;
+  end;
+  SavePendingQueue;
+  WiredAction(Sender, 'MISavePendingClick');
 end;
 
 procedure TBrowser.MISavePriorityClick(Sender: TObject);
@@ -1546,7 +2122,14 @@ end;
 
 procedure TBrowser.MISaveRepetitionsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISaveRepetitionsClick');
+  { Hint：Schedule repetition of elements listed in the browser for today。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISaveRepetitionsClick');
+    Exit;
+  end;
+  ScheduleRepetitionsForToday;
+  WiredAction(Sender, 'MISaveRepetitionsClick');
 end;
 
 procedure TBrowser.MISaveSelectionClick(Sender: TObject);
@@ -1568,8 +2151,42 @@ begin
 end;
 
 procedure TBrowser.MISearchBrowserClick(Sender: TObject);
+var
+  term: string;
+  hits: TIntArray;
+  snips: TStringList;
 begin
-  DispatchAction(Sender, 'MISearchBrowserClick');
+  { Hint：Search for texts in elements included in the browser。
+    在视图元素的标题 + 正文里做全文检索，命中的行选中并跳过去。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISearchBrowserClick');
+    Exit;
+  end;
+  term := AskText('Search browser', 'Text to search in titles and bodies:', FFindText);
+  if term = '' then
+  begin
+    WiredAction(Sender, 'MISearchBrowserClick');
+    Exit;
+  end;
+  FFindText := term;
+  hits := CollectTextHits(term, snips);
+  try
+    if Length(hits) = 0 then
+      TellUser('Search browser', 'No element contains: ' + term)
+    else
+    begin
+      SetSelectionFromSlots(hits);
+      LogLine(Format('browser: search "%s" -> %d hit(s)',
+        [AsciiOnly(term), Length(hits)]));
+      snips.Insert(0, Format('%d hit(s) for "%s":', [Length(hits), term]));
+      TellUser('Search browser', snips.Text);
+      JumpToSlot(hits[0]);
+    end;
+  finally
+    snips.Free;
+  end;
+  WiredAction(Sender, 'MISearchBrowserClick');
 end;
 
 procedure TBrowser.MISelectAllClick(Sender: TObject);
@@ -1621,22 +2238,58 @@ end;
 
 procedure TBrowser.MISortByDifficultyClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortByDifficultyClick');
+  { Hint：Sort the browser for element difficulty。
+    难度 D = smsched.AFToDifficulty(AF)（AF 1.2..6.0 -> D 1..10）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISortByDifficultyClick');
+    Exit;
+  end;
+  SetSortColumn(COL_DIFF, True);
+  LogLine(Format('browser: sort by difficulty rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MISortByDifficultyClick');
 end;
 
 procedure TBrowser.MISortByFIClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortByFIClick');
+  { Hint：Sort the browser for forgetting index。
+    +48 是**单字节** FI（+49 是 TotalPostpones，不能按 u32 读）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISortByFIClick');
+    Exit;
+  end;
+  SetSortColumn(COL_FI, True);
+  LogLine(Format('browser: sort by forgetting index rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MISortByFIClick');
 end;
 
 procedure TBrowser.MISortByFirstRepetitionClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortByFirstRepetitionClick');
+  { Hint：Sort the browser for the date of the first repetition。
+    取 RepetitionHistory.dat 里该元素第一条 When；没有历史退化到 +20（创建时刻）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISortByFirstRepetitionClick');
+    Exit;
+  end;
+  SetSortColumn(COL_FIRSTREP, True);
+  LogLine(Format('browser: sort by first repetition date rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MISortByFirstRepetitionClick');
 end;
 
 procedure TBrowser.MISortByPostponeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortByPostponeClick');
+  { Hint：Sort the browser by the postpone count。
+    +49 int32 = TotalPostpones（+53 是 RecentPostpones，未用）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISortByPostponeClick');
+    Exit;
+  end;
+  SetSortColumn(COL_POST, False);
+  LogLine(Format('browser: sort by postpone count desc rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MISortByPostponeClick');
 end;
 
 procedure TBrowser.MISortByPriorityClick(Sender: TObject);
@@ -1649,17 +2302,45 @@ end;
 
 procedure TBrowser.MISortByRetrievabilityClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortByRetrievabilityClick');
+  { Hint：Sort browser elements by probability of recall (R)。
+    R = 0.9^(elapsed/S)，S/FI 口径见 smitem.pas 单元头。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISortByRetrievabilityClick');
+    Exit;
+  end;
+  SetSortColumn(COL_R, True);
+  LogLine(Format('browser: sort by retrievability R rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MISortByRetrievabilityClick');
 end;
 
 procedure TBrowser.MISortByStabilityClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortByStabilityClick');
+  { Hint：Sort the browser by memory stability (S)。
+    S = interval / kFI，kFI = ln(1-FI/100)/ln(0.9)（FI=10 -> S = interval）。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISortByStabilityClick');
+    Exit;
+  end;
+  SetSortColumn(COL_S, True);
+  LogLine(Format('browser: sort by stability S rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MISortByStabilityClick');
 end;
 
 procedure TBrowser.MISortByUFactorClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortByUFactorClick');
+  { Hint：Sort browser by UFactors。
+    U-Factor = alg17 StabilityIncrease[R=0,S=1,D]（与 SM-20 的 U-factor 表
+    逐位相同，见 smsched 单元头）；矩阵缺失时退化成 AF。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISortByUFactorClick');
+    Exit;
+  end;
+  SetSortColumn(COL_UF, True);
+  LogLine(Format('browser: sort by U-Factor rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MISortByUFactorClick');
 end;
 
 procedure TBrowser.MISortForReviewClick(Sender: TObject);
@@ -1680,12 +2361,26 @@ end;
 
 procedure TBrowser.MISwapQAClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISwapQAClick');
+  { Hint：Swap questions with answers in the browser。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISwapQAClick');
+    Exit;
+  end;
+  SwapQAOfSelection;
+  WiredAction(Sender, 'MISwapQAClick');
 end;
 
 procedure TBrowser.MITextSubsetClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MITextSubsetClick');
+  { Hint：Open the text registry subset corresponding with browser texts。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MITextSubsetClick');
+    Exit;
+  end;
+  TextSubset;
+  WiredAction(Sender, 'MITextSubsetClick');
 end;
 
 procedure TBrowser.MITotalKnowledgeClick(Sender: TObject);
@@ -1771,7 +2466,15 @@ end;
 
 procedure TBrowser.MIUnselectedClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIUnselectedClick');
+  { Hint：Open a child browser with all elements that are not selected。 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIUnselectedClick');
+    Exit;
+  end;
+  SetFilterMode(fmUnselected);
+  LogLine(Format('browser: Child > Unselected rows=%d', [Length(FView)]));
+  WiredAction(Sender, 'MIUnselectedClick');
 end;
 
 procedure TBrowser.MemorizedClick(Sender: TObject);
@@ -1817,7 +2520,22 @@ begin
   FShowPriority := False;
   FLastRandomSlot := 0;
   FSilentDialogs := False;
+  FSilentText := '';
+  FSilentNumber := 0;
   FTestDir := '';
+  FChildRoot := 0;
+  FFindText := '';
+  FLastFindRow := 0;
+  FLastFindSlot := 0;
+  SetLength(FChildSlots, 0);
+  SetLength(FFileSizes, 0);
+  SetLength(FHistoryFirst, 0);
+  SetLength(FHistoryLapses, 0);
+  { StandardSize 复原用的基准（与 sm19.lpr 给浏览器设的默认几何一致） }
+  FStdLeft := 40;
+  FStdTop := 40;
+  FStdWidth := 1240;
+  FStdHeight := 560;
   SetLength(FSelected, 0);
   SetLength(FPriorityIds, 0);
   SetLength(FSubsetIds, 0);
@@ -1866,19 +2584,20 @@ end;
 
 procedure TBrowser.SetupFilterButtons;
 begin
-  { 工具栏上现成的 5 个按钮，Hint 本来就写着 "Leave only ..."。
-    改接 OnClick 而不是改 .lfm；右键菜单里的同名项保持原样。 }
+  { 工具栏上现成的 3 个筛选按钮，Hint 本来就写着 "Leave only ..."。
+    只改这 3 个的 OnClick：.lfm 不动；ChildUnselected / Sources 保持
+    .lfm 自己的接线（R11-A 把它们的真实语义做出来了）：
+      ChildUnselected -> fmUnselected（.lfm Hint: only unselected elements）
+      Sources         -> 列出引用（.lfm Hint: List sources ...）
+    「只看未记忆」和「显示全部（复位）」这两档挪到运行期菜单里
+    （SetupRuntimeMenu 的 toolunmem / toolall），能力没丢。 }
   TopicsBtn.OnClick := @TopicsFilterClick;
   ToolButton1.OnClick := @ItemsFilterClick;
   MemorizedButton.OnClick := @MemorizedFilterClick;
-  ChildUnselected.OnClick := @UnmemorizedFilterClick;
-  Sources.OnClick := @AllFilterClick;
 
   TopicsBtn.Hint := '筛选：只看 Topic（元素类型 0）';
   ToolButton1.Hint := '筛选：只看 Item（元素类型 1）';
   MemorizedButton.Hint := '筛选：只看已记忆（Reps > 0）';
-  ChildUnselected.Hint := '筛选：只看未记忆（Reps = 0）';
-  Sources.Hint := '筛选：显示全部元素（复位）';
   SortBtn.Hint := '按列循环排序：序号 -> 类型 -> 标题 -> Reps -> ... -> 回树序';
 end;
 
@@ -1947,6 +2666,11 @@ begin
   FSubsetName := '';
   FHistoryMap := nil;
   SetLength(FPriorityIds, 0);
+  { R11-A：换集合时分支/子孙/来源的成员集合必须清掉（槽位号会串） }
+  SetLength(FChildSlots, 0);
+  FChildRoot := 0;
+  FLastFindRow := 0;
+  FLastFindSlot := 0;
 
   if FCollection <> nil then
   begin
@@ -1954,6 +2678,9 @@ begin
     FContents := FCollection.Contents;
     FFlat := FlattenTree(FContents);
     FHistoryMap := BuildLastRepMap(FCollection);
+    { R11-A：首次重复日期 / 失误次数（一遍扫历史）+ elements 文件大小（一遍扫目录） }
+    BuildHistoryIndex;
+    BuildElementFileSizes;
     LogLine(Format('browser: open %s elements=%d contents=%d order=%d history=%d',
       [FCollection.Root, Length(FElems), Length(FContents), Length(FFlat),
        Length(FHistoryMap)]));
@@ -2048,6 +2775,29 @@ begin
     else
       r.NextDue := 0;
 
+    { ---- R11-A：元素记录 / 历史 / 文件派生的排序键 ---- }
+    { +48 是单字节 FI（不是 u32：+49 是 TotalPostpones，见 smsched 常量声明） }
+    r.FI := Integer(el.Raw[SM_FI_OFFSET]);
+    { +49 int32 TotalPostpones }
+    Move(el.Raw[SM_FLAG_RESCHED_OFFSET], r.Postpones, SizeOf(Integer));
+    r.FirstRep := HistoryFirstOf(slot, info.Created);
+    r.Lapses := HistoryLapsesOf(slot);
+    if (slot >= 1) and (slot <= Length(FFileSizes)) then
+      r.FileSize := FFileSizes[slot - 1]
+    else
+      r.FileSize := 0;
+    try
+      r.TextSize := Length(FCollection.ElementBodyBySlot(slot));
+    except
+      on ex: Exception do
+      begin
+        r.TextSize := 0;
+        LogLine(Format('browser: body size failed on slot %d: %s',
+          [slot, ex.Message]));
+      end;
+    end;
+    ComputeDerived(r, info.Created);
+
     FRows[n] := r;
     Inc(n);
   end;
@@ -2087,6 +2837,14 @@ begin
                              (Trunc(FRows[i].NextDue) <= Trunc(Now));
       fmSelection:   keep := IsSlotSelected(FRows[i].Slot);
       fmSubset:      keep := ContainsInt(FSubsetIds, FRows[i].Slot);
+      fmUnselected:  keep := not IsSlotSelected(FRows[i].Slot);
+      fmBranch, fmDescendants, fmSources:
+        keep := ContainsInt(FChildSlots, FRows[i].Slot);
+      fmArticles:    keep := IsArticleSlot(FRows[i].Slot);
+      fmExtracts:    keep := IsExtractSlot(FRows[i].Slot);
+      fmTask:        keep := FRows[i].Kind = SM_TYPE_TASK;
+      fmTasksTopics: keep := (FRows[i].Kind = SM_TYPE_TASK) or
+                             (FRows[i].Kind = SM_TYPE_TOPIC);
     else
       keep := True;
     end;
@@ -2521,7 +3279,7 @@ end;
 
 function TBrowser.SortCaptionText: string;
 begin
-  if (FSortCol < 0) or (FSortCol >= BROWSER_COLS) then
+  if (FSortCol < 0) or (FSortCol >= SORT_COLS) then
     Result := '树序'
   else if FSortAsc then
     Result := COL_HEADERS[FSortCol] + ' ▲'
@@ -2582,7 +3340,12 @@ begin
     s := 'row';
     for i := 0 to StringGrid1.ColCount - 1 do
       s := s + #9 + AsciiOnly(StringGrid1.Cells[i, 0]);
-    L.Add(s + #9 + 'slot' + #9 + 'titleId' + #9 + 'contChild21');
+    { 末尾这 10 列是 R11-A 的排序键（不显示在网格里，但 dump 里带上，
+      自测/外部脚本可以直接核对「排出来的顺序按这个值单调」）。 }
+    L.Add(s + #9 + 'slot' + #9 + 'titleId' + #9 + 'contChild21' +
+      #9 + 'fi' + #9 + 'post' + #9 + 'diff' + #9 + 'firstrep' +
+      #9 + 'r' + #9 + 'stab' + #9 + 'ufactor' + #9 + 'fsize' +
+      #9 + 'tsize' + #9 + 'lapses');
     for r := 0 to High(FView) do
     begin
       s := IntToStr(r + 1);
@@ -2590,7 +3353,17 @@ begin
         s := s + #9 + AsciiOnly(StringGrid1.Cells[i, r + 1]);
       s := s + #9 + IntToStr(FView[r].Slot) +
            #9 + IntToStr(FView[r].TitleId) +
-           #9 + IntToStr(FView[r].ContChild);
+           #9 + IntToStr(FView[r].ContChild) +
+           #9 + IntToStr(FView[r].FI) +
+           #9 + IntToStr(FView[r].Postpones) +
+           #9 + Format('%.9g', [FView[r].Difficulty]) +
+           #9 + Format('%.9g', [FView[r].FirstRep]) +
+           #9 + Format('%.9g', [FView[r].Retrievability]) +
+           #9 + Format('%.9g', [FView[r].Stability]) +
+           #9 + Format('%.9g', [FView[r].UFactor]) +
+           #9 + IntToStr(FView[r].FileSize) +
+           #9 + IntToStr(FView[r].TextSize) +
+           #9 + IntToStr(FView[r].Lapses);
       L.Add(s);
     end;
     Result := L.Text;
@@ -3877,6 +4650,934 @@ begin
   MessageDlg(ATitle, AMsg, mtInformation, [mbOK], 0);
 end;
 
+{ ==================================================================== }
+{ R11-A：排序键 / 子元素筛选 / 查找 / 其它真实现                       }
+{                                                                      }
+{ 这一批 handler 都是「真实现 + 保留 DispatchAction 调用点」：真实效果  }
+{ 先跑完，最后用 WiredAction 调一次 DispatchAction（里面套             }
+{ SuppressActions，不会弹「Not implemented」）。这样 .lfm 的接线一个   }
+{ 字节都不用改，调用点也仍然只有一处。                                 }
+{ ==================================================================== }
+
+procedure TBrowser.WiredAction(Sender: TObject; const AHandler: string);
+begin
+  { 与 uElWind.WiredAction 同一实现。 }
+  Inc(SuppressActions);
+  try
+    DispatchAction(Sender, AHandler);
+  finally
+    Dec(SuppressActions);
+  end;
+end;
+
+{ 一遍扫 info\RepetitionHistory.dat：每个槽位的首次重复日期 + 失误次数。
+  +0 是元素 id（= 槽位）；+10 是 When；+24 是动作/评分码（smsched 定论）。
+  失误口径：Bad(1) / Fail(2) / Topic 的 Forget(12)。Topic 的 Next(10)、
+  Done(11)、以及 Item 的 8/9 码都不算失误。 }
+procedure TBrowser.BuildHistoryIndex;
+var
+  reps: TSMRepetitions;
+  i, slot, g: Integer;
+begin
+  SetLength(FHistoryFirst, 0);
+  SetLength(FHistoryLapses, 0);
+  if (FCollection = nil) or (Length(FElems) = 0) then
+    Exit;
+  reps := FCollection.RepetitionHistory;
+  SetLength(FHistoryFirst, Length(FElems));
+  SetLength(FHistoryLapses, Length(FElems));
+  for i := 0 to High(reps) do
+  begin
+    slot := reps[i].ElementId;
+    if (slot < 1) or (slot > Length(FElems)) then
+      Continue;
+    if reps[i].When <= 0 then
+      Continue;
+    if (FHistoryFirst[slot - 1] = 0) or
+       (reps[i].When < FHistoryFirst[slot - 1]) then
+      FHistoryFirst[slot - 1] := reps[i].When;
+    g := reps[i].Grade;
+    if (g = 1) or (g = 2) or (g = 12) then
+      Inc(FHistoryLapses[slot - 1]);
+  end;
+end;
+
+{ elements\<slot>.<ext> 的文件大小。同名多扩展名时取最大的那个
+  （元素可以有 .HTM 和一张图片并存）。文件名按第一个 '.' 前的数字 parse。 }
+procedure TBrowser.BuildElementFileSizes;
+var
+  sr: TSearchRec;
+  dir, fn, base: string;
+  p, slot: Integer;
+begin
+  SetLength(FFileSizes, 0);
+  if (FCollection = nil) or (Length(FElems) = 0) then
+    Exit;
+  SetLength(FFileSizes, Length(FElems));
+  dir := IncludeTrailingPathDelimiter(FCollection.Root) + 'elements';
+  if not DirectoryExists(dir) then
+    Exit;
+  if FindFirst(IncludeTrailingPathDelimiter(dir) + '*', faAnyFile, sr) <> 0 then
+    Exit;
+  try
+    repeat
+      if (sr.Attr and faDirectory) <> 0 then
+        Continue;
+      fn := sr.Name;
+      p := Pos('.', fn);
+      if p > 1 then
+        base := Copy(fn, 1, p - 1)
+      else
+        base := fn;
+      slot := StrToIntDef(base, 0);
+      if (slot >= 1) and (slot <= Length(FFileSizes)) then
+        if sr.Size > FFileSizes[slot - 1] then
+          FFileSizes[slot - 1] := sr.Size;
+    until FindNext(sr) <> 0;
+  finally
+    FindClose(sr);
+  end;
+end;
+
+{ 写盘之后把内存里的元素/历史/文件大小重新读一遍，再刷新视图。
+  排序/筛选/选中都保留（只重算数据，不回树序）。 }
+procedure TBrowser.RefreshAfterWrite;
+begin
+  if FCollection = nil then
+    Exit;
+  FElems := FCollection.Elements;
+  FContents := FCollection.Contents;
+  FHistoryMap := BuildLastRepMap(FCollection);
+  BuildHistoryIndex;
+  BuildElementFileSizes;
+  CollectRows;
+  RefreshView;
+end;
+
+function TBrowser.HistoryFirstOf(ASlot: Integer; ACreated: TDateTime): TDateTime;
+begin
+  Result := 0;
+  if (ASlot >= 1) and (ASlot <= Length(FHistoryFirst)) then
+    Result := FHistoryFirst[ASlot - 1];
+  { 没有历史：退化到元素记录 +20（建立/最近一次重复时刻），与上次复习一致 }
+  if Result <= 0 then
+    Result := ACreated;
+end;
+
+function TBrowser.HistoryLapsesOf(ASlot: Integer): Integer;
+begin
+  Result := 0;
+  if (ASlot >= 1) and (ASlot <= Length(FHistoryLapses)) then
+    Result := FHistoryLapses[ASlot - 1];
+end;
+
+{ 排序键里的派生量。S/R 用 smitem.pas 单元头写明的口径：
+    S = 使「复习时平均回忆概率 = 0.9」的间隔（天）
+       Int = S * kFI,  kFI = ln(1-FI/100)/ln(0.9)   （FI=10 -> kFI=1）
+    R(t) = 0.9^(t/S)                                 （t=S 时 R=0.9）
+  U-Factor = alg17 StabilityIncrease[R=0,S=1,D]（smsched 单元头：这张表与
+  SM-20 运行时抽出的 U-factor 表逐位相同）；矩阵缺失/为 0 时退化成 AF。 }
+procedure TBrowser.ComputeDerived(var ARow: TBrowserRow; ACreated: TDateTime);
+var
+  kFI, elapsed, uf: Double;
+  dIdx: Integer;
+begin
+  ARow.Difficulty := AFToDifficulty(ARow.AF);
+
+  kFI := 1.0;
+  if (ARow.FI > 0) and (ARow.FI < 100) then
+  begin
+    kFI := Ln(1.0 - ARow.FI / 100.0) / Ln(0.9);
+    if kFI <= 0.0 then
+      kFI := 1.0;
+  end;
+  if ARow.Interval > 0.0 then
+    ARow.Stability := ARow.Interval / kFI
+  else
+    ARow.Stability := 0.0;
+
+  if (ARow.Stability > 0.0) and (ARow.LastRep > 0.0) then
+  begin
+    elapsed := Now - ARow.LastRep;
+    if elapsed < 0.0 then
+      elapsed := 0.0;
+    ARow.Retrievability := Exp(Ln(0.9) * elapsed / ARow.Stability);
+  end
+  else
+    ARow.Retrievability := 0.0;
+
+  { 没写 AF 的元素（全 0）也给一个中位难度，避免 U-Factor 查询落到 0 }
+  ARow.UFactor := ARow.AF;
+  if (FCollection <> nil) and (ARow.AF > 0.0) then
+  begin
+    dIdx := AFToDifficultyIndex(ARow.AF);
+    uf := FCollection.StabilityIncrease(0, 1, dIdx);
+    if uf > 0.0 then
+      ARow.UFactor := uf;
+  end;
+end;
+
+function TBrowser.RootElementSlot: Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 0 to High(FContents) do
+    if FContents[i].Parent = 0 then
+      Exit(FContents[i].Ordinal);
+  if Length(FContents) > 0 then
+    Result := FContents[0].Ordinal;
+end;
+
+{ 顶层 Topic / Task（非摘录文章）。父 = 根元素（或没有父）就是顶层。 }
+function TBrowser.IsArticleSlot(ASlot: Integer): Boolean;
+var
+  kind: Byte;
+  par, root: Integer;
+begin
+  Result := False;
+  if (ASlot < 1) or (ASlot > Length(FContents)) or (ASlot > Length(FElems)) then
+    Exit;
+  kind := FElems[ASlot - 1].ElementType;
+  if (kind <> SM_TYPE_TOPIC) and (kind <> SM_TYPE_TASK) then
+    Exit;
+  par := FContents[ASlot - 1].Parent;
+  root := RootElementSlot;
+  Result := (par = 0) or (par = root);
+end;
+
+{ 摘录：不是顶层文章、挂在别的元素下面的 Topic/Item。 }
+function TBrowser.IsExtractSlot(ASlot: Integer): Boolean;
+var
+  kind: Byte;
+  par, root: Integer;
+begin
+  Result := False;
+  if (ASlot < 1) or (ASlot > Length(FContents)) or (ASlot > Length(FElems)) then
+    Exit;
+  kind := FElems[ASlot - 1].ElementType;
+  if (kind <> SM_TYPE_TOPIC) and (kind <> SM_TYPE_ITEM) then
+    Exit;
+  par := FContents[ASlot - 1].Parent;
+  root := RootElementSlot;
+  Result := (par > 0) and (par <> root);
+end;
+
+{ 子孙（不含自己），用 contents 的 first/next 兄弟链递归。 }
+function TBrowser.DescendantsOf(ASlot: Integer): TIntArray;
+var
+  stack: TIntArray;
+  cur, i, n: Integer;
+  kids: TIntArray;
+begin
+  SetLength(Result, 0);
+  if (ASlot < 1) or (ASlot > Length(FContents)) then
+    Exit;
+  SetLength(stack, 1);
+  stack[0] := ASlot;
+  n := 0;
+  while Length(stack) > 0 do
+  begin
+    cur := stack[High(stack)];
+    SetLength(stack, Length(stack) - 1);
+    kids := DirectChildren(FContents, cur);
+    for i := 0 to High(kids) do
+      if not ContainsInt(Result, kids[i]) then
+      begin
+        SetLength(Result, n + 1);
+        Result[n] := kids[i];
+        Inc(n);
+        SetLength(stack, Length(stack) + 1);
+        stack[High(stack)] := kids[i];
+      end;
+  end;
+end;
+
+procedure AddUniqueSlot(var A: TIntArray; ASlot: Integer);
+var
+  n: Integer;
+begin
+  if (ASlot <= 0) or ContainsInt(A, ASlot) then
+    Exit;
+  n := Length(A);
+  SetLength(A, n + 1);
+  A[n] := ASlot;
+end;
+
+function TBrowser.UnionOfDescendants: TIntArray;
+var
+  i, j: Integer;
+  d: TIntArray;
+begin
+  SetLength(Result, 0);
+  for i := 0 to High(FView) do
+  begin
+    d := DescendantsOf(FView[i].Slot);
+    for j := 0 to High(d) do
+      AddUniqueSlot(Result, d[j]);
+  end;
+  SortIntArray(Result);
+end;
+
+{ 「所有摘录/填空的来源」= 这些元素的文章型祖先（顶层 Topic/Task）。
+  fmSources 已经生效时改用全部行做底，避免自己对上一层再取一次变空。 }
+function TBrowser.ParentSourcesOfView: TIntArray;
+var
+  i, cur, par: Integer;
+  src: TBrowserRows;
+begin
+  SetLength(Result, 0);
+  if FFilter = fmSources then
+    src := FRows
+  else
+    src := FView;
+  for i := 0 to High(src) do
+  begin
+    cur := src[i].Slot;
+    while (cur >= 1) and (cur <= Length(FContents)) do
+    begin
+      par := FContents[cur - 1].Parent;
+      if (par < 1) or (par > Length(FContents)) or (par = cur) then
+        Break;
+      if IsArticleSlot(par) then
+        AddUniqueSlot(Result, par);
+      cur := par;
+    end;
+  end;
+  SortIntArray(Result);
+end;
+
+procedure TBrowser.SetChildFilter(AMode: TFilterMode; const ASlots: TIntArray);
+begin
+  FChildSlots := Copy(ASlots);
+  FFilter := AMode;
+  RefreshView;
+end;
+
+function TBrowser.ChildSlotsCount: Integer;
+begin
+  Result := Length(FChildSlots);
+end;
+
+{ 一个元素的文本型组件：返回每个组件的 registryId 在 compon.dat 里的
+  绝对偏移（AOffsets 与 AIds 一一对应，按组件在组里的顺序）。 }
+function TBrowser.TextComponentOffsets(ASlot: Integer;
+  out AIds: TIntArray): TIntArray;
+var
+  comp: TBytes;
+  grp: TSMComponentGroup;
+  i, cpos: Integer;
+  tn: string;
+begin
+  SetLength(Result, 0);
+  SetLength(AIds, 0);
+  if (FCollection = nil) or (ASlot < 1) or (ASlot > Length(FElems)) then
+    Exit;
+  if FElems[ASlot - 1].ComponPos < 0 then
+    Exit;
+  comp := FCollection.ComponData;
+  if not ParseGroup(comp, FElems[ASlot - 1].ComponPos, grp) then
+    Exit;
+  cpos := grp.Pos + 11 + grp.Skip;
+  for i := 0 to High(grp.Components) do
+  begin
+    tn := grp.Components[i].TypeName;
+    if (grp.Components[i].Size >= 22) and
+       ((tn = 'html') or (tn = 'text') or (tn = 'rtf')) then
+    begin
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)] := cpos + 20;      { registryId 在组件 +20 }
+      SetLength(AIds, Length(AIds) + 1);
+      AIds[High(AIds)] := grp.Components[i].RegistryId;
+    end;
+    Inc(cpos, grp.Components[i].Size);
+  end;
+end;
+
+function TBrowser.TextOfRegistryId(const APool: TSMTextRecords;
+  AId: Integer): string;
+var
+  i: Integer;
+begin
+  Result := '';
+  if AId <= 0 then
+    Exit;
+  for i := 0 to High(APool) do
+    if APool[i].A = AId then
+      Exit(APool[i].Text);
+end;
+
+{ 标题里找下一处（0-based 视图行）。找不到返回 False。 }
+function TBrowser.FindTitleRow(AStartViewRow: Integer; const AText: string;
+  out AFoundViewRow: Integer): Boolean;
+var
+  i, p: Integer;
+  hay: string;
+begin
+  Result := False;
+  AFoundViewRow := -1;
+  if (AText = '') or (FCollection = nil) then
+    Exit;
+  if AStartViewRow < 0 then
+    AStartViewRow := 0;
+  for i := AStartViewRow to High(FView) do
+  begin
+    hay := FCollection.ElementText(FView[i].TitleId);
+    hay := UiText(hay);
+    p := Pos(LowerCase(AText), LowerCase(hay));
+    if p > 0 then
+    begin
+      AFoundViewRow := i;
+      Exit(True);
+    end;
+  end;
+end;
+
+function TBrowser.CollectTitleHits(const AText: string): TIntArray;
+var
+  i, p: Integer;
+  hay: string;
+begin
+  SetLength(Result, 0);
+  if (AText = '') or (FCollection = nil) then
+    Exit;
+  for i := 0 to High(FRows) do
+  begin
+    hay := UiText(FCollection.ElementText(FRows[i].TitleId));
+    p := Pos(LowerCase(AText), LowerCase(hay));
+    if p > 0 then
+      AddUniqueSlot(Result, FRows[i].Slot);
+  end;
+end;
+
+{ 标题 + 正文全文检索（在浏览器当前视图里）。ASnippets 与返回值一一对应。 }
+function TBrowser.CollectTextHits(const AText: string;
+  out ASnippets: TStringList): TIntArray;
+var
+  i, p: Integer;
+  hay, body, snip: string;
+begin
+  SetLength(Result, 0);
+  ASnippets := nil;
+  if (AText = '') or (FCollection = nil) then
+    Exit;
+  ASnippets := TStringList.Create;
+  for i := 0 to High(FView) do
+  begin
+    hay := OneLine(UiText(FCollection.ElementText(FView[i].TitleId)));
+    body := OneLine(UiText(FCollection.ElementBodyBySlot(FView[i].Slot)));
+    snip := '';
+    p := Pos(LowerCase(AText), LowerCase(hay));
+    if p > 0 then
+      snip := 'title: ' + Copy(hay, Max(1, p - 20), 80)
+    else
+    begin
+      p := Pos(LowerCase(AText), LowerCase(body));
+      if p > 0 then
+        snip := 'body: ' + Copy(body, Max(1, p - 20), 100);
+    end;
+    if snip <> '' then
+    begin
+      AddUniqueSlot(Result, FView[i].Slot);
+      ASnippets.Add(Format('slot %d [%s] %s', [FView[i].Slot,
+        KindName(FView[i].Kind), snip]));
+    end;
+  end;
+end;
+
+function TBrowser.AskText(const ATitle, APrompt, ADefault: string): string;
+var
+  s: string;
+begin
+  Result := ADefault;
+  if FSilentDialogs then
+  begin
+    if FSilentText <> '' then
+      Result := FSilentText;
+    Exit;
+  end;
+  s := ADefault;
+  if not InputQuery(ATitle, APrompt, s) then
+    Exit('');
+  Result := Trim(s);
+end;
+
+function TBrowser.AskNumber(const ATitle, APrompt: string; ADefault: Double;
+  out AValue: Double): Boolean;
+var
+  s: string;
+begin
+  AValue := ADefault;
+  Result := True;
+  if FSilentDialogs then
+  begin
+    if FSilentNumber > 0.0 then
+      AValue := FSilentNumber;
+    Exit;
+  end;
+  s := FormatFloat('0.##', ADefault);
+  if not InputQuery(ATitle, APrompt, s) then
+    Exit(False);
+  AValue := StrToFloatDef(Trim(s), ADefault);
+end;
+
+function TBrowser.ConfirmOp(const ATitle, AMsg: string): Boolean;
+begin
+  if FSilentDialogs then
+    Exit(True);
+  Result := MessageDlg(ATitle, AMsg, mtConfirmation, [mbYes, mbNo], 0) = mrYes;
+end;
+
+{ Advance：Topic 是「绝对」间隔（减天数），Item 是「相对」间隔（按百分比乘）。
+  与 uContents.AdvanceIntervals 同一算法，只写 +16/+17 两个字节。 }
+function TBrowser.AdvanceIntervals(const ASlots: TIntArray; const AKind: string;
+  ADays, APercent: Double; out AMsg: string): Boolean;
+var
+  path: string;
+  info: TBytes;
+  ok: Boolean;
+  i, off, iv, nv, n: Integer;
+  typ: Byte;
+  files: TSMFileWrites;
+begin
+  Result := False;
+  AMsg := '';
+  if FCollection = nil then
+  begin
+    AMsg := 'No collection open.';
+    Exit;
+  end;
+  path := IncludeTrailingPathDelimiter(FCollection.Root) + 'info' + PathDelim +
+    'ElementInfo.dat';
+  info := ReadWholeFileBytes(path, ok);
+  if not ok then
+  begin
+    AMsg := 'Cannot read info\ElementInfo.dat';
+    Exit;
+  end;
+  n := 0;
+  for i := 0 to High(ASlots) do
+  begin
+    off := (ASlots[i] - 1) * SM_ELEMENT_SIZE;
+    if (off < 0) or (off + SM_ELEMENT_SIZE > Length(info)) then
+      Continue;
+    typ := info[off];
+    if (AKind = 'topics') and (typ <> SM_TYPE_TOPIC) then
+      Continue;
+    if (AKind = 'items') and (typ <> SM_TYPE_ITEM) then
+      Continue;
+    if (AKind = 'all') and (typ > SM_TYPE_ITEM) then
+      Continue;
+    iv := Integer(info[off + SM_INTERVAL_INT_OFFSET]) or
+          (Integer(info[off + SM_INTERVAL_INT_OFFSET + 1]) shl 8);
+    if typ = SM_TYPE_TOPIC then
+      nv := iv - Round(ADays)
+    else
+      nv := Round(iv * (1.0 - APercent / 100.0));
+    if typ = SM_TYPE_TOPIC then
+    begin
+      if nv < 0 then
+        nv := 0;
+    end
+    else if nv < 1 then
+      nv := 1;
+    if nv > 65535 then
+      nv := 65535;
+    if nv <> iv then
+    begin
+      info[off + SM_INTERVAL_INT_OFFSET] := Byte(nv and $FF);
+      info[off + SM_INTERVAL_INT_OFFSET + 1] := Byte((nv shr 8) and $FF);
+      Inc(n);
+    end;
+  end;
+  if n = 0 then
+  begin
+    AMsg := 'No matching element needed an interval change.';
+    Exit;
+  end;
+  SetLength(files, 1);
+  files[0].Path := path;
+  files[0].Data := info;
+  if not CommitFiles(files, AMsg) then
+    Exit;
+  AMsg := Format('advanced %d element(s) (%s)', [n, AKind]);
+  Result := True;
+end;
+
+{ Memorize：按 smcommands.Remember 把元素纳入学习（完整排程）。
+  可多选；静默模式用默认 1 天。 }
+procedure TBrowser.MemorizeSlots(const ASlots: TIntArray);
+var
+  i, iv, ok: Integer;
+  d: Double;
+  msg: string;
+begin
+  if FCollection = nil then
+    Exit;
+  if Length(ASlots) = 0 then
+  begin
+    TellUser('Memorize', 'Nothing selected.');
+    Exit;
+  end;
+  d := 1;
+  if not AskNumber('Memorize', 'Interval [1..1825] days:', 1, d) then
+    Exit;
+  iv := Round(d);
+  if iv < 1 then
+    iv := 1;
+  if iv > 1825 then
+    iv := 1825;
+  ok := 0;
+  for i := 0 to High(ASlots) do
+    if Remember(FCollection, ASlots[i], iv, msg) then
+      Inc(ok)
+    else
+      LogLine(Format('browser: memorize slot %d failed: %s',
+        [ASlots[i], msg]));
+  TellUser('Memorize', Format('%d/%d element(s) scheduled, interval %d day(s).',
+    [ok, Length(ASlots), iv]));
+  RefreshAfterWrite;
+end;
+
+{ Postpone：smpriority.AutoPostpone（AForce=True = 手动 Postpone）。 }
+procedure TBrowser.PostponeOutstanding;
+var
+  affected: Integer;
+  msg: string;
+begin
+  if FCollection = nil then
+    Exit;
+  if not ConfirmOp('Postpone',
+    'Postpone the repetition of outstanding elements now?') then
+    Exit;
+  if AutoPostpone(FCollection, affected, msg, True) then
+  begin
+    TellUser('Postpone', Format('%d element(s) postponed.' + LineEnding + '%s',
+      [affected, msg]));
+    RefreshAfterWrite;
+  end
+  else
+    TellUser('Postpone', msg);
+end;
+
+{ Save pending：把浏览器当前顺序写进 info\priority.sub（pending/outstanding
+  队列就是这张表，见 PRIORITY_POSTPONE_REPORT.md）。已经在队列里的元素
+  按浏览器顺序提到前面，其余元素保持原相对顺序跟在后面。 }
+procedure TBrowser.SavePendingQueue;
+var
+  ids, cur, merged: TIntArray;
+  i, n: Integer;
+  same: Boolean;
+  err: string;
+begin
+  if FCollection = nil then
+    Exit;
+  if Length(FView) = 0 then
+  begin
+    TellUser('Save pending', 'The browser is empty.');
+    Exit;
+  end;
+  SetLength(ids, Length(FView));
+  n := 0;
+  for i := 0 to High(FView) do
+    if FView[i].Slot > 0 then
+    begin
+      ids[n] := FView[i].Slot;
+      Inc(n);
+    end;
+  SetLength(ids, n);
+  SetLength(cur, 0);
+  ReadQueue(FCollection.Root, cur);
+  merged := Copy(ids);
+  n := Length(merged);
+  for i := 0 to High(cur) do
+    if not ContainsInt(merged, cur[i]) then
+    begin
+      SetLength(merged, n + 1);
+      merged[n] := cur[i];
+      Inc(n);
+    end;
+  same := Length(merged) = Length(cur);
+  if same then
+    for i := 0 to High(cur) do
+      if cur[i] <> merged[i] then
+      begin
+        same := False;
+        Break;
+      end;
+  if same then
+  begin
+    LogLine('browser: save pending -> queue already in this order');
+    Exit;
+  end;
+  if not WriteQueue(FCollection.Root, merged, err) then
+  begin
+    TellUser('Save pending', 'Cannot write info\priority.sub: ' + err);
+    Exit;
+  end;
+  FPriorityIds := merged;
+  TellUser('Save pending', Format('pending queue saved: %d entries (browser order first).',
+    [Length(merged)]));
+  RefreshView;
+end;
+
+{ Save repetitions：把视图里的元素排到「今天」。
+  info\repetitions.dat 的语义（smcommands 实测）= interval+1，0 = pending，
+  所以「今天到期」写成 1。 }
+procedure TBrowser.ScheduleRepetitionsForToday;
+var
+  vals: TIntArray;
+  i, slot, cnt: Integer;
+  msg: string;
+begin
+  if FCollection = nil then
+    Exit;
+  if Length(FView) = 0 then
+  begin
+    TellUser('Save repetitions', 'The browser is empty.');
+    Exit;
+  end;
+  if not ReadRepetitionsEx(FCollection, vals, msg) then
+  begin
+    TellUser('Save repetitions', msg);
+    Exit;
+  end;
+  cnt := 0;
+  for i := 0 to High(FView) do
+  begin
+    slot := FView[i].Slot;
+    if slot < 1 then
+      Continue;
+    while Length(vals) < slot do
+    begin
+      SetLength(vals, Length(vals) + 1);
+      vals[High(vals)] := 0;
+    end;
+    if vals[slot - 1] <> 1 then
+    begin
+      vals[slot - 1] := 1;
+      Inc(cnt);
+    end;
+  end;
+  if cnt = 0 then
+  begin
+    LogLine('browser: repetitions.dat already marks every row due today');
+    Exit;
+  end;
+  if not WriteRepetitionsEx(FCollection, vals, msg) then
+  begin
+    TellUser('Save repetitions', msg);
+    Exit;
+  end;
+  TellUser('Save repetitions', Format('%d element(s) scheduled for today ' +
+    '(repetitions.dat = 1).', [cnt]));
+end;
+
+{ 导出 Q/A 文本（SM 可导入的 Q:/A: 格式）。只导 Item：Q = 第一个文本组件的
+  正文，A = 第二个文本组件的正文。Topic 没有 Q/A 之分，跳过。 }
+procedure TBrowser.ExportQAText;
+var
+  L: TStringList;
+  pool: TSMTextRecords;
+  ids, ofs: TIntArray;
+  i, slot, n, pairs: Integer;
+  q, a, path, err: string;
+begin
+  if FCollection = nil then
+    Exit;
+  path := AskSavePath('browser-qa.txt',
+    'Text files (*.txt)|*.txt|All files (*.*)|*.*');
+  if path = '' then
+    Exit;
+  L := TStringList.Create;
+  try
+    pool := FCollection.TextPool('Text');
+    pairs := 0;
+    for i := 0 to High(FView) do
+    begin
+      slot := FView[i].Slot;
+      if FView[i].Kind <> SM_TYPE_ITEM then
+        Continue;
+      ofs := TextComponentOffsets(slot, ids);
+      n := Length(ids);
+      if n < 2 then
+        Continue;
+      q := OneLine(UiText(TextOfRegistryId(pool, ids[0])));
+      a := OneLine(UiText(TextOfRegistryId(pool, ids[1])));
+      if (q = '') and (a = '') then
+        Continue;
+      L.Add('Q: ' + q);
+      L.Add('A: ' + a);
+      L.Add('');
+      Inc(pairs);
+    end;
+    if WriteDataFile(path, Utf8BomBytes(L.Text), err) then
+      TellUser('Export Q&A', Format('%d Q/A pair(s) -> %s', [pairs, path]))
+    else
+      TellUser('Export Q&A', 'Failed: ' + err);
+  finally
+    L.Free;
+  end;
+end;
+
+{ Swap Q&A：把选中/当前 Item 的前两个文本组件的 registryId 对调。
+  只改 compon.dat 里那两个 4 字节 id，正文文本池不动（共享记录安全）。 }
+procedure TBrowser.SwapQAOfSelection;
+var
+  slots: TIntArray;
+  comp: TBytes;
+  ofs, ids: TIntArray;
+  i, a, b, swapped: Integer;
+  files: TSMFileWrites;
+  err: string;
+begin
+  if FCollection = nil then
+    Exit;
+  slots := SelectionOrCurrentSlots;
+  if Length(slots) = 0 then
+  begin
+    TellUser('Swap Q&A', 'Nothing selected.');
+    Exit;
+  end;
+  if not ConfirmOp('Swap Q&A',
+    Format('Swap question and answer texts of %d element(s)?', [Length(slots)])) then
+    Exit;
+  comp := FCollection.ComponData;
+  if Length(comp) = 0 then
+  begin
+    TellUser('Swap Q&A', 'compon.dat is missing.');
+    Exit;
+  end;
+  swapped := 0;
+  for i := 0 to High(slots) do
+  begin
+    ofs := TextComponentOffsets(slots[i], ids);
+    if Length(ofs) < 2 then
+      Continue;
+    a := 0;
+    b := 0;
+    Move(comp[ofs[0]], a, 4);
+    Move(comp[ofs[1]], b, 4);
+    if (a <= 0) or (b <= 0) or (a = b) then
+      Continue;
+    Move(b, comp[ofs[0]], 4);
+    Move(a, comp[ofs[1]], 4);
+    Inc(swapped);
+  end;
+  if swapped = 0 then
+  begin
+    TellUser('Swap Q&A',
+      'No element had two text components with different registry ids.');
+    Exit;
+  end;
+  SetLength(files, 1);
+  files[0].Path := IncludeTrailingPathDelimiter(FCollection.Root) + 'info' +
+    PathDelim + 'compon.dat';
+  files[0].Data := comp;
+  if not CommitFiles(files, err) then
+  begin
+    TellUser('Swap Q&A', 'Failed: ' + err);
+    Exit;
+  end;
+  TellUser('Swap Q&A', Format('%d element(s) swapped in compon.dat.', [swapped]));
+  RefreshAfterWrite;
+end;
+
+{ Sources：列出浏览器里元素的引用（info\ElementInfo.dat +44 -> reference.dat）。 }
+procedure TBrowser.ListSourcesOfView;
+var
+  L: TStringList;
+  info: TSMRefInfo;
+  msg, cit: string;
+  i, n: Integer;
+begin
+  if FCollection = nil then
+    Exit;
+  L := TStringList.Create;
+  try
+    n := 0;
+    for i := 0 to High(FView) do
+    begin
+      if not RefReadInfo(FCollection, FView[i].Slot, info, msg) then
+        Continue;
+      if not info.HasRef then
+        Continue;
+      if RefCitationText(FCollection, FView[i].Slot, cit, msg) then
+      begin
+        L.Add(Format('slot %d: %s', [FView[i].Slot, cit]));
+        L.Add('  ' + FView[i].Title);
+        Inc(n);
+      end;
+    end;
+    if n = 0 then
+      TellUser('Sources',
+        'None of the elements in the browser has a reference (+44 = 0).')
+    else
+      TellUser('Sources', Format('%d element(s) with references:', [n]) +
+        LineEnding + L.Text);
+  finally
+    L.Free;
+  end;
+end;
+
+procedure TBrowser.StandardSizeNow;
+var
+  oldW, oldH: Integer;
+begin
+  oldW := Width;
+  oldH := Height;
+  Position := poDesigned;
+  Left := FStdLeft;
+  Top := FStdTop;
+  Width := FStdWidth;
+  Height := FStdHeight;
+  if Assigned(StringGrid1) then
+    StringGrid1.Invalidate;
+  LogLine(Format('browser: standard size %dx%d at (%d,%d) (was %dx%d)',
+    [FStdWidth, FStdHeight, FStdLeft, FStdTop, oldW, oldH]));
+end;
+
+{ Text subset：把「标题或正文含给定文本」的视图元素存成子集并载入。
+  原版的 text-registry subset 作用在文本池上；这里的子集基础设施是
+  元素槽位列表，所以落成「匹配元素组成的子集」。 }
+procedure TBrowser.TextSubset;
+var
+  term, subName, err: string;
+  hits: TIntArray;
+  snips: TStringList;
+begin
+  if FCollection = nil then
+    Exit;
+  term := AskText('Text subset', 'Text to include (title or body):', '');
+  if term = '' then
+    Exit;
+  hits := CollectTextHits(term, snips);
+  try
+    if Length(hits) = 0 then
+    begin
+      TellUser('Text subset', 'No element in the browser contains: ' + term);
+      Exit;
+    end;
+  finally
+    snips.Free;
+  end;
+  if FSilentDialogs then
+    subName := 'browser-text'        { 自测：不弹名字框，用固定名 }
+  else
+    subName := AskText('Text subset', 'Subset file name:', 'browser-text');
+  if subName = '' then
+    Exit;
+  SetSelectionFromSlots(hits);
+  if not SaveSubset(subName, True, err) then
+  begin
+    TellUser('Text subset', 'Failed: ' + err);
+    Exit;
+  end;
+  LoadSubsetByName(subName);
+  LogLine(Format('browser: text subset "%s" -> %d ids, filter=%s',
+    [AsciiOnly(term), Length(hits), FilterModeName(FFilter)]));
+end;
+
 { -------------------------------------------------- 运行期补的菜单（.lfm 不动） }
 
 procedure TBrowser.SetupRuntimeMenu;
@@ -3906,6 +5607,8 @@ begin
   PopupMenu1.Items.Add(FMenuTools);
   FMIViewDue := AddItem(FMenuTools, '只显示待复习（下次 <= 今天）(&D)', @ViewDueOnlyClick);
   FMIViewSelected := AddItem(FMenuTools, '只显示选中', @ViewSelectedOnlyClick);
+  FMIViewUnmem := AddItem(FMenuTools, '只显示未记忆（Reps = 0）', @UnmemorizedFilterClick);
+  FMIViewAll := AddItem(FMenuTools, '显示全部（复位筛选）', @AllFilterClick);
   FMIShowPriority := AddItem(FMenuTools, '显示优先级列 (&P)', @ShowPriorityColumnClick);
   FMIPrioForward := AddItem(FMenuTools, '优先级：选中前移', @PriorityForwardClick);
   FMIPrioBack := AddItem(FMenuTools, '优先级：选中后移', @PriorityBackClick);
@@ -3917,7 +5620,7 @@ begin
   FMIExportCsv := AddItem(FMenuTools, '导出表格 CSV…', @ExportCsvClick);
   FMIExportTsv := AddItem(FMenuTools, '导出表格 TSV…', @ExportTsvClick);
   FMIExportSelCsv := AddItem(FMenuTools, '导出选中行 CSV…', @ExportSelCsvClick);
-  LogLine('browser: runtime menu "Browser tools" added (12 items), .lfm untouched');
+  LogLine('browser: runtime menu "Browser tools" added (14 items), .lfm untouched');
 end;
 
 function TBrowser.ToolsItem(const AKey: string): TMenuItem;
@@ -3927,6 +5630,10 @@ begin
     Result := FMIViewDue
   else if AKey = 'selected' then
     Result := FMIViewSelected
+  else if AKey = 'unmem' then
+    Result := FMIViewUnmem
+  else if AKey = 'all' then
+    Result := FMIViewAll
   else if AKey = 'priority' then
     Result := FMIShowPriority
   else if AKey = 'prio-fwd' then
@@ -4148,12 +5855,19 @@ var
   fails: Integer;
   i, r, slot: Integer;
   ok: Boolean;
-  topics, items, concepts, memorized, unmemorized: Integer;
+  topics, items, concepts, tasks, memorized, unmemorized: Integer;
   sig, path, demo, csvPath: string;
   selr: TGridRect;
   c1, c2, c3, qpos, oldTpl: Integer;
   ids: TIntArray;
   tpls: TSMTemplates;
+  { R11-A 追加 }
+  orderTree, orderDiff, orderSize, orderText: string;
+  nRes, rootSlot, nSels: Integer;
+  lapsesSum: Int64;
+  idsBefore, idsAfter, ofs: TIntArray;
+  vals: TIntArray;
+  dv, uf: Double;
 
   procedure Log(const S: string);
   begin
@@ -4188,6 +5902,7 @@ var
     topics := 0;
     items := 0;
     concepts := 0;
+    tasks := 0;
     memorized := 0;
     unmemorized := 0;
     for k := 1 to StringGrid1.RowCount - 1 do
@@ -4196,6 +5911,8 @@ var
         Inc(topics)
       else if RowType(k) = 'Item' then
         Inc(items)
+      else if RowType(k) = 'Task' then
+        Inc(tasks)
       else if RowType(k) = 'Concept' then
         Inc(concepts);
       if RowReps(k) > 0 then
@@ -4229,6 +5946,109 @@ var
       Result := -1;
   end;
 
+  { ---- R11-A 自测辅助 ---- }
+  function OrderSig: string;
+  var
+    k: Integer;
+  begin
+    Result := '';
+    for k := 0 to High(FView) do
+      if k = 0 then
+        Result := IntToStr(FView[k].Slot)
+      else
+        Result := Result + ',' + IntToStr(FView[k].Slot);
+  end;
+
+  function FieldValue(AIndex, AField: Integer): Double;
+  begin
+    case AField of
+      0: Result := FView[AIndex].Difficulty;
+      1: Result := FView[AIndex].FI;
+      2: Result := FView[AIndex].FirstRep;
+      3: Result := FView[AIndex].Postpones;
+      4: Result := FView[AIndex].Retrievability;
+      5: Result := FView[AIndex].Stability;
+      6: Result := FView[AIndex].UFactor;
+      7: Result := FView[AIndex].FileSize;
+      8: Result := FView[AIndex].TextSize;
+    else
+      Result := FView[AIndex].Lapses;
+    end;
+  end;
+
+  function FieldSorted(AField: Integer; AAsc: Boolean): Boolean;
+  var
+    k: Integer;
+    a, b: Double;
+  begin
+    Result := True;
+    for k := 1 to High(FView) do
+    begin
+      a := FieldValue(k - 1, AField);
+      b := FieldValue(k, AField);
+      if AAsc and (a > b + 1e-12) then
+        Exit(False);
+      if (not AAsc) and (a < b - 1e-12) then
+        Exit(False);
+    end;
+  end;
+
+  function AllRowsAreArticles: Boolean;
+  var
+    k: Integer;
+  begin
+    Result := Length(FView) > 0;
+    for k := 0 to High(FView) do
+      if not IsArticleSlot(FView[k].Slot) then
+        Exit(False);
+  end;
+
+  function AllRowsAreExtracts: Boolean;
+  var
+    k: Integer;
+  begin
+    Result := Length(FView) > 0;
+    for k := 0 to High(FView) do
+      if not IsExtractSlot(FView[k].Slot) then
+        Exit(False);
+  end;
+
+  function AllRowsInBranch(ARoot: Integer): Boolean;
+  var
+    k, nLive: Integer;
+    d: TIntArray;
+    hasRoot: Boolean;
+  begin
+    Result := False;
+    d := DescendantsOf(ARoot);
+    hasRoot := False;
+    for k := 0 to High(FView) do
+    begin
+      if FView[k].Slot = ARoot then
+        hasRoot := True
+      else if not ContainsInt(d, FView[k].Slot) then
+        Exit;
+    end;
+    { 分支里可能有空槽（contents 还有行但元素已删），只数活元素 }
+    nLive := 0;
+    for k := 0 to High(FRows) do
+      if (FRows[k].Slot = ARoot) or
+         ContainsInt(d, FRows[k].Slot) then
+        Inc(nLive);
+    Result := hasRoot and (Length(FView) = nLive);
+  end;
+
+  { 元素记录里的 reps / interval（TSMElement 不缓存这两个字段） }
+  function ElemReps(ASlot: Integer): Integer;
+  begin
+    Result := ReadSchedInfo(ElemRecord(FElems[ASlot - 1])).Reps;
+  end;
+
+  function ElemInterval(ASlot: Integer): Double;
+  begin
+    Result := ReadSchedInfo(ElemRecord(FElems[ASlot - 1])).Interval;
+  end;
+
 begin
   L := TStringList.Create;
   fails := 0;
@@ -4240,6 +6060,8 @@ begin
       Log('# root=' + AsciiOnly(FCollection.Root));
     Log(Format('# elements=%d contents=%d flatten=%d live rows=%d',
       [Length(FElems), Length(FContents), Length(FFlat), Length(FRows)]));
+    { 自测全程不弹模态框：Sources / Find / Export 这些真实现会 TellUser/InputQuery }
+    FSilentDialogs := True;
 
     { ---- 1) 基线：全部 ---- }
     SetFilterMode(fmAll);
@@ -4254,7 +6076,8 @@ begin
     Check(StringGrid1.RowCount - 1 = Length(FRows),
       Format('grid data rows (%d) = live rows (%d)',
         [StringGrid1.RowCount - 1, Length(FRows)]));
-    Check(topics + items + concepts = Length(FRows), 'every row carries a type');
+    Check(topics + items + concepts + tasks = Length(FRows),
+      'every row carries a type');
     Check(concepts >= 1, 'concept element is shown');
 
     { ---- 2) 筛选：Topics ---- }
@@ -4291,21 +6114,39 @@ begin
     Check(FFilter = fmMemorized, 'Memorized button set fmMemorized');
     Check(unmemorized = 0, Format('no row with reps=0 left (found %d)', [unmemorized]));
 
+    { 「只看未记忆」现在是运行期菜单项 toolunmem（.lfm 里没有这个菜单项） }
+    ClickToolsItem('unmem');
+    Application.ProcessMessages;
+    CountTypes;
+    Log('');
+    Log(Format('## 5) tools/unmem -> filter=%s rows=%d',
+      [FilterModeName(FFilter), StringGrid1.RowCount - 1]));
+    Check(FFilter = fmUnmemorized, 'unmem tool item set fmUnmemorized');
+    Check(memorized = 0, Format('no row with reps>0 left (found %d)', [memorized]));
+
+    { ChildUnselected 的 .lfm Hint 是 "only unselected elements"，R11-A 把它
+      接成真实的 fmUnselected（不再当成「只看未记忆」用）。 }
+    MIClearSelection.Click;
+    Application.ProcessMessages;
     ChildUnselected.Click;
     Application.ProcessMessages;
     CountTypes;
     Log('');
-    Log(Format('## 5) ChildUnselected.Click -> filter=%s rows=%d',
+    Log(Format('## 5b) ChildUnselected.Click -> filter=%s rows=%d',
       [FilterModeName(FFilter), StringGrid1.RowCount - 1]));
-    Check(FFilter = fmUnmemorized, 'Unmemorized button set fmUnmemorized');
-    Check(memorized = 0, Format('no row with reps>0 left (found %d)', [memorized]));
+    Check(FFilter = fmUnselected, 'ChildUnselected set fmUnselected');
+    Check(StringGrid1.RowCount - 1 = Length(FRows),
+      Format('nothing selected -> all %d rows are "unselected"', [Length(FRows)]));
 
+    { Sources 的 .lfm Hint 是 "List sources of the elements"：列出引用，不改筛选 }
     Sources.Click;
     Application.ProcessMessages;
-    CountTypes;
     Log('');
     Log(Format('## 6) Sources.Click -> filter=%s rows=%d',
       [FilterModeName(FFilter), StringGrid1.RowCount - 1]));
+    Check(FFilter = fmUnselected, 'Sources did not change the filter');
+    ClickToolsItem('all');
+    Application.ProcessMessages;
     Check((FFilter = fmAll) and (StringGrid1.RowCount - 1 = Length(FRows)),
       'reset to all rows');
 
@@ -4396,7 +6237,7 @@ begin
     { ============ 第二组菜单：选择 / 子集 / 优先级 / 复习 / 导出 ============ }
     Log('');
     Log('# ---- second group: selection / subset / priority / review / export ----');
-    FSilentDialogs := True;
+    { FSilentDialogs 在自测开头就已经置 True（Sources/Find 等真实现会弹框） }
     FTestDir := ExtractFileDir(APath);
     if FTestDir = '' then
       FTestDir := GetCurrentDir;
@@ -4730,6 +6571,459 @@ begin
       end;
     end;
 
+    { ============ R11-A：排序 / Child 筛选 / 查找 / 其它 ============ }
+    if demo = '' then
+    begin
+      Log('');
+      Log('# ---- R11-A: sort keys / child filters / find / misc ----');
+      FSilentText := '';
+      FSilentNumber := 0;
+      SetFilterMode(fmAll);
+      SetSortColumn(-1, True);
+      MIClearSelection.Click;
+      Application.ProcessMessages;
+      orderTree := OrderSig;
+
+      { ---- 22) 10 个排序键：核对 sortcol + 值单调 ---- }
+      Log('');
+      Log('## 22) R11-A sort keys (sortcol + monotonic key)');
+      MISortByDifficulty.Click;
+      Application.ProcessMessages;
+      Check((FSortCol = COL_DIFF) and FieldSorted(0, True),
+        Format('sort by difficulty D asc: rows=%d', [Length(FView)]));
+      ok := True;
+      for i := 0 to High(FView) do
+        if Abs(FView[i].Difficulty - AFToDifficulty(FView[i].AF)) > 1e-9 then
+          ok := False;
+      Check(ok, 'D == AFToDifficulty(AF) for every row');
+      orderDiff := OrderSig;
+
+      MISortByFI.Click;
+      Application.ProcessMessages;
+      Check((FSortCol = COL_FI) and FieldSorted(1, True),
+        Format('sort by FI asc: rows=%d', [Length(FView)]));
+      ok := True;
+      for i := 0 to High(FView) do
+        if FView[i].FI <> Integer(FElems[FView[i].Slot - 1].Raw[SM_FI_OFFSET]) then
+          ok := False;
+      Check(ok, 'FI == element record +48 (single byte)');
+
+      MISortByFirstRepetition.Click;
+      Application.ProcessMessages;
+      Check((FSortCol = COL_FIRSTREP) and FieldSorted(2, True),
+        'sort by first repetition date asc');
+      ok := False;
+      for i := 0 to High(FView) do
+        if FView[i].FirstRep > 0 then
+          ok := True;
+      Check(ok, 'first repetition dates are filled');
+
+      MISortByPostpone.Click;
+      Application.ProcessMessages;
+      Check((FSortCol = COL_POST) and FieldSorted(3, False),
+        Format('sort by postpone count desc: rows=%d', [Length(FView)]));
+
+      MISortByRetrievability.Click;
+      Application.ProcessMessages;
+      Check((FSortCol = COL_R) and FieldSorted(4, True),
+        Format('sort by retrievability R asc: rows=%d', [Length(FView)]));
+      ok := True;
+      for i := 0 to High(FView) do
+        if (FView[i].Stability > 0) and
+           ((FView[i].Retrievability <= 0) or
+            (FView[i].Retrievability > 1.0000001)) then
+          ok := False;
+      Check(ok, 'R is inside (0, 1] for every row with S > 0');
+
+      MISortByStability.Click;
+      Application.ProcessMessages;
+      Check((FSortCol = COL_S) and FieldSorted(5, True),
+        Format('sort by stability S asc: rows=%d', [Length(FView)]));
+      ok := True;
+      for i := 0 to High(FView) do
+      begin
+        dv := 1.0;
+        if (FView[i].FI > 0) and (FView[i].FI < 100) then
+          dv := Ln(1.0 - FView[i].FI / 100.0) / Ln(0.9);
+        if dv <= 0.0 then
+          dv := 1.0;
+        if FView[i].Interval > 0.0 then
+          if Abs(FView[i].Stability - FView[i].Interval / dv) > 1e-9 then
+            ok := False;
+      end;
+      Check(ok, 'S == interval / kFI (FI = +48)');
+
+      MISortByUFactor.Click;
+      Application.ProcessMessages;
+      Check((FSortCol = COL_UF) and FieldSorted(6, True),
+        Format('sort by U-Factor asc: rows=%d', [Length(FView)]));
+      ok := True;
+      for i := 0 to High(FView) do
+      begin
+        uf := FCollection.StabilityIncrease(0, 1,
+          AFToDifficultyIndex(FView[i].AF));
+        if uf > 0.0 then
+          if Abs(FView[i].UFactor - uf) > 1e-9 then
+            ok := False;
+      end;
+      Check(ok, 'U-Factor == alg17 StabilityIncrease[0,1,D]');
+
+      Byfilesize1.Click;
+      Application.ProcessMessages;
+      Check((FSortCol = COL_FSIZE) and FieldSorted(7, False),
+        Format('sort by element file size desc: rows=%d', [Length(FView)]));
+      Log(Format('# file sizes (desc): %d,%d,%d ...',
+        [FView[0].FileSize, FView[1].FileSize,
+         FView[Min(2, High(FView))].FileSize]));
+      orderSize := OrderSig;
+
+      Bytextsize1.Click;
+      Application.ProcessMessages;
+      Check((FSortCol = COL_TSIZE) and FieldSorted(8, False),
+        Format('sort by body text size desc: rows=%d', [Length(FView)]));
+      ok := True;
+      for i := 0 to High(FView) do
+        if FView[i].TextSize <>
+           Length(FCollection.ElementBodyBySlot(FView[i].Slot)) then
+          ok := False;
+      Check(ok, 'TextSize == Length(body text)');
+      orderText := OrderSig;
+
+      MIByForgetting.Click;
+      Application.ProcessMessages;
+      Check((FSortCol = COL_LAPSES) and FieldSorted(9, False),
+        Format('sort by memory lapses desc: rows=%d', [Length(FView)]));
+      lapsesSum := 0;
+      for i := 0 to High(FView) do
+        lapsesSum := lapsesSum + FView[i].Lapses;
+      Log(Format('# total lapses in this view = %d', [lapsesSum]));
+
+      { 不同键必须真的排出不同顺序 }
+      nRes := 0;
+      if orderDiff <> orderTree then
+        Inc(nRes);
+      if orderSize <> orderTree then
+        Inc(nRes);
+      if orderText <> orderTree then
+        Inc(nRes);
+      Check(nRes >= 2,
+        Format('%d of 3 sort keys produced a different row order', [nRes]));
+      Log('# tree     order: ' + orderTree);
+      Log('# diff     order: ' + orderDiff);
+      Log('# size     order: ' + orderSize);
+      Log('# textsize order: ' + orderText);
+
+      { ---- 23) Child 菜单 ---- }
+      Log('');
+      Log('## 23) R11-A child filters');
+      SetFilterMode(fmAll);
+      SetSortColumn(-1, True);
+      MIClearSelection.Click;
+      Application.ProcessMessages;
+      rootSlot := 2;
+      if RowOfSlot(rootSlot) <= 0 then
+        rootSlot := FRows[0].Slot;
+      StringGrid1.Row := RowOfSlot(rootSlot);
+      MIChildBranch.Click;
+      Application.ProcessMessages;
+      Check((FFilter = fmBranch) and (FChildRoot = rootSlot) and
+            AllRowsInBranch(rootSlot),
+        Format('Child > Branch root=%d rows=%d',
+          [rootSlot, Length(FView)]));
+
+      SetFilterMode(fmAll);
+      SetSortColumn(-1, True);
+      Application.ProcessMessages;
+      ids := UnionOfDescendants;
+      nRes := 0;
+      for i := 0 to High(FRows) do
+        if ContainsInt(ids, FRows[i].Slot) then
+          Inc(nRes);
+      MIChildDescendants.Click;
+      Application.ProcessMessages;
+      ok := (FFilter = fmDescendants) and (Length(FView) = nRes);
+      for i := 0 to High(FView) do
+        if not ContainsInt(ids, FView[i].Slot) then
+          ok := False;
+      Check(ok, Format('Child > Descendants rows=%d (expected %d)',
+        [Length(FView), nRes]));
+
+      SetFilterMode(fmAll);
+      SetSortColumn(-1, True);
+      Application.ProcessMessages;
+      nRes := 0;
+      for i := 0 to High(FRows) do
+        if IsArticleSlot(FRows[i].Slot) then
+          Inc(nRes);
+      MIChildArticles.Click;
+      Application.ProcessMessages;
+      Check((FFilter = fmArticles) and (Length(FView) = nRes) and
+            AllRowsAreArticles,
+        Format('Child > Articles rows=%d (expected %d)',
+          [Length(FView), nRes]));
+
+      SetFilterMode(fmAll);
+      SetSortColumn(-1, True);
+      Application.ProcessMessages;
+      nRes := 0;
+      for i := 0 to High(FRows) do
+        if IsExtractSlot(FRows[i].Slot) then
+          Inc(nRes);
+      MIExtracts.Click;
+      Application.ProcessMessages;
+      Check((FFilter = fmExtracts) and (Length(FView) = nRes) and
+            AllRowsAreExtracts,
+        Format('Child > Extracts rows=%d (expected %d)',
+          [Length(FView), nRes]));
+
+      MIChildTask.Click;
+      Application.ProcessMessages;
+      ok := FFilter = fmTask;
+      for i := 0 to High(FView) do
+        if FView[i].Kind <> SM_TYPE_TASK then
+          ok := False;
+      Check(ok, Format('Child > Tasks rows=%d (this collection has no tasks)',
+        [Length(FView)]));
+
+      SetFilterMode(fmAll);
+      Application.ProcessMessages;
+      nRes := 0;
+      for i := 0 to High(FRows) do
+        if (FRows[i].Kind = SM_TYPE_TOPIC) or
+           (FRows[i].Kind = SM_TYPE_TASK) then
+          Inc(nRes);
+      MIChildTasksAndTopics.Click;
+      Application.ProcessMessages;
+      Check((FFilter = fmTasksTopics) and (Length(FView) = nRes),
+        Format('Child > Tasks/Topics rows=%d (expected %d)',
+          [Length(FView), nRes]));
+
+      SetFilterMode(fmAll);
+      SetSortColumn(-1, True);
+      Application.ProcessMessages;
+      ids := ParentSourcesOfView;
+      MIChildSources.Click;
+      Application.ProcessMessages;
+      Check((FFilter = fmSources) and (Length(FView) = Length(ids)) and
+            AllRowsAreArticles,
+        Format('Child > Sources rows=%d (expected %d)',
+          [Length(FView), Length(ids)]));
+
+      { ---- 24) Unselected / ChildUnselected ---- }
+      Log('');
+      Log('## 24) R11-A unselected filters');
+      SetFilterMode(fmAll);
+      MIClearSelection.Click;
+      MISelectAll.Click;
+      Application.ProcessMessages;
+      MIUnselected.Click;
+      Application.ProcessMessages;
+      Check((FFilter = fmUnselected) and (Length(FView) = 0),
+        Format('unselected after select-all rows=%d (expect 0)',
+          [Length(FView)]));
+      MIClearSelection.Click;
+      MIUnselected.Click;
+      Application.ProcessMessages;
+      Check(Length(FView) = Length(FRows),
+        Format('unselected with no selection rows=%d (expect %d)',
+          [Length(FView), Length(FRows)]));
+
+      { ---- 25) Find title / Find next / Find all / Search browser ---- }
+      Log('');
+      Log('## 25) R11-A find / search');
+      SetFilterMode(fmAll);
+      SetSortColumn(-1, True);
+      MIClearSelection.Click;
+      Application.ProcessMessages;
+      FSilentText := 'BBB';
+      FFindText := '';
+      StringGrid1.Row := 1;
+      FLastFindSlot := 0;
+      FindBtn.Click;
+      Application.ProcessMessages;
+      c1 := FLastFindSlot;
+      Check((c1 > 0) and
+        (Pos('BBB', UpperCase(FCollection.ElementText(FElems[c1 - 1].TitleId))) > 0),
+        Format('Find title "BBB" -> slot %d', [c1]));
+      FLastFindSlot := 0;
+      Findnext1.Click;
+      Application.ProcessMessages;
+      Check((FLastFindSlot > 0) and (FLastFindSlot <> c1),
+        Format('Find next "BBB" -> slot %d (first %d)', [FLastFindSlot, c1]));
+
+      MIFindAll.Click;
+      Application.ProcessMessages;
+      Check((SelectedCount > 0) and IsSlotSelected(c1),
+        Format('Find all titles "BBB" -> %d selected', [SelectedCount]));
+
+      FSilentText := 'CCC';
+      MISearchBrowser.Click;
+      Application.ProcessMessages;
+      Check(SelectedCount > 0,
+        Format('Search browser "CCC" -> %d selected', [SelectedCount]));
+
+      { ---- 26) Save pending / Save repetitions / Text subset / Q&A export ---- }
+      Log('');
+      Log('## 26) R11-A queues / subset / export');
+      SetFilterMode(fmTopics);
+      SetSortColumn(-1, True);
+      Application.ProcessMessages;
+      MISavePending.Click;
+      Application.ProcessMessages;
+      ok := ReadQueue(FCollection.Root, vals);
+      ok := ok and (Length(vals) >= Length(FView));
+      for i := 0 to High(FView) do
+        if (i >= Length(vals)) or (vals[i] <> FView[i].Slot) then
+          ok := False;
+      Check(ok, Format('Save pending -> priority.sub starts with %d view slot(s)',
+        [Length(FView)]));
+
+      SetFilterMode(fmAll);
+      Application.ProcessMessages;
+      MISaveRepetitions.Click;
+      Application.ProcessMessages;
+      ok := ReadRepetitionsEx(FCollection, vals, sig);
+      ok := ok and (Length(vals) >= Length(FView));
+      for i := 0 to High(FView) do
+        if (FView[i].Slot > Length(vals)) or
+           (vals[FView[i].Slot - 1] <> 1) then
+          ok := False;
+      Check(ok, 'Save repetitions -> repetitions.dat = 1 for every visible slot');
+
+      SetFilterMode(fmAll);
+      FSilentText := 'BBB';
+      MITextSubset.Click;
+      Application.ProcessMessages;
+      Check((FFilter = fmSubset) and (Length(FView) > 0),
+        Format('Text subset "BBB" rows=%d', [Length(FView)]));
+      path := IncludeTrailingPathDelimiter(SubsetsDir) + 'browser-text' + SUBSET_EXT;
+      Check(FileExists(path), 'text subset file written: ' + path);
+      SetFilterMode(fmAll);
+
+      MIClearSelection.Click;
+      MIExportQAText.Click;
+      Application.ProcessMessages;
+      csvPath := IncludeTrailingPathDelimiter(FTestDir) + 'browser-qa.txt';
+      Check(FileExists(csvPath) and (LineCountOf(csvPath) >= 3),
+        Format('Q&A export lines=%d -> %s', [LineCountOf(csvPath), csvPath]));
+
+      { ---- 27) 会改数据的 handler（放最后，20) 删除之前） ---- }
+      Log('');
+      Log('## 27) R11-A mutating handlers');
+      SetFilterMode(fmAll);
+      SetSortColumn(-1, True);
+      MIClearSelection.Click;
+      Application.ProcessMessages;
+
+      StandardSize.Click;
+      Application.ProcessMessages;
+      Check((Width = FStdWidth) and (Height = FStdHeight),
+        Format('StandardSize -> %dx%d', [Width, Height]));
+
+      r := RowOfSlot(2);
+      if r > 0 then
+      begin
+        StringGrid1.Row := r;
+        slot := GridSlotAt(r);
+        FLastDblSlot := 0;
+        GoToBtn.Click;
+        Application.ProcessMessages;
+        Check(FLastDblSlot = slot, Format('GoTo -> slot %d', [FLastDblSlot]));
+        FLastDblSlot := 0;
+        ThumbCanvasDblClick(nil);
+        Application.ProcessMessages;
+        Check(FLastDblSlot = slot,
+          Format('Thumb dblclick -> slot %d', [FLastDblSlot]));
+      end;
+
+      { Memorize：slot 2 排程后 reps > 0，且 +20（最近重复时刻）推进到现在 }
+      if RowOfSlot(2) > 0 then
+      begin
+        MIClearSelection.Click;
+        StringGrid1.Row := RowOfSlot(2);
+        c1 := ElemReps(2);
+        dv := ReadSchedInfo(ElemRecord(FElems[1])).Created;
+        Memorize1.Click;
+        Application.ProcessMessages;
+        Check((ElemReps(2) > 0) and
+              (ReadSchedInfo(ElemRecord(FElems[1])).Created > dv),
+          Format('Memorize slot 2: reps %d -> %d, +20 %.3f -> %.3f',
+            [c1, ElemReps(2), dv,
+             ReadSchedInfo(ElemRecord(FElems[1])).Created]));
+      end;
+
+      { Advance topics：Topic 间隔按天数减（默认 1 天） }
+      if RowOfSlot(2) > 0 then
+      begin
+        MIClearSelection.Click;
+        StringGrid1.Row := RowOfSlot(2);
+        c1 := Round(ElemInterval(2));
+        AdvanceTopicsBtn.Click;
+        Application.ProcessMessages;
+        Check(Round(ElemInterval(2)) = Max(0, c1 - 1),
+          Format('Advance topics slot 2: interval %d -> %d',
+            [c1, Round(ElemInterval(2))]));
+      end;
+
+      { Advance items：Item 间隔按百分比乘（自测用 50%） }
+      c1 := 0;
+      for i := 0 to High(FRows) do
+        if (FRows[i].Kind = SM_TYPE_ITEM) and (FRows[i].Interval > 0) then
+        begin
+          c1 := FRows[i].Slot;
+          Break;
+        end;
+      if c1 > 0 then
+      begin
+        MIClearSelection.Click;
+        StringGrid1.Row := RowOfSlot(c1);
+        dv := ElemInterval(c1);
+        FSilentNumber := 50;
+        AdvanceItemsBtn.Click;
+        Application.ProcessMessages;
+        FSilentNumber := 0;
+        Check(Round(ElemInterval(c1)) = Round(dv * 0.5),
+          Format('Advance items slot %d: interval %g -> %g',
+            [c1, dv, ElemInterval(c1)]));
+      end;
+
+      { Postpone：AutoPostpone 会按 Item/Topic delay 拉长 +16 interval。
+        它不动 +49/+53（smpriority 的既有行为），所以按 interval 总和核对。 }
+      dv := 0;
+      for i := 0 to High(FRows) do
+        dv := dv + ElemInterval(FRows[i].Slot);
+      PostponeBtn.Click;
+      Application.ProcessMessages;
+      uf := 0;
+      for i := 0 to High(FRows) do
+        uf := uf + ElemInterval(FRows[i].Slot);
+      Check(uf > dv,
+        Format('Postpone: total interval %g -> %g days', [dv, uf]));
+
+      { Swap Q&A：slot 4 两个 HTML 组件的 registryId 对调 }
+      ofs := TextComponentOffsets(4, idsBefore);
+      if Length(idsBefore) >= 2 then
+      begin
+        MIClearSelection.Click;
+        StringGrid1.Row := RowOfSlot(4);
+        MISelectElement.Click;
+        MISwapQA.Click;
+        Application.ProcessMessages;
+        ofs := TextComponentOffsets(4, idsAfter);
+        Check((Length(idsAfter) >= 2) and
+              (idsAfter[0] = idsBefore[1]) and (idsAfter[1] = idsBefore[0]),
+          Format('Swap Q&A slot 4: %d/%d -> %d/%d',
+            [idsBefore[0], idsBefore[1], idsAfter[0], idsAfter[1]]));
+      end
+      else
+        Log('# SKIP: slot 4 has less than two text components');
+
+      MIClearSelection.Click;
+      SetFilterMode(fmAll);
+      SetSortColumn(-1, True);
+      Application.ProcessMessages;
+    end;
+
     { ---- 20) 批量删除（破坏性，放最后；demo 截图时跳过） ---- }
     if demo = '' then
     begin
@@ -4764,9 +7058,12 @@ begin
 
     { ---- 21) 显示选项：按要求继续留 DispatchAction 外壳 ---- }
     Log('');
-    Log('## 21) display options still route through DispatchAction (by design)');
-    Log('# e.g. Bytextsize1Click / Byfilesize1Click / MISortByStability /');
-    Log('#      MISortByRetrievability / MISortByDifficulty / MISortByUFactor');
+    Log('## 21) still DispatchAction by design (unresolved semantics)');
+    Log('# Inv* (18) / Linkmember / Nextcomponent / Savedrill / SleepChart /');
+    Log('# Synch / ToolButton8 / FormKeyDown / InsertPicture / MIChildFilter /');
+    Log('# MIDismissed / MIExportDocument / MIExportasXML / MIGoNeural /');
+    Log('# MIProcessBrowser / MIRepetitionsGraph / MISearchAndReplace /');
+    Log('# MITotalKnowledge / MITransfer');
 
     if demo = '' then
     begin

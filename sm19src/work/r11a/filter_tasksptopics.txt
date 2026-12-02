@@ -1,0 +1,9 @@
+# collection=R11A_SORT filter=tasks+topics sortcol=-1 asc=1 rows=7 live=11
+row	??????	??????	??????	Reps	Interval	AF	Ordinal	?????????	??????	slot	titleId	contChild21	fi	post	diff	firstrep	r	stab	ufactor	fsize	tsize	lapses
+1	2	Topic	AAA first paragraph BBB second paragraph CCC third paragraph	1	1	1.191	1	4	4	2	4	4	10	0	1	46347	0.322356299	0.999999749	1.51405544	132	63	0
+2	3	Topic	BBB second paragraph	1	6	1.684	2	0	0	3	3	0	10	0	1.90670404	46348.0843	0.82813643	5.99999849	1.72264876	214	20	0
+3	5	Topic	AAA first paragraph  BBB second paragraph CCC third paragrap	1	1	1.200	4	0	0	5	10	0	10	0	1	46348.5471	0.338675971	0.999999749	1.51405544	19	63	0
+4	6	Topic	AAA first paragraph  CCC third paragraph	1	1	1.200	5	0	0	6	11	0	10	0	1	46348.5475	0.338690925	0.999999749	1.51405544	203	41	0
+5	7	Topic	AAA first paragraph  BBB second paragraph CCC third paragrap	1	1	1.181	6	4	4	7	15	4	10	0	1	46348.5478	0.338701471	0.999999749	1.51405544	0	74	0
+6	9	Topic	BBB second paragraph	1	4	1.644	8	0	0	9	3	0	10	0	1.83284708	46348.5483	0.762887754	3.99999899	1.64596994	0	20	0
+7	10	Topic	supermemo	1	4	1.647	9	0	0	10	14	0	10	0	1.83891648	46348.5494	0.762908561	3.99999899	1.64596994	0	9	0

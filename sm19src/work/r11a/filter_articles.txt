@@ -1,0 +1,4 @@
+# collection=R11A_SORT filter=articles sortcol=-1 asc=1 rows=2 live=11
+row	??????	??????	??????	Reps	Interval	AF	Ordinal	?????????	??????	slot	titleId	contChild21	fi	post	diff	firstrep	r	stab	ufactor	fsize	tsize	lapses
+1	2	Topic	AAA first paragraph BBB second paragraph CCC third paragraph	1	1	1.191	1	4	4	2	4	4	10	0	1	46347	0.322356806	0.999999749	1.51405544	132	63	0
+2	7	Topic	AAA first paragraph  BBB second paragraph CCC third paragrap	1	1	1.181	6	4	4	7	15	4	10	0	1	46348.5478	0.338702001	0.999999749	1.51405544	0	74	0

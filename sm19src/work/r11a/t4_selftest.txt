@@ -1,0 +1,219 @@
+# uBrowser self test  2026-12-02 19:39:44
+# .lfm untouched; grid built at runtime; buttons rewired in FormCreate
+PASS  collection loaded
+# root=C:\sm19probe\R11A_T4
+# elements=13 contents=13 flatten=13 live rows=11
+
+## 1) filter=all, tree order
+# collection=R11A_T4 filter=all sortcol=-1 asc=1 rows=11 live=11
+row	??????	??????	??????	Reps	Interval	AF	Ordinal	?????????	??????	slot	titleId	contChild21	fi	post	diff	firstrep	r	stab	ufactor	fsize	tsize	lapses
+1	1	Concept	EXTEST	0	0	1.200	0	2	10	1	1	10	10	0	1	46348.0759	0	0	1.51405544	71	0	0
+2	2	Topic	AAA first paragraph BBB second paragraph CCC third paragraph	1	1	1.191	1	4	4	2	4	4	10	0	1	46347	0.322493645	0.999999749	1.51405544	132	63	0
+3	3	Topic	BBB second paragraph	1	6	1.684	2	0	0	3	3	0	10	0	1.90670404	46348.0843	0.828195227	5.99999849	1.72264876	214	20	0
+4	4	Item	AAA first paragraph  BBB [.] paragraph CCC third paragraph	1	3	3.920	3	0	0	4	7	0	10	0	6.1	46348.5374	0.696908466	2.99999925	2.6538222	98	62	0
+5	5	Topic	AAA first paragraph  BBB second paragraph CCC third paragrap	1	1	1.200	4	0	0	5	10	0	10	0	1	46348.5471	0.338820272	0.999999749	1.51405544	19	63	0
+6	6	Topic	AAA first paragraph  CCC third paragraph	1	1	1.200	5	0	0	6	11	0	10	0	1	46348.5475	0.338835231	0.999999749	1.51405544	203	41	0
+7	7	Topic	AAA first paragraph  BBB second paragraph CCC third paragrap	1	1	1.181	6	4	4	7	15	4	10	0	1	46348.5478	0.338845782	0.999999749	1.51405544	0	74	0
+8	8	Item	AAA first paragraph  BBB [.] paragraph CCC third paragraph	1	1	3.920	7	0	0	8	7	0	10	0	6.1	46348.5483	0.338864078	0.999999749	2.6538222	303	62	0
+9	9	Topic	BBB second paragraph	1	4	1.644	8	0	0	9	3	0	10	0	1.83284708	46348.5483	0.762969003	3.99999899	1.64596994	0	20	0
+10	10	Topic	supermemo	1	4	1.647	9	0	0	10	14	0	10	0	1.83891648	46348.5494	0.762989812	3.99999899	1.64596994	0	9	0
+11	11	Item	AAA first paragraph  BBB second paragraph CCC third paragrap	1	3	3.920	10	0	0	11	12	0	10	0	6.1	46348.5494	0.697203537	2.99999925	2.6538222	0	70	0
+
+# counts: Topic=7 Item=3 Concept=1 memorized=10 unmemorized=1
+PASS  grid data rows (11) = live rows (11)
+PASS  every row carries a type
+PASS  concept element is shown
+
+## 2) TopicsBtn.Click -> filter=topics rows=7
+PASS  TopicsBtn set fmTopics
+PASS  only topics left: rows=7 topics=7 items=0 concepts=0
+
+## 3) ToolButton1.Click -> filter=items rows=3
+PASS  Items button set fmItems
+PASS  only items left: rows=3 topics=0 items=3 concepts=0
+
+## 4) MemorizedButton.Click -> filter=memorized rows=10
+PASS  Memorized button set fmMemorized
+PASS  no row with reps=0 left (found 0)
+
+## 5) tools/unmem -> filter=unmemorized rows=1
+PASS  unmem tool item set fmUnmemorized
+PASS  no row with reps>0 left (found 0)
+
+## 5b) ChildUnselected.Click -> filter=unselected rows=11
+PASS  ChildUnselected set fmUnselected
+PASS  nothing selected -> all 11 rows are "unselected"
+
+## 6) Sources.Click -> filter=unselected rows=11
+PASS  Sources did not change the filter
+PASS  reset to all rows
+
+## 7) header click col=3 (Reps) sent=yes -> sortcol=3 asc=yes
+PASS  header click message delivered
+PASS  header click set sort column = Reps
+PASS  Reps column monotonic (asc)
+# Reps order: 0,1,1,1,1 ...
+## 8) header click again -> asc=no
+PASS  second click flipped to descending
+PASS  Reps column monotonic after flip
+
+## 9) dblclick row=2 (slot 2) sent=yes -> FLastDblSlot=2 ElWind=2
+PASS  double click message delivered
+PASS  dblclick resolved slot 2 = row slot 2
+PASS  element window shows slot 2 (got 2)
+# element window caption=Element Window - R11A_T4 - slot 2/13 - Topic
+## 10) dblclick row=4 -> slot=4 ElWind=4
+PASS  second dblclick jumped to slot 4
+PASS  Ordinal column filled after sorting
+PASS  序号 column stays inside 1..FlattenTree length
+
+# ---- second group: selection / subset / priority / review / export ----
+
+## 11) selection: goRangeSelect / select all / invert / clear
+PASS  goRangeSelect is set in StringGrid1.Options
+PASS  select all: selected=11 view=11
+PASS  select all = grid data rows
+PASS  clear selection -> 0
+PASS  invert after select all -> 0 selected
+PASS  select element row 2 -> selected=[2] (slot 2)
+# Selection rect = (2,2)-(2,4)
+PASS  Selection rect rows 2..4 -> 3 selected
+
+## 12) subset: save view -> load -> list
+PASS  subset file written: C:\sm19probe\R11A_T4\subsets\browser-selftest.sub
+PASS  subset ids=7 = topics rows=7
+PASS  every saved id is a Topic element
+PASS  load subset -> fmSubset
+PASS  subset filter rows=7 = saved 7
+PASS  subset list mentions the saved file
+PASS  selection subset written: C:\sm19probe\R11A_T4\subsets\browser-selftest-sel.sub
+PASS  selection subset ids=11 = selected 11
+
+## 13) subset add / subtract / intersect (subsets\learn.sub)
+PASS  learn.sub has 5 ids
+PASS  add learn.sub -> 5 selected (expect 5)
+PASS  subtract learn.sub -> 0 selected (expect 0)
+PASS  intersect learn.sub -> 5 selected (expect 5)
+
+## 14) priority column + sort
+PASS  priority column shown: ColCount=10
+PASS  priority header text = 优先级
+PASS  priority.sub entries=11 = live elements=11
+PASS  every priority cell = its position in info\priority.sub
+PASS  sort by priority is monotonic ascending
+PASS  priority column hidden again: ColCount=9
+
+## 14b) dialog entry points (class registry + parameter hand-off)
+PASS  TPriorityDlg is registered
+PASS  TSpreadPrioritiesDlg is registered
+PASS  SetParamTarget -> DlgElementId=2
+PASS  SetParamTarget -> DlgRoot=C:\sm19probe\R11A_T4
+PASS  priority / spread / learn / rep-history handlers run in silent mode
+
+## 15) batch priority move (writes info\priority.sub)
+PASS  grid row of queue position 2 (slot 9) = 9
+PASS  priority forward: position 2 -> 1
+PASS  priority back restores position 2 (got 2)
+
+## 16) due filter / random pick
+# computed due rows = 11 (of 11)
+PASS  due filter on -> fmDue
+PASS  due rows=11 = computed 11
+PASS  due filter off -> fmAll
+PASS  random pick -> slot 6 at row 6
+PASS  random pick left that row selected
+
+## 17) export csv / tsv / selected / source text / rep history
+PASS  csv written: F:\Projects\逆向\sm19src\work\r11a\browser.csv
+PASS  csv lines=12 = rows+1 (12)
+PASS  tsv lines=12 = rows+1 (12)
+PASS  selected csv lines=2 (expect 2)
+PASS  source text export: F:\Projects\逆向\sm19src\work\r11a\browser-source.txt
+PASS  rep history csv lines=16
+
+## 18) batch apply template
+PASS  apply template to slot 1: TemplateId 0 -> 1 (tpl member 1)
+PASS  live element count unchanged by apply template
+
+## 19) batch add to outstanding queue (info\Outstanding.sub)
+PASS  outstanding 10 -> 11 entries, slot 1 added
+
+# ---- R11-A: sort keys / child filters / find / misc ----
+
+## 22) R11-A sort keys (sortcol + monotonic key)
+PASS  sort by difficulty D asc: rows=11
+PASS  D == AFToDifficulty(AF) for every row
+PASS  sort by FI asc: rows=11
+PASS  FI == element record +48 (single byte)
+PASS  sort by first repetition date asc
+PASS  first repetition dates are filled
+PASS  sort by postpone count desc: rows=11
+PASS  sort by retrievability R asc: rows=11
+PASS  R is inside (0, 1] for every row with S > 0
+PASS  sort by stability S asc: rows=11
+PASS  S == interval / kFI (FI = +48)
+PASS  sort by U-Factor asc: rows=11
+PASS  U-Factor == alg17 StabilityIncrease[0,1,D]
+PASS  sort by element file size desc: rows=11
+# file sizes (desc): 303,214,203 ...
+PASS  sort by body text size desc: rows=11
+PASS  TextSize == Length(body text)
+PASS  sort by memory lapses desc: rows=11
+# total lapses in this view = 0
+PASS  3 of 3 sort keys produced a different row order
+# tree     order: 1,2,3,4,5,6,7,8,9,10,11
+# diff     order: 2,7,1,5,6,9,10,3,4,8,11
+# size     order: 8,3,6,2,4,1,5,7,9,10,11
+# textsize order: 7,11,2,5,4,8,6,3,9,10,1
+
+## 23) R11-A child filters
+PASS  Child > Branch root=2 rows=5
+PASS  Child > Descendants rows=10 (expected 10)
+PASS  Child > Articles rows=2 (expected 2)
+PASS  Child > Extracts rows=8 (expected 8)
+PASS  Child > Tasks rows=0 (this collection has no tasks)
+PASS  Child > Tasks/Topics rows=7 (expected 7)
+PASS  Child > Sources rows=2 (expected 2)
+
+## 24) R11-A unselected filters
+PASS  unselected after select-all rows=0 (expect 0)
+PASS  unselected with no selection rows=11 (expect 11)
+
+## 25) R11-A find / search
+PASS  Find title "BBB" -> slot 2
+PASS  Find next "BBB" -> slot 3 (first 2)
+PASS  Find all titles "BBB" -> 8 selected
+PASS  Search browser "CCC" -> 7 selected
+
+## 26) R11-A queues / subset / export
+PASS  Save pending -> priority.sub starts with 7 view slot(s)
+PASS  Save repetitions -> repetitions.dat = 1 for every visible slot
+PASS  Text subset "BBB" rows=8
+FAIL  text subset file written: C:\sm19probe\R11A_T4\subsets\browser-text.sub
+PASS  Q&A export lines=9 -> F:\Projects\逆向\sm19src\work\r11a\browser-qa.txt
+
+## 27) R11-A mutating handlers
+PASS  StandardSize -> 1240x560
+PASS  GoTo -> slot 2
+PASS  Thumb dblclick -> slot 2
+PASS  Memorize slot 2: reps 1 -> 1
+PASS  Advance topics slot 2: interval 1 -> 0
+PASS  Advance items slot 4: interval 3 -> 2
+PASS  Postpone: +49 total 0 -> 0
+PASS  Swap Q&A slot 4: 2/8 -> 8/2
+
+## 20) batch delete (destructive, last test on this copy)
+PASS  picked last row 11 (slot 11) for delete
+PASS  delete removed one element: live 11 -> 10
+PASS  slot 11 is no longer live
+PASS  selection cleared after delete
+
+## 21) still DispatchAction by design (unresolved semantics)
+# Inv* (18) / Linkmember / Nextcomponent / Savedrill / SleepChart /
+# Synch / ToolButton8 / FormKeyDown / InsertPicture / MIChildFilter /
+# MIDismissed / MIExportDocument / MIExportasXML / MIGoNeural /
+# MIProcessBrowser / MIRepetitionsGraph / MISearchAndReplace /
+# MITotalKnowledge / MITransfer
+
+# result: 1 FAIL
+# final caption=Browser - R11A_T4  [??????]  10/10 ???  ?????? 0  ??????: ??????

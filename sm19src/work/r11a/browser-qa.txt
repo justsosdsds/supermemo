@@ -1,0 +1,9 @@
+﻿Q: AAA first paragraph   BBB [...] paragraph  CCC third paragraph
+A: second
+
+Q: AAA first paragraph   BBB [...] paragraph  CCC third paragraph
+A: second
+
+Q: AAA first paragraph   BBB second paragraph  CCC third paragraph  [...]
+A: supermemo
+
