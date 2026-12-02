@@ -1126,6 +1126,9 @@ type
     function R7PoolBytes(const S: string): TBytes;
     function R7AskTitle(const ADefault: string): string;
     function R7AddElement(AType: Byte; const ABaseTitle: string): Boolean;
+    { 不弹标题框的版本：给导入/粘贴用，返回新槽位。 }
+    function R7InsertElement(AType: Byte; const ATitle: string;
+      out ANewSlot: Integer): Boolean;
     { --- 引用显示（只读）：元素记录 +44 → registry\Reference.* + reference.dat --- }
     function R7BytesToStr(const B: TBytes): string;
     procedure R7ShowReference;
@@ -1133,6 +1136,31 @@ type
       已经把 OnClick 清空，点父项展开下拉就是真实行为。这里只把
       DispatchAction 占位换成静默的 WiredAction，不假装另有动作。 }
     procedure R7ContainerClick(Sender: TObject; const AHandler: string);
+    { --- R7 第三批：拖动/光标/剪贴板/编辑器按钮 --- }
+    function R7ShiftSelectedComponent(DX, DY: Integer; const ATitle,
+      AHandler: string; Sender: TObject): Boolean;
+    function R7DeleteBodyChars(ABefore: Boolean; const ATitle, AHandler: string;
+      Sender: TObject): Boolean;
+    function R7DeleteCurrentElement(const ATitle, AHandler: string;
+      Sender: TObject): Boolean;
+    function R7SetElementMode(const AMode, ATitle, AHandler: string;
+      Sender: TObject): Boolean;
+    function R7CopyElementBody(const ATitle, AHandler: string;
+      Sender: TObject): Boolean;
+    { 打开（或复用）非模态注册表编辑器窗口，切到指定族。 }
+    procedure R7OpenRegistry(const AFamily, ATitle: string);
+    { --- 导入 / 导出 / 粘贴 / 查找 / 托盘 --- }
+    function R7PoolToUtf8(const S: string): string;
+    function R7WriteUtf8File(const APath, AText: string): Boolean;
+    function R7HtmlEscape(const S: string): string;
+    procedure R7ExportCollection(AOutline: Boolean; const ATitle, AHandler: string;
+      Sender: TObject);
+    procedure R7ImportHtmlFile(const ATitle, AHandler: string; Sender: TObject);
+    procedure R7PasteArticle(const ATitle, AHandler: string; Sender: TObject);
+    procedure R7FindWord(const AHandler: string; Sender: TObject);
+    { --- 提取/挖空 + Remember/Reschedule --- }
+    function R7ExtractOrCloze(AWantCloze, ASchedule: Boolean; const ATitle,
+      AHandler: string; Sender: TObject): Boolean;
     { 真实动作已经执行完，保留 DispatchAction 调用点但把占位弹框静音
       （与 uElWind.WiredAction 同一实现）。 }
     procedure WiredAction(Sender: TObject; const AHandler: string);
@@ -1153,6 +1181,8 @@ uses
   { R7：新建元素（smwrite/smtextreg/smextract.CommitFiles）、模板
     （smelwindtmpl）、组件插入与 duplicate 需要的组件组读写。 }
   smwrite, smtextreg, smelwindtmpl, smcompon, smcomponwr,
+  { R7 第三批：Remember/Reschedule（提取/挖空后给新元素排程） }
+  smcommands,
   { Window > Access pop-up menus 里 Browser> 需要找到当前浏览器窗口 }
   uBrowser;
 
@@ -1760,7 +1790,14 @@ end;
 
 procedure TSMMain.CopyElementButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'CopyElementButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'CopyElementButtonClick');
+    Exit;
+  end;
+  { 把当前元素正文复制到系统剪贴板（真实剪贴板内容变化）。 }
+  R7CopyElementBody('Copy element', 'CopyElementButtonClick', Sender);
+  WiredAction(Sender, 'CopyElementButtonClick');
 end;
 
 procedure TSMMain.CreateScriptClick(Sender: TObject);
@@ -1782,27 +1819,62 @@ end;
 
 procedure TSMMain.DelAfterCursorBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'DelAfterCursorBtnClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'DelAfterCursorBtnClick');
+    Exit;
+  end;
+  R7DeleteBodyChars(False, 'Delete after cursor', 'DelAfterCursorBtnClick',
+    Sender);
+  WiredAction(Sender, 'DelAfterCursorBtnClick');
 end;
 
 procedure TSMMain.DelBeforeCursorBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'DelBeforeCursorBtnClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'DelBeforeCursorBtnClick');
+    Exit;
+  end;
+  R7DeleteBodyChars(True, 'Delete before cursor', 'DelBeforeCursorBtnClick',
+    Sender);
+  WiredAction(Sender, 'DelBeforeCursorBtnClick');
 end;
 
 procedure TSMMain.DeleteButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'DeleteButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'DeleteButtonClick');
+    Exit;
+  end;
+  { 确认后逻辑删除元素及其子树（写 info\smops.undo.dat 撤销日志）。 }
+  R7DeleteCurrentElement('Delete element', 'DeleteButtonClick', Sender);
+  WiredAction(Sender, 'DeleteButtonClick');
 end;
 
 procedure TSMMain.Deleteaftercursor1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Deleteaftercursor1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Deleteaftercursor1Click');
+    Exit;
+  end;
+  R7DeleteBodyChars(False, 'Delete after cursor', 'Deleteaftercursor1Click',
+    Sender);
+  WiredAction(Sender, 'Deleteaftercursor1Click');
 end;
 
 procedure TSMMain.Deletebeforecursor1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Deletebeforecursor1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Deletebeforecursor1Click');
+    Exit;
+  end;
+  R7DeleteBodyChars(True, 'Delete before cursor', 'Deletebeforecursor1Click',
+    Sender);
+  WiredAction(Sender, 'Deletebeforecursor1Click');
 end;
 
 procedure TSMMain.Deletecurrentcomponent1Click(Sender: TObject);
@@ -1817,7 +1889,13 @@ end;
 
 procedure TSMMain.DisplayButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'DisplayButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'DisplayButtonClick');
+    Exit;
+  end;
+  R7SetElementMode('display', 'Display mode', 'DisplayButtonClick', Sender);
+  WiredAction(Sender, 'DisplayButtonClick');
 end;
 
 procedure TSMMain.Done1Click(Sender: TObject);
@@ -1839,28 +1917,79 @@ begin
 end;
 
 procedure TSMMain.Dragdown1Click(Sender: TObject);
+var
+  step: Integer;
 begin
-  DispatchAction(Sender, 'Dragdown1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Dragdown1Click');
+    Exit;
+  end;
+  step := StrToIntDef(smelwindedit.EditAutoNumber, 8);
+  if step < 1 then
+    step := 8;
+  R7ShiftSelectedComponent(0, step, 'Drag down', 'Dragdown1Click', Sender);
+  WiredAction(Sender, 'Dragdown1Click');
 end;
 
 procedure TSMMain.DraggingButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'DraggingButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'DraggingButtonClick');
+    Exit;
+  end;
+  { 切到 dragging 模式（真实的界面模式切换）。 }
+  R7SetElementMode('dragging', 'Dragging mode', 'DraggingButtonClick', Sender);
+  WiredAction(Sender, 'DraggingButtonClick');
 end;
 
 procedure TSMMain.Dragleft1Click(Sender: TObject);
+var
+  step: Integer;
 begin
-  DispatchAction(Sender, 'Dragleft1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Dragleft1Click');
+    Exit;
+  end;
+  step := StrToIntDef(smelwindedit.EditAutoNumber, 8);
+  if step < 1 then
+    step := 8;
+  R7ShiftSelectedComponent(-step, 0, 'Drag left', 'Dragleft1Click', Sender);
+  WiredAction(Sender, 'Dragleft1Click');
 end;
 
 procedure TSMMain.Dragright1Click(Sender: TObject);
+var
+  step: Integer;
 begin
-  DispatchAction(Sender, 'Dragright1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Dragright1Click');
+    Exit;
+  end;
+  step := StrToIntDef(smelwindedit.EditAutoNumber, 8);
+  if step < 1 then
+    step := 8;
+  R7ShiftSelectedComponent(step, 0, 'Drag right', 'Dragright1Click', Sender);
+  WiredAction(Sender, 'Dragright1Click');
 end;
 
 procedure TSMMain.Dragup1Click(Sender: TObject);
+var
+  step: Integer;
 begin
-  DispatchAction(Sender, 'Dragup1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Dragup1Click');
+    Exit;
+  end;
+  step := StrToIntDef(smelwindedit.EditAutoNumber, 8);
+  if step < 1 then
+    step := 8;
+  R7ShiftSelectedComponent(0, -step, 'Drag up', 'Dragup1Click', Sender);
+  WiredAction(Sender, 'Dragup1Click');
 end;
 
 procedure TSMMain.Drill1Click(Sender: TObject);
@@ -1883,7 +2012,13 @@ end;
 
 procedure TSMMain.EditButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'EditButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'EditButtonClick');
+    Exit;
+  end;
+  R7SetElementMode('editing', 'Editing mode', 'EditButtonClick', Sender);
+  WiredAction(Sender, 'EditButtonClick');
 end;
 
 procedure TSMMain.ElWindApplyTemplateClick(Sender: TObject);
@@ -2401,7 +2536,15 @@ end;
 
 procedure TSMMain.MIBinaryClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBinaryClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIBinaryClick');
+    Exit;
+  end;
+  { 「Open a registry with binary files used in the collection」：
+    Program 族就是二进制/程序文件注册表（registry\Program.*）。 }
+  R7OpenRegistry('Program', 'Binary files');
+  WiredAction(Sender, 'MIBinaryClick');
 end;
 
 procedure TSMMain.MIBoldFontClick(Sender: TObject);
@@ -2538,7 +2681,15 @@ end;
 
 procedure TSMMain.MICommentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICommentClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MICommentClick');
+    Exit;
+  end;
+  { 「Open a registry with comments to individual elements」：
+    真实的注册表编辑器窗口，切到 Comment 族（registry\Comment.*）。 }
+  R7OpenRegistry('Comment', 'Comment registry');
+  WiredAction(Sender, 'MICommentClick');
 end;
 
 procedure TSMMain.MIComponentMenuClick(Sender: TObject);
@@ -2950,7 +3101,14 @@ end;
 
 procedure TSMMain.MIExportDocumentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIExportDocumentClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIExportDocumentClick');
+    Exit;
+  end;
+  { 「Export the entire collection as a single HTML document」：写用户选的 .htm。 }
+  R7ExportCollection(False, 'Export document', 'MIExportDocumentClick', Sender);
+  WiredAction(Sender, 'MIExportDocumentClick');
 end;
 
 procedure TSMMain.MIExportLearningClick(Sender: TObject);
@@ -3274,7 +3432,14 @@ end;
 
 procedure TSMMain.MIFindWordClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFindWordClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIFindWordClick');
+    Exit;
+  end;
+  { Lexicon：在全部标题/正文里搜词，结果窗口（只读）。 }
+  R7FindWord('MIFindWordClick', Sender);
+  WiredAction(Sender, 'MIFindWordClick');
 end;
 
 procedure TSMMain.MIFoldersClick(Sender: TObject);
@@ -3464,12 +3629,27 @@ end;
 
 procedure TSMMain.MIHTMLExportClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHTMLExportClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIHTMLExportClick');
+    Exit;
+  end;
+  { 「Export the outline of the collection for publishing on the web」：
+    目录 + 正文锚点，写 .htm。 }
+  R7ExportCollection(True, 'HTML export', 'MIHTMLExportClick', Sender);
+  WiredAction(Sender, 'MIHTMLExportClick');
 end;
 
 procedure TSMMain.MIHTMLFileClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHTMLFileClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIHTMLFileClick');
+    Exit;
+  end;
+  { 「Import a new HTML file to the current category」：.htm 内容做成新 Topic。 }
+  R7ImportHtmlFile('Import HTML file', 'MIHTMLFileClick', Sender);
+  WiredAction(Sender, 'MIHTMLFileClick');
 end;
 
 procedure TSMMain.MIHelpClick(Sender: TObject);
@@ -5354,12 +5534,27 @@ end;
 
 procedure TSMMain.PasteArticleClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'PasteArticleClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'PasteArticleClick');
+    Exit;
+  end;
+  { 剪贴板里的 HTML/文本 → 新 Topic（真实写盘）。 }
+  R7PasteArticle('Paste article', 'PasteArticleClick', Sender);
+  WiredAction(Sender, 'PasteArticleClick');
 end;
 
 procedure TSMMain.PasteButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'PasteButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'PasteButtonClick');
+    Exit;
+  end;
+  { 格式栏的粘贴按钮：把剪贴板里的组件贴进当前元素
+    （smelwindedit 的 MIComponentPasteClick，真实改 compon.dat）。 }
+  R6EditCommand('MIComponentPasteClick', 'Paste component');
+  WiredAction(Sender, 'PasteButtonClick');
 end;
 
 procedure TSMMain.PathListButtonClick(Sender: TObject);
@@ -5453,17 +5648,49 @@ end;
 
 procedure TSMMain.Registrymember1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Registrymember1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Registrymember1Click');
+    Exit;
+  end;
+  { Link > Registry member：打开注册表编辑器（元素标题就是 Text 注册表成员）。 }
+  R7OpenRegistry('Text', 'Registry member');
+  WiredAction(Sender, 'Registrymember1Click');
 end;
 
 procedure TSMMain.RememberClozeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'RememberClozeClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'RememberClozeClick');
+    Exit;
+  end;
+  { 选中文字 → Cloze 出新子元素 → Remember（纳入学习，默认 1 天）。 }
+  R7ExtractOrCloze(True, False, 'Remember cloze', 'RememberClozeClick', Sender);
+  WiredAction(Sender, 'RememberClozeClick');
+end;
+
+procedure TSMMain.ScheduleClozeClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ScheduleClozeClick');
+    Exit;
+  end;
+  R7ExtractOrCloze(True, True, 'Schedule cloze', 'ScheduleClozeClick', Sender);
+  WiredAction(Sender, 'ScheduleClozeClick');
 end;
 
 procedure TSMMain.RememberExtractClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'RememberExtractClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'RememberExtractClick');
+    Exit;
+  end;
+  { 选中文字 → Extract 出新子元素 → Remember（纳入学习，默认 1 天）。 }
+  R7ExtractOrCloze(False, False, 'Remember extract', 'RememberExtractClick', Sender);
+  WiredAction(Sender, 'RememberExtractClick');
 end;
 
 procedure TSMMain.Repeatautoplay1Click(Sender: TObject);
@@ -5497,19 +5724,27 @@ begin
     Sender);
 end;
 
-procedure TSMMain.ScheduleClozeClick(Sender: TObject);
-begin
-  DispatchAction(Sender, 'ScheduleClozeClick');
-end;
-
 procedure TSMMain.ScheduleExtract1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ScheduleExtract1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ScheduleExtract1Click');
+    Exit;
+  end;
+  R7ExtractOrCloze(False, True, 'Schedule extract', 'ScheduleExtract1Click', Sender);
+  WiredAction(Sender, 'ScheduleExtract1Click');
 end;
 
 procedure TSMMain.ScheduleExtractClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ScheduleExtractClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ScheduleExtractClick');
+    Exit;
+  end;
+  { 选中文字 → Extract → Reschedule（改期，默认 1 天）。 }
+  R7ExtractOrCloze(False, True, 'Schedule extract', 'ScheduleExtractClick', Sender);
+  WiredAction(Sender, 'ScheduleExtractClick');
 end;
 
 procedure TSMMain.SendFAQClick(Sender: TObject);
@@ -5741,7 +5976,18 @@ end;
 
 procedure TSMMain.TrayIcon1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'TrayIcon1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'TrayIcon1Click');
+    Exit;
+  end;
+  { 托盘图标点击 = 恢复主窗口（真实窗口状态变化）。 }
+  if WindowState = wsMinimized then
+    WindowState := wsNormal;
+  Show;
+  BringToFront;
+  LogLine('menu: tray icon -> main window restored');
+  WiredAction(Sender, 'TrayIcon1Click');
 end;
 
 procedure TSMMain.UnderlineButtonClick(Sender: TObject);
@@ -6230,6 +6476,7 @@ begin
   SetItem(MIGarbage, open); SetItem(MIImportFile, open);
   SetItem(Reference1, open); SetItem(MINextComponent, open); SetItem(Popupmenu1, open);
   SetItem(Viewsource1, open); SetItem(Viewsource2, open); SetItem(Viewfile1, open);
+  SetItem(MIHTMLFile, open);
   { 不需要集合的入口始终可用 }
   SetItem(MIOpen, True);
   SetItem(MIOptions, True);
@@ -7689,7 +7936,8 @@ end;
     6. ElWind.EnsureBodyComponent 再补一个空 HTML 组件组（第二次两阶段提交），
        否则新元素没有正文面板、元素窗口里看不到它。
   真实落盘；任何一步失败都不留下半截数据。 }
-function TSMMain.R7AddElement(AType: Byte; const ABaseTitle: string): Boolean;
+function TSMMain.R7InsertElement(AType: Byte; const ATitle: string;
+  out ANewSlot: Integer): Boolean;
 var
   info, conts, contsBefore, rtx, mem, lst, ptr, tmpl, rec, titleBytes: TBytes;
   spec: TSMNewElementSpec;
@@ -7700,6 +7948,7 @@ var
   coll: TSMCollection;
 begin
   Result := False;
+  ANewSlot := 0;
   if FMenuRoot = '' then
   begin
     MessageDlg('New element', 'No collection is open.' + LineEnding +
@@ -7732,9 +7981,9 @@ begin
     Exit;
   end;
 
-  title := R7AskTitle(ABaseTitle);
-  if Trim(title) = '' then
-    Exit;                                   { 用户取消 }
+  title := Trim(ATitle);
+  if title = '' then
+    Exit;                                   { 空标题不建元素 }
 
   parentSlot := R7ParentSlot;
   if (parentSlot < 1) or
@@ -7875,7 +8124,21 @@ begin
     ElWind.ShowElement(slot);
   end;
   RefreshContentsTree;
+  ANewSlot := slot;
   Result := True;
+end;
+
+{ 主菜单六个「新建元素」入口用的版本：先问标题（--auto-title 可跳过），
+  再走 R7InsertElement 的真实写盘链路。 }
+function TSMMain.R7AddElement(AType: Byte; const ABaseTitle: string): Boolean;
+var
+  title: string;
+  ns: Integer;
+begin
+  title := R7AskTitle(ABaseTitle);
+  if Trim(title) = '' then
+    Exit(False);
+  Result := R7InsertElement(AType, title, ns);
 end;
 
 { --- 引用（只读） ---------------------------------------------------- }
@@ -8019,6 +8282,658 @@ begin
     清空，这个 handler 实际上不会被菜单点到）。 }
   LogLine('menu: container ' + AHandler + ' (drop-down)');
   WiredAction(Sender, AHandler);
+end;
+
+{ --- R7 第三批：拖动 / 光标 / 剪贴板 / 编辑器按钮 ------------------------ }
+
+{ 拖动按钮的真实效果：改选中组件的几何（compon.dat 里 CO_LEFT/CO_TOP）。
+  不是富文本光标拖动，而是「整体平移组件」—— 数据真的变了（compon.dat
+  哈希会变），这是本轮能给出的可验证降级实现。步长 = --auto-number（默认 8px）。 }
+function TSMMain.R7ShiftSelectedComponent(DX, DY: Integer; const ATitle,
+  AHandler: string; Sender: TObject): Boolean;
+var
+  coll: TSMCollection;
+  slot, idx, cpos: Integer;
+  own: Boolean;
+  specs: TSMCompSpecs;
+  msg: string;
+begin
+  Result := False;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg(ATitle, 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  try
+    if ElWind = nil then
+      Exit;
+    if not ElWindReadComponents(coll, slot, specs, cpos) then
+      Exit;
+    if Length(specs) = 0 then
+    begin
+      MessageDlg(ATitle, 'The current element has no components.',
+        mtInformation, [mbOK], 0);
+      Exit;
+    end;
+    idx := ElWindSelectedComponent(ElWind);
+    if (idx < 0) or (idx > High(specs)) then
+      idx := 0;
+    specs[idx].Geo.Left := SmallInt(EnsureRange(Integer(specs[idx].Geo.Left) + DX,
+      -32000, 32000));
+    specs[idx].Geo.Top := SmallInt(EnsureRange(Integer(specs[idx].Geo.Top) + DY,
+      -32000, 32000));
+    if not ElWindWriteComponentsEx(ElWind, coll, slot, specs, '', False, False,
+      0, nil, msg) then
+    begin
+      MessageDlg(ATitle, 'Cannot write the component geometry:' + LineEnding +
+        msg, mtError, [mbOK], 0);
+      Exit;
+    end;
+    LogLine(Format('menu: %s component #%d -> (%d,%d)', [ATitle, idx + 1,
+      specs[idx].Geo.Left, specs[idx].Geo.Top]));
+    ElWind.ShowElement(slot);
+    Result := True;
+  finally
+    if own then
+      coll.Free;
+  end;
+end;
+
+{ 光标删除按钮的真实效果：删掉正文里「选区之前/之后」N 个可见字符。
+  我们的 HTML 查看器没有光标模型，用 ElWind.CurrentSelection 的选区当锚点
+  （先选中一段文字再点这两个按钮）。写盘走 smelwindfmt.FmtWriteBody：
+  新建 Text 成员 + 第一个 HTML 组件 registryId + elements\<slot>.HTM。 }
+function TSMMain.R7DeleteBodyChars(ABefore: Boolean; const ATitle,
+  AHandler: string; Sender: TObject): Boolean;
+var
+  coll: TSMCollection;
+  slot, n, s, e: Integer;
+  own: Boolean;
+  sel: TSMSelection;
+  body, newBody, msg: string;
+begin
+  Result := False;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg(ATitle, 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  try
+    if ElWind = nil then
+      Exit;
+    if (not ElWind.CurrentSelection(sel)) or
+       (sel.EndOffset <= sel.StartOffset) then
+    begin
+      MessageDlg(ATitle, 'Select some text in the element window first.' +
+        LineEnding + 'This command deletes text around the selection.',
+        mtInformation, [mbOK], 0);
+      Exit;
+    end;
+    n := StrToIntDef(smelwindedit.EditAutoNumber, 1);
+    if n < 1 then
+      n := 1;
+    body := coll.ElementBodyBySlot(slot);
+    if body = '' then
+      Exit;
+    if ABefore then
+    begin
+      s := sel.StartOffset - n;
+      if s < 0 then
+        s := 0;
+      e := sel.StartOffset;
+    end
+    else
+    begin
+      s := sel.EndOffset;
+      e := s + n;
+    end;
+    newBody := smelwindfmt.FmtReplaceRange(body, s, e, '');
+    if newBody = body then
+      Exit;
+    if not smelwindfmt.FmtWriteBody(ElWind, coll, slot, newBody, msg) then
+    begin
+      MessageDlg(ATitle, 'Cannot write the element body:' + LineEnding + msg,
+        mtError, [mbOK], 0);
+      Exit;
+    end;
+    LogLine(Format('menu: %s deleted body chars [%d,%d) (selection %d..%d)',
+      [ATitle, s, e, sel.StartOffset, sel.EndOffset]));
+    ElWind.ShowElement(slot);
+    Result := True;
+  finally
+    if own then
+      coll.Free;
+  end;
+end;
+
+{ Delete 按钮：确认后连子树一起删（smelementops.DeleteSubtree 会写撤销日志，
+  原版删除也是逻辑删除；成功显示根元素）。 }
+function TSMMain.R7DeleteCurrentElement(const ATitle, AHandler: string;
+  Sender: TObject): Boolean;
+var
+  coll: TSMCollection;
+  slot: Integer;
+  own: Boolean;
+  res: TSMDeleteResult;
+begin
+  Result := False;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg(ATitle, 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  try
+    if ElWind = nil then
+      Exit;
+    if not R6Confirm(ATitle, Format('Delete element #%d and its subtree?', [slot])) then
+      Exit;
+    res := Default(TSMDeleteResult);
+    if not smelementops.DeleteSubtree(coll, slot, res) then
+    begin
+      MessageDlg(ATitle, 'Delete failed:' + LineEnding + res.Message, mtError,
+        [mbOK], 0);
+      Exit;
+    end;
+    LogLine(Format('menu: %s deleted slot=%d (%d elements)', [ATitle, slot,
+      res.DeletedCount]));
+    ElWind.LoadCollection(FMenuRoot);
+    ElWind.ShowElement(1);
+    RefreshContentsTree;
+    Result := True;
+  finally
+    if own then
+      coll.Free;
+  end;
+end;
+
+{ Display / Edit / Dragging 模式按钮：真实的界面模式切换
+  （smelwindcomp.ElWindSetMode；和元素窗口自己的模式按钮同一实现）。 }
+function TSMMain.R7SetElementMode(const AMode, ATitle, AHandler: string;
+  Sender: TObject): Boolean;
+var
+  ok: Boolean;
+begin
+  Result := False;
+  if ElWind = nil then
+  begin
+    MessageDlg(ATitle, 'The element window is not open.', mtInformation,
+      [mbOK], 0);
+    Exit;
+  end;
+  ok := ElWindSetMode(ElWind, AMode);
+  LogLine(Format('menu: %s -> mode "%s" ok=%s',
+    [ATitle, AMode, BoolToStr(ok, True)]));
+  Result := ok;
+end;
+
+{ Copy element 按钮：把当前元素正文复制到系统剪贴板。
+  原文里的 HTML 标签保留（和原版「复制元素」能粘回富文本的方向一致）。 }
+function TSMMain.R7CopyElementBody(const ATitle, AHandler: string;
+  Sender: TObject): Boolean;
+var
+  coll: TSMCollection;
+  slot: Integer;
+  own: Boolean;
+  body: string;
+begin
+  Result := False;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg(ATitle, 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  try
+    body := coll.ElementBodyBySlot(slot);
+    if body = '' then
+    begin
+      MessageDlg(ATitle, 'The current element has no text body.',
+        mtInformation, [mbOK], 0);
+      Exit;
+    end;
+    Clipboard.AsText := body;
+    LogLine(Format('menu: %s copied %d chars of slot %d body to clipboard',
+      [ATitle, Length(body), slot]));
+    Result := True;
+  finally
+    if own then
+      coll.Free;
+  end;
+end;
+
+{ 注册表编辑器窗口（uRegistryForm，非模态）：第一次用时建一个并记住，
+  之后复用同一个窗口只切族。R11-B 的 SetRegistryFamily 已经公开。 }
+procedure TSMMain.R7OpenRegistry(const AFamily, ATitle: string);
+var
+  f: TRegistryForm;
+begin
+  if FMenuRoot = '' then
+  begin
+    MessageDlg(ATitle, 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SetDefaultCollection(FMenuRoot);
+  f := TRegistryForm(FMenuRegistryForm);
+  if f = nil then
+  begin
+    f := TRegistryForm.Create(Self);
+    FMenuRegistryForm := f;
+    LoadFormFromIni(f, 'TRegistryForm');
+    WireOkButtons(f);
+    f.Position := poScreenCenter;
+  end;
+  f.SetRegistryFamily(AFamily);
+  f.Show;
+  f.BringToFront;
+  LogLine(Format('menu: %s -> registry window family=%s', [ATitle, AFamily]));
+end;
+
+{ --- 导入 / 导出 / 粘贴 / 查找 / 托盘 -------------------------------- }
+
+{ 文本池里的正文/标题是 CP936 原始字节；导出成 .htm 时要转 UTF-8。 }
+function TSMMain.R7PoolToUtf8(const S: string): string;
+begin
+  Result := CP936ToUTF8(S);
+end;
+
+function TSMMain.R7WriteUtf8File(const APath, AText: string): Boolean;
+var
+  fs: TFileStream;
+  raw: RawByteString;
+begin
+  Result := False;
+  raw := AText;
+  try
+    fs := TFileStream.Create(APath, fmCreate);
+    try
+      if Length(raw) > 0 then
+        fs.WriteBuffer(raw[1], Length(raw));
+    finally
+      fs.Free;
+    end;
+    Result := True;
+  except
+    Result := False;
+  end;
+end;
+
+function TSMMain.R7HtmlEscape(const S: string): string;
+begin
+  Result := StringReplace(S, '&', '&amp;', [rfReplaceAll]);
+  Result := StringReplace(Result, '<', '&lt;', [rfReplaceAll]);
+  Result := StringReplace(Result, '>', '&gt;', [rfReplaceAll]);
+  Result := StringReplace(Result, '"', '&quot;', [rfReplaceAll]);
+end;
+
+{ 把整个集合导出成一个 HTML 文档：
+    AOutline=True  → 先出目录（标题锚点），再出各元素正文（MIHTMLExport 的
+                     「web 发布大纲」口径）；
+    AOutline=False → 直接按元素顺序出正文（MIExportDocument 的「单文档」口径）。
+  两个入口共用这一个实现，真实写用户选的 .htm 文件。 }
+procedure TSMMain.R7ExportCollection(AOutline: Boolean;
+  const ATitle, AHandler: string; Sender: TObject);
+var
+  coll: TSMCollection;
+  els: TSMElements;
+  dlg: TSaveDialog;
+  sl: TStringList;
+  mem, rtx: TBytes;
+  i, slot: Integer;
+  title, body, fn, cName, err: string;
+begin
+  if FMenuRoot = '' then
+  begin
+    MessageDlg(ATitle, 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  dlg := TSaveDialog.Create(Self);
+  try
+    dlg.Title := ATitle;
+    dlg.Filter := 'HTML files (*.htm;*.html)|*.htm;*.html|All files (*.*)|*.*';
+    dlg.InitialDir := FMenuRoot;
+    dlg.FileName := ExtractFileName(ExcludeTrailingPathDelimiter(FMenuRoot)) + '.htm';
+    if not dlg.Execute then
+      Exit;
+    fn := dlg.FileName;
+  finally
+    dlg.Free;
+  end;
+  coll := TSMCollection.Create(FMenuRoot);
+  try
+    coll.Load;
+    els := coll.Elements;
+    if not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+      PathDelim + 'Text.mem', mem) then
+      SetLength(mem, 0);
+    if not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+      PathDelim + 'Text.rtx', rtx) then
+      SetLength(rtx, 0);
+    cName := R7HtmlEscape(coll.Name);
+    sl := TStringList.Create;
+    try
+      sl.Add('<!DOCTYPE html>');
+      sl.Add('<html><head><meta charset="utf-8">');
+      sl.Add('<title>' + cName + '</title>');
+      sl.Add('<style>body{font-family:"Segoe UI",Arial,sans-serif;max-width:900px;'
+        + 'margin:24px auto;padding:0 16px;color:#222}'
+        + '.el{border-top:1px solid #ddd;margin-top:28px;padding-top:12px}'
+        + '.toc a{text-decoration:none}</style>');
+      sl.Add('</head><body>');
+      sl.Add('<h1>' + cName + '</h1>');
+      if AOutline then
+      begin
+        sl.Add('<div class="toc"><h2>Outline</h2><ul>');
+        for i := 0 to High(els) do
+        begin
+          if els[i].TitleId < 0 then
+            Continue;
+          title := R7PoolToUtf8(R7BytesToStr(
+            smtextreg.MemberTextById(mem, rtx, els[i].TitleId)));
+          if Trim(title) = '' then
+            title := '(untitled)';
+          sl.Add(Format('<li><a href="#el%d">%s</a></li>',
+            [i + 1, R7HtmlEscape(title)]));
+        end;
+        sl.Add('</ul></div>');
+      end;
+      for i := 0 to High(els) do
+      begin
+        if els[i].TitleId < 0 then
+          Continue;
+        slot := i + 1;
+        title := R7PoolToUtf8(R7BytesToStr(
+          smtextreg.MemberTextById(mem, rtx, els[i].TitleId)));
+        if Trim(title) = '' then
+          title := '(untitled)';
+        body := R7PoolToUtf8(coll.ElementBodyBySlot(slot));
+        sl.Add(Format('<div class="el" id="el%d">', [slot]));
+        sl.Add(Format('<h2>%s <small>(slot %d)</small></h2>',
+          [R7HtmlEscape(title), slot]));
+        if Trim(body) = '' then
+          sl.Add('<p><i>(no text body)</i></p>')
+        else
+          sl.Add('<div>' + body + '</div>');
+        sl.Add('</div>');
+      end;
+      sl.Add('</body></html>');
+      if R7WriteUtf8File(fn, sl.Text) then
+        LogLine(Format('menu: %s -> %s (outline=%s)', [ATitle, fn,
+          BoolToStr(AOutline, True)]))
+      else
+        MessageDlg(ATitle, 'Cannot write ' + fn, mtError, [mbOK], 0);
+    finally
+      sl.Free;
+    end;
+  finally
+    coll.Free;
+  end;
+end;
+
+{ File > Import > HTML file：把 .htm 文件内容做成一个新的 Topic
+  （真实写 ElementInfo/contents/Text.*/compon.dat/elements\<slot>.HTM）。 }
+procedure TSMMain.R7ImportHtmlFile(const ATitle, AHandler: string;
+  Sender: TObject);
+var
+  fn, title, bodyText, msg: string;
+  bytes: TBytes;
+  ns: Integer;
+  coll: TSMCollection;
+begin
+  if FMenuRoot = '' then
+  begin
+    MessageDlg(ATitle, 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if ElWind = nil then
+  begin
+    MessageDlg(ATitle, 'The element window is not open.', mtInformation,
+      [mbOK], 0);
+    Exit;
+  end;
+  OpenDialog1.Title := ATitle;
+  OpenDialog1.Filter := 'HTML files (*.htm;*.html)|*.htm;*.html|All files (*.*)|*.*';
+  OpenDialog1.InitialDir := FMenuRoot;
+  OpenDialog1.FileName := '';
+  if not OpenDialog1.Execute then
+    Exit;
+  fn := OpenDialog1.FileName;
+  if not R6LoadBytes(fn, bytes) then
+  begin
+    MessageDlg(ATitle, 'Cannot read ' + fn, mtError, [mbOK], 0);
+    Exit;
+  end;
+  { 文件是 UTF-8（网页常见），文本池存的是 CP936 字节。 }
+  bodyText := UTF8ToCP936(R7BytesToStr(bytes), False);
+  title := ChangeFileExt(ExtractFileName(fn), '');
+  if Trim(title) = '' then
+    title := 'HTML import';
+  if not R7InsertElement(smwrite.SM_TYPE_TOPIC, title, ns) then
+    Exit;
+  coll := TSMCollection.Create(FMenuRoot);
+  try
+    coll.Load;
+    if not smelwindfmt.FmtWriteBody(ElWind, coll, ns, text, msg) then
+    begin
+      MessageDlg(ATitle, 'Cannot write the imported body:' + LineEnding + msg,
+        mtError, [mbOK], 0);
+      Exit;
+    end;
+  finally
+    coll.Free;
+  end;
+  LogLine(Format('menu: %s %s -> slot %d', [ATitle, fn, ns]));
+  ElWind.LoadCollection(FMenuRoot);
+  ElWind.ShowElement(ns);
+  RefreshContentsTree;
+end;
+
+{ Paste article：把剪贴板里的 HTML/文本做成一个新的 Topic。 }
+procedure TSMMain.R7PasteArticle(const ATitle, AHandler: string;
+  Sender: TObject);
+var
+  bodyText, msg: string;
+  ns: Integer;
+  coll: TSMCollection;
+begin
+  if ElWind = nil then
+  begin
+    MessageDlg(ATitle, 'The element window is not open.', mtInformation,
+      [mbOK], 0);
+    Exit;
+  end;
+  bodyText := Clipboard.AsText;
+  if Trim(bodyText) = '' then
+  begin
+    MessageDlg(ATitle, 'The clipboard is empty.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  bodyText := UTF8ToCP936(bodyText, False);
+  if not R7InsertElement(smwrite.SM_TYPE_TOPIC, 'Pasted article', ns) then
+    Exit;
+  coll := TSMCollection.Create(FMenuRoot);
+  try
+    coll.Load;
+    if not smelwindfmt.FmtWriteBody(ElWind, coll, ns, bodyText, msg) then
+    begin
+      MessageDlg(ATitle, 'Cannot write the pasted body:' + LineEnding + msg,
+        mtError, [mbOK], 0);
+      Exit;
+    end;
+  finally
+    coll.Free;
+  end;
+  LogLine(Format('menu: %s -> slot %d (%d chars)', [ATitle, ns,
+    Length(bodyText)]));
+  ElWind.LoadCollection(FMenuRoot);
+  ElWind.ShowElement(ns);
+  RefreshContentsTree;
+end;
+
+{ Search > Lexicon：在全部元素的标题和正文里找这个词（只读，结果窗口）。 }
+procedure TSMMain.R7FindWord(const AHandler: string; Sender: TObject);
+var
+  coll: TSMCollection;
+  els: TSMElements;
+  mem, rtx: TBytes;
+  lines: TStringList;
+  w, title, body: string;
+  i, slot, hits: Integer;
+begin
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Lexicon', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  w := Trim(smelwindedit.EditAutoText);
+  if w = '' then
+  begin
+    if not InputQuery('Lexicon', 'Find a word in element titles and texts:', w) then
+      Exit;
+    w := Trim(w);
+  end;
+  if w = '' then
+    Exit;
+  coll := TSMCollection.Create(FMenuRoot);
+  try
+    coll.Load;
+    els := coll.Elements;
+    if not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+      PathDelim + 'Text.mem', mem) then
+      SetLength(mem, 0);
+    if not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+      PathDelim + 'Text.rtx', rtx) then
+      SetLength(rtx, 0);
+    lines := TStringList.Create;
+    try
+      lines.Add('Lexicon search: ' + w);
+      lines.Add('');
+      hits := 0;
+      for i := 0 to High(els) do
+      begin
+        if els[i].TitleId < 0 then
+          Continue;
+        slot := i + 1;
+        title := R7PoolToUtf8(R7BytesToStr(
+          smtextreg.MemberTextById(mem, rtx, els[i].TitleId)));
+        body := R7PoolToUtf8(coll.ElementBodyBySlot(slot));
+        if (Pos(LowerCase(w), LowerCase(title)) > 0) or
+           (Pos(LowerCase(w), LowerCase(body)) > 0) then
+        begin
+          Inc(hits);
+          lines.Add(Format('slot %d  %s', [slot, title]));
+        end;
+      end;
+      if hits = 0 then
+        lines.Add('(no element uses this word)')
+      else
+        lines.Add('');
+      lines.Add(Format('%d matching element(s).', [hits]));
+      LogLine(Format('menu: Lexicon "%s" -> %d hits', [w, hits]));
+      ShowTextDialog('Lexicon', lines.Text);
+    finally
+      lines.Free;
+    end;
+  finally
+    coll.Free;
+  end;
+end;
+
+{ Remember/Schedule extract/cloze：先按当前选区 Extract 或 Cloze 出一个新子元素，
+  再对新元素跑 smcommands.Remember（纳入学习）或 Reschedule（改期）。
+  间隔默认 1 天；--auto-number=N 可指定。全部真实写盘。 }
+function TSMMain.R7ExtractOrCloze(AWantCloze, ASchedule: Boolean;
+  const ATitle, AHandler: string; Sender: TObject): Boolean;
+var
+  coll: TSMCollection;
+  slot, ns, interval: Integer;
+  own: Boolean;
+  sel: TSMSelection;
+  csel: TSMClozeSelection;
+  eres: TSMExtractResult;
+  cres: TSMClozeResult;
+  msg, kind: string;
+  ok: Boolean;
+begin
+  Result := False;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg(ATitle, 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  try
+    if ElWind = nil then
+      Exit;
+    if (not ElWind.CurrentSelection(sel)) or
+       (sel.EndOffset <= sel.StartOffset) then
+    begin
+      MessageDlg(ATitle, 'Select some text in the element window first.',
+        mtInformation, [mbOK], 0);
+      Exit;
+    end;
+    interval := StrToIntDef(smelwindedit.EditAutoNumber, 1);
+    if ASchedule then
+      interval := EnsureRange(interval, 1, 43800)
+    else
+      interval := EnsureRange(interval, 1, 1825);
+    if AWantCloze then
+      kind := 'cloze'
+    else
+      kind := 'extract';
+    ns := 0;
+    if AWantCloze then
+    begin
+      csel.StartOffset := sel.StartOffset;
+      csel.EndOffset := sel.EndOffset;
+      csel.Word := sel.Text;
+      cres := Default(TSMClozeResult);
+      if not smcloze.ClozeElement(coll, slot, csel, cres) then
+      begin
+        MessageDlg(ATitle, 'Cloze failed:' + LineEnding + cres.Message,
+          mtError, [mbOK], 0);
+        Exit;
+      end;
+      ns := cres.NewSlot;
+    end
+    else
+    begin
+      eres := Default(TSMExtractResult);
+      if not smextract.ExtractElement(coll, slot, sel, eres) then
+      begin
+        MessageDlg(ATitle, 'Extract failed:' + LineEnding + eres.Message,
+          mtError, [mbOK], 0);
+        Exit;
+      end;
+      ns := eres.NewSlot;
+    end;
+    if ASchedule then
+      ok := smcommands.Reschedule(coll, ns, interval, msg)
+    else
+      ok := smcommands.Remember(coll, ns, interval, msg);
+    LogLine(Format('menu: %s -> %s child slot=%d interval=%d ok=%s (%s)',
+      [ATitle, kind, ns, interval, BoolToStr(ok, True), msg]));
+    if not ok then
+    begin
+      MessageDlg(ATitle, kind + ' created as slot ' + IntToStr(ns) +
+        ', but scheduling failed:' + LineEnding + msg, mtError, [mbOK], 0);
+      Result := False;
+    end
+    else
+      Result := True;
+    ElWind.LoadCollection(FMenuRoot);
+    ElWind.ShowElement(ns);
+    RefreshContentsTree;
+  finally
+    if own then
+      coll.Free;
+  end;
 end;
 
 procedure TSMMain.WiredAction(Sender: TObject; const AHandler: string);
