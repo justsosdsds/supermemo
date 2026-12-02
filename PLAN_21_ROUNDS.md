@@ -505,3 +505,77 @@ history+27 类别恒 9        →  按元素固定的常量，与评分无关
 
 `C:\supermemo\systems\EXTEST\info\ElementInfo.dat` 哈希 `ECEC7FAC6849A9FF`
 与 master 一致；阶段 A 全程零文件变更。
+
+---
+
+# 阶段 C 完成（R6~R16 + D1/D2/D3）
+
+日期：2026-12-02
+
+## 完成判据对照
+
+| 判据 | 目标 | 实际 | 结果 |
+|---|---|---|---|
+| 空事件 | 1279 → 约 480 | **321**（净减 958；其中约 250 是真实未接 stub，71 处是 WiredAction 自身） | ✅ 超额 |
+| 达标窗体 | 68/90 → 约 85/90 | **85 / 90** | ✅ 达成 |
+| lazbuild | 每步绿 | 绿 | ✅ |
+| --menuselftest | ALL PASS | ALL PASS（139 个 tag=0，异常 0） | ✅ |
+| 每轮提交已推送 | 是 | 未推送 0 | ✅ |
+
+## 仍 >10 的 5 个窗体（如实记录）
+
+| 窗体 | 空事件 | 说明 |
+|---|---|---|
+| `uElWind` | 101 | 元素窗口；剩的是 HTML 内部链接 5 / 组件 hyperlink 3 / Concept 其余 4 / reference 标签 7 / Shape 填充 4 / GIF 无编码器 / 下载邮件 OLE 翻译等 E 档 |
+| `uSleepForm` | 77 | **明确不做**（睡眠优化，用户已排除） |
+| `uSMMain` | 35 | 主窗口；剩的是 Shape 3 / OLE Program Number / E 档外部依赖 / 无格式依据的一批 |
+| `uContents` | 17 | 知识树；剩 Accept/Escape、Linkmember、MakeHook/MakeRoot、MergeReferences、SetDifficultyOrdinal 等 |
+| `uRegistryForm` | 12 | 注册表；剩 Neural / 元素生成管线 / filespace 策略 / 翻译存储 / .FLT |
+
+## 本阶段解出 / 纠正的字段与格式
+
+| 项 | 结论 |
+|---|---|
+| 元素 `+44` | ReferenceNo（原以为是「恒 0」） |
+| 元素 `+69` | **ConceptNo**（SetConceptNo 还会改写 `+0` 元素类型） |
+| 元素 `+73` | **LinkNo**（元素链接，不是正文 `<A>`） |
+| 元素 `+48` | u8 FI（原以为 u32；`+49` 是推迟计数不是标志） |
+| 元素 `+49/+53` | int32 TotalPostpones / RecentPostpones |
+| 历史 `+0` | **元素槽位号本身**（不是 titleTextId，也不是槽位+1） |
+| 历史 `+24` | 评分 / 动作码混合（Item 1..5、Topic Next 10、Done/Forget 11/12） |
+| 历史 `+27` | 按元素固定的常量，与评分无关 |
+| `registry/Link.*` | 元素链接四件套 + `+26` = ownerElement |
+| `registry/Reference.*` | 引用四件套 + `reference.dat` 32B/引用（7 个 Text id） |
+| `registry/Concept.*` | 概念四件套（与 Text/Link 同构） |
+| **活记录 linkType = 0 的族** | **Link / Reference / Concept 三个**（其余族是 linkType<>0）；判活必须用 `rtxOffset<>0` |
+| `registry/*.rtx` 墓碑 | 随机访问族整条填 `0x02`；**Template 族只能填名字字节**（顺序解析） |
+| `stats/time.tim` | **Unix 秒**，12 字节/条（旧记录「比 Unix 少 19.62 年」是误读） |
+| `concept.dat` | 65 字节/条 = 16 x int32 + 1 字节（统计块，不是可写配置） |
+
+## 四次「原版接受我们写的数据」
+
+| 子系统 | 验证方式 |
+|---|---|
+| references | 原版把我们的 Text 成员读成元素标题；10 个文件哈希前后不变 |
+| 元素链接 | 原版 `Concepts -> List links` 列出我们链的 7、8；5 个文件哈希不变 |
+| 元素创建 | `VerifyContents` 通过；Text 链 0 issues |
+| alg17 矩阵 | 21 个点**逐个 double** 与矩阵复算一致 |
+
+## 工程教训（写进各单元注释）
+
+1. **漏 `{$R *.lfm}` = 空白窗口，而 lazbuild 不报错**
+   （全库 90 个窗体单元已复查：89 个有；`uLearnForm` 是代码建控件，故意没有）
+2. **`smactions.OpenRebuiltForm` 的 `PopulateForm` 会覆盖你的表格**
+   → 真实数据加载必须放 `DoShow`/`FormShow`，不能放 `FormCreate`
+3. **`error code 5` = 僵尸句柄** → 改名 `sm19.exe` 重试，不要重启
+4. **同名遮蔽**：`Copy`/`Clear` 按钮会让 `Copy(txt,1,120)` 解析成 TButton
+   → 必须 `System.Copy`；局部变量不能叫 Name/Text/Left/Right/Parent/Text
+5. **`compat.pas` 把一批控件降级成桩**（TMediaPlayer→TPanel、
+   TDirectoryListBox→TListBox、TRichEdit→TMemo、TTabSet→TPanel 等）
+6. **本机 LCL 没有样式引擎**（`TStyleManager` 不存在）
+7. **exe 没有版本资源** → About 框用真实构建时间/大小，不编造版本号
+8. **`--browser-selftest` 不幂等**（会写 `priority.sub`）→ 必须用一次性副本
+
+## 提交
+
+R6 `d669b1e` → D1 `a6fc7ef`，共 17 个提交，全部已推送。
