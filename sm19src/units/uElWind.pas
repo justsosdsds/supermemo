@@ -1167,6 +1167,9 @@ uses
   { W4：Remember / Reschedule / Queue 三命令走 smcommands（R2 实测语义），
     间隔由原版那个 TGetIntervalDlg 问（Remember 1..1825 / Reschedule 1..43800）。 }
   smcommands, smsched, uGetIntervalDlg,
+  { R8：references（来源导航）—— registry/Reference.* + reference.dat +
+    元素记录 +44 的真实读写，格式见 units\smrefs.pas 单元头。 }
+  smrefs,
   { 把活动元素上下文发布给 uSMMain（打破循环依赖，见 smactivectx 单元头） }
   smactivectx;
 
@@ -1925,7 +1928,15 @@ end;
 
 procedure TElWind.MIAddReferenceClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddReferenceClick');
+  { R8：references——真实实现在 smrefs（建 Reference 族成员 + 元素 +44 + 标题文本） }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIAddReferenceClick');
+    Exit;
+  end;
+  if RefAddReference(Self, FCollection, FCurrentSlot, 'MIAddReferenceClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIAddReferenceClick');
 end;
 
 procedure TElWind.MIAddSoundClick(Sender: TObject);
@@ -2476,7 +2487,16 @@ end;
 
 procedure TElWind.MIDeleteReferenceClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIDeleteReferenceClick');
+  { R8：references——删引用（+44 -> 0、Reference.mem 墓碑、.rtx 填 0x02、
+    .ptr 移除成员、Text.mem 标题少一次注册） }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIDeleteReferenceClick');
+    Exit;
+  end;
+  if RefDeleteReference(Self, FCollection, FCurrentSlot, 'MIDeleteReferenceClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIDeleteReferenceClick');
 end;
 
 procedure TElWind.MIDeleteTemplateExtrasClick(Sender: TObject);
@@ -2645,7 +2665,16 @@ end;
 
 procedure TElWind.MIEditReferenceClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditReferenceClick');
+  { R8：references——改引用（照抄原版两个怪癖：Edit 会替换元素标题；
+    二次 Edit 只更新 Text 成员和 reference.dat，不动 Reference.rtx/.mem） }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIEditReferenceClick');
+    Exit;
+  end;
+  if RefEditReference(Self, FCollection, FCurrentSlot, 'MIEditReferenceClick') then
+    RefreshAfterEdit;
+  WiredAction(Sender, 'MIEditReferenceClick');
 end;
 
 procedure TElWind.MIEditStyleClick(Sender: TObject);
@@ -3733,7 +3762,14 @@ end;
 
 procedure TElWind.MIShowReferencesClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIShowReferencesClick');
+  { R8：references——只读显示元素引用（reference.dat 32B 记录的七项） }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIShowReferencesClick');
+    Exit;
+  end;
+  RefShowReferences(Self, FCollection, FCurrentSlot, 'MIShowReferencesClick');
+  WiredAction(Sender, 'MIShowReferencesClick');
 end;
 
 procedure TElWind.MIShowRepetitionHistoryClick(Sender: TObject);

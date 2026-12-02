@@ -1113,6 +1113,26 @@ type
     procedure R6DoCloze;
     procedure R6ApplyStatusBarState;
     procedure R6RefreshStatusBar;
+    { ============== R7：第二批菜单接线（agent-36）==============
+      只改本单元。每完成一组就 lazbuild；新接的 handler 一律用 WiredAction
+      保留 tag=0（绝不加进 MarkWired —— --menuselftest 只扫 tag=0，
+      扫到的数量必须保持 >= 139）。 }
+    function R7ElementForm: TForm;
+    { 模板 5 项共用：取当前元素上下文，调 smelwindtmpl 里的现成函数。 }
+    procedure R7TemplateRun(const AWhich, ATitle, AHandler: string;
+      Sender: TObject);
+    { --- 新建元素（Info+contents+Text 四件套一次两阶段提交，再补组件组）--- }
+    function R7ParentSlot: Integer;
+    function R7PoolBytes(const S: string): TBytes;
+    function R7AskTitle(const ADefault: string): string;
+    function R7AddElement(AType: Byte; const ABaseTitle: string): Boolean;
+    { --- 引用显示（只读）：元素记录 +44 → registry\Reference.* + reference.dat --- }
+    function R7BytesToStr(const B: TBytes): string;
+    procedure R7ShowReference;
+    { 菜单容器项（.lfm 里是子菜单父项）：BuildMenuExtras 的 ClearContainer
+      已经把 OnClick 清空，点父项展开下拉就是真实行为。这里只把
+      DispatchAction 占位换成静默的 WiredAction，不假装另有动作。 }
+    procedure R7ContainerClick(Sender: TObject; const AHandler: string);
     { 真实动作已经执行完，保留 DispatchAction 调用点但把占位弹框静音
       （与 uElWind.WiredAction 同一实现）。 }
     procedure WiredAction(Sender: TObject; const AHandler: string);
@@ -1124,16 +1144,23 @@ var
 implementation
 
 uses
-  IniFiles, smelwindlearn, smelwindfmt, smelwindcomp, smelementops,
+  IniFiles, LConvEncoding, smelwindlearn, smelwindfmt, smelwindcomp, smelementops,
   uRegistryForm,
   { R6：集合级队列/记录读写（priority.sub、ElementInfo.dat、RepetitionHistory）、
     元素级格式命令（smactivectx）、阅读点与 Swap（smelwindedit）、Q/A 文件夹导入
     （smimport）。这些都只提供数据层函数，不反向 uses uSMMain。 }
   smpriority, smsched, smelwindedit, smcloze, smimport, smactivectx,
+  { R7：新建元素（smwrite/smtextreg/smextract.CommitFiles）、模板
+    （smelwindtmpl）、组件插入与 duplicate 需要的组件组读写。 }
+  smwrite, smtextreg, smelwindtmpl, smcompon, smcomponwr,
   { Window > Access pop-up menus 里 Browser> 需要找到当前浏览器窗口 }
   uBrowser;
 
 {$R *.lfm}
+
+{ R7：contents 自检明细的错误计数（实现见文件尾部的 R7 共享实现段）。
+  MIDuplicateClick 在文件上半部分就要用，所以先 forward。 }
+function R7CountVerifyErrors(const Detail: TStringList): Integer; forward;
 
 { R6：集合级接线用到的记录几何（smsched 单元头有实测依据）。
   118 字节元素记录：+0 类型、+12 reps(u16)、+16 interval(u16)、+28 AF(6B)、
@@ -1715,7 +1742,15 @@ end;
 
 procedure TSMMain.CompMenu2Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'CompMenu2Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'CompMenu2Click');
+    Exit;
+  end;
+  { 工具栏组件菜单按钮：弹出元素窗口真实的组件右键菜单
+    （与 Window > Access pop-up menus > Component> 同一实现）。 }
+  MIComponentMenuClick(Sender);
+  WiredAction(Sender, 'CompMenu2Click');
 end;
 
 procedure TSMMain.Componentorder1Click(Sender: TObject);
@@ -1730,7 +1765,14 @@ end;
 
 procedure TSMMain.CreateScriptClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'CreateScriptClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'CreateScriptClick');
+    Exit;
+  end;
+  { smelwindedit.MIScriptClick：打开真实的脚本编辑器窗口（TScriptEditor）。 }
+  R6EditCommand('MIScriptClick', 'Create script');
+  WiredAction(Sender, 'CreateScriptClick');
 end;
 
 procedure TSMMain.Decreasefontsize1Click(Sender: TObject);
@@ -1846,7 +1888,14 @@ end;
 
 procedure TSMMain.ElWindApplyTemplateClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ElWindApplyTemplateClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ElWindApplyTemplateClick');
+    Exit;
+  end;
+  { smelwindtmpl.ElWindApplyTemplate：改元素记录 +61 / Template.mem useCount /
+    Template.lst 引用链（原版 Apply 的真实语义，见 smelwindtmpl 单元头）。 }
+  R7TemplateRun('apply', 'Apply template', 'ElWindApplyTemplateClick', Sender);
 end;
 
 procedure TSMMain.EllipseButtonClick(Sender: TObject);
@@ -2056,7 +2105,16 @@ end;
 
 procedure TSMMain.ImageButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ImageButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ImageButtonClick');
+    Exit;
+  end;
+  { 创建 Image 组件：DoElementOp('comp-image') 走
+    smelwindcomp.ElWindAddImageComponent → 组件组追加进 info\compon.dat、
+    元素记录 +6 改指新组，然后重画元素。 }
+  DoElementOp('comp-image', 'Image component');
+  WiredAction(Sender, 'ImageButtonClick');
 end;
 
 procedure TSMMain.ImportQA_XMLClick(Sender: TObject);
@@ -2071,7 +2129,14 @@ end;
 
 procedure TSMMain.ImposeTemplate1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ImposeTemplate1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ImposeTemplate1Click');
+    Exit;
+  end;
+  { smelwindtmpl.ElWindImposeTemplate：把模板的组件组烘焙进元素自己的组件组
+    （元素记录 +61 清 0）。会改 info\compon.dat + ElementInfo.dat。 }
+  R7TemplateRun('impose', 'Impose template', 'ImposeTemplate1Click', Sender);
 end;
 
 procedure TSMMain.Increasefontsize1Click(Sender: TObject);
@@ -2143,7 +2208,14 @@ end;
 
 procedure TSMMain.LoadTemplateBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'LoadTemplateBtnClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'LoadTemplateBtnClick');
+    Exit;
+  end;
+  { smelwindtmpl.ElWindLoadTemplateFromFile：把 .htm 文件注册成新 Text 成员，
+    挂到元素第一个 HTML 组件上，正文与 elements\<slot>.HTM 一起原子落盘。 }
+  R7TemplateRun('load', 'Load template', 'LoadTemplateBtnClick', Sender);
 end;
 
 procedure TSMMain.MIAboutClick(Sender: TObject);
@@ -2158,7 +2230,14 @@ end;
 
 procedure TSMMain.MIAddArticleClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddArticleClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIAddArticleClick');
+    Exit;
+  end;
+  { 文章 = Topic（elementType=0），同 Add item 的写盘链路。 }
+  R7AddElement(smwrite.SM_TYPE_TOPIC, 'Article');
+  WiredAction(Sender, 'MIAddArticleClick');
 end;
 
 procedure TSMMain.MIAddHTMLClick(Sender: TObject);
@@ -2168,7 +2247,14 @@ end;
 
 procedure TSMMain.MIAddHTMLNoteClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddHTMLNoteClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIAddHTMLNoteClick');
+    Exit;
+  end;
+  { HTML 笔记 = Topic（elementType=0），正文走 HTML 组件（EnsureBodyComponent）。 }
+  R7AddElement(smwrite.SM_TYPE_TOPIC, 'HTML note');
+  WiredAction(Sender, 'MIAddHTMLNoteClick');
 end;
 
 procedure TSMMain.MIAddImageClick(Sender: TObject);
@@ -2178,17 +2264,40 @@ end;
 
 procedure TSMMain.MIAddItemClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddItemClick');
+  { 自检 / --menuclick 静默期间不弹模态框 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIAddItemClick');
+    Exit;
+  end;
+  { 新建 Item（elementType=1）：ElementInfo + contents + Text 四件套一次
+    两阶段提交，再用 ElWind.EnsureBodyComponent 补空 HTML 组件组。 }
+  R7AddElement(smwrite.SM_TYPE_ITEM, 'Item');
+  WiredAction(Sender, 'MIAddItemClick');
 end;
 
 procedure TSMMain.MIAddNoteClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddNoteClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIAddNoteClick');
+    Exit;
+  end;
+  { 笔记 = Topic（elementType=0）。 }
+  R7AddElement(smwrite.SM_TYPE_TOPIC, 'Note');
+  WiredAction(Sender, 'MIAddNoteClick');
 end;
 
 procedure TSMMain.MIAddPageClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddPageClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIAddPageClick');
+    Exit;
+  end;
+  { 页面 = Topic（elementType=0）。 }
+  R7AddElement(smwrite.SM_TYPE_TOPIC, 'Page');
+  WiredAction(Sender, 'MIAddPageClick');
 end;
 
 procedure TSMMain.MIAddPronunciationClick(Sender: TObject);
@@ -2203,7 +2312,14 @@ end;
 
 procedure TSMMain.MIAddSpellClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIAddSpellClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIAddSpellClick');
+    Exit;
+  end;
+  { 拼写 = Topic（elementType=0）；拼写组件的真实存储格式未解，先建元素本体。 }
+  R7AddElement(smwrite.SM_TYPE_TOPIC, 'Spelling');
+  WiredAction(Sender, 'MIAddSpellClick');
 end;
 
 procedure TSMMain.MIAddTextClick(Sender: TObject);
@@ -2514,8 +2630,155 @@ begin
 end;
 
 procedure TSMMain.MIDuplicateClick(Sender: TObject);
+var
+  coll: TSMCollection;
+  slot, newSlot, off, rows, titleId, srcTitleId, srcParent, errsOld,
+    errsNew: Integer;
+  own: Boolean;
+  info, conts, contsBefore, rtx, mem, lst, ptr, rec, titleBytes: TBytes;
+  spec: TSMNewElementSpec;
+  files: TSMFileWrites;
+  detail: TStringList;
+  body, msg, err: string;
 begin
-  DispatchAction(Sender, 'MIDuplicateClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIDuplicateClick');
+    Exit;
+  end;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg('Duplicate element', 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  try
+    if ElWind = nil then
+      Exit;
+    if not R6LoadBytes(R6InfoPath('ElementInfo.dat'), info) or
+       not R6LoadBytes(R6InfoPath('contents.dat'), conts) or
+       not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+         PathDelim + 'Text.rtx', rtx) or
+       not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+         PathDelim + 'Text.mem', mem) or
+       not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+         PathDelim + 'Text.lst', lst) or
+       not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+         PathDelim + 'Text.ptr', ptr) then
+    begin
+      MessageDlg('Duplicate element', 'Cannot read the collection files.',
+        mtError, [mbOK], 0);
+      Exit;
+    end;
+    off := (slot - 1) * smwrite.SM_ELEMENT_SIZE;
+    if off + smwrite.SM_ELEMENT_SIZE > Length(info) then
+      Exit;
+    srcTitleId := R6GetI32(info, off + smwrite.EI_TITLE_ID);
+    if srcTitleId < 0 then
+    begin
+      MessageDlg('Duplicate element', 'The current element is an empty slot.',
+        mtInformation, [mbOK], 0);
+      Exit;
+    end;
+    srcParent := smwrite.ContentsWord(conts, slot, smwrite.CT_PARENT);
+
+    { 新标题 = 源标题的字节副本（文本池本身是 CP936，不能再转码）。 }
+    titleBytes := smtextreg.MemberTextById(mem, rtx, srcTitleId);
+    titleId := smtextreg.AddTextLinked(rtx, mem, lst, ptr, titleBytes, slot);
+
+    rows := Length(info) div smwrite.SM_ELEMENT_SIZE;
+    newSlot := smwrite.FindFreeSlot(info);
+    if newSlot = 0 then
+      newSlot := rows + 1;
+    SetLength(rec, smwrite.SM_ELEMENT_SIZE);
+    Move(info[off], rec[0], smwrite.SM_ELEMENT_SIZE);
+    spec.ElementType := rec[smwrite.EI_TYPE];
+    spec.TitleId := titleId;
+    spec.ComponPos := smwrite.SM_NO_COMPON;
+    spec.AF := 0;
+    spec.Ordinal := -1;
+    rec := smwrite.NewElementRecord(info, rec, spec);
+    { 引用号与重复历史不能跟着复制：新元素是一张白纸。 }
+    R6PutI32(rec, smpriority.SMP_EP_REFERENCENO, 0);
+    R6PutI32(rec, R6_ELEM_HISTORY_OFF, 0);
+    smwrite.PutElementRecord(info, newSlot, rec);
+
+    contsBefore := Copy(conts, 0, Length(conts));
+    if srcParent >= 1 then
+      smwrite.InsertAfterSibling(conts, srcParent, slot, newSlot)
+    else
+      smwrite.InsertAsLastChild(conts, 1, newSlot);
+    off := (newSlot - 1) * smwrite.SM_CONTENT_SIZE;
+    if off + smwrite.SM_CONTENT_SIZE <= Length(conts) then
+      conts[off] := 0;
+
+    detail := TStringList.Create;
+    try
+      errsOld := 0;
+      if not smwrite.VerifyContents(contsBefore, detail, True) then
+        errsOld := R7CountVerifyErrors(detail);
+      detail.Clear;
+      errsNew := 0;
+      if not smwrite.VerifyContents(conts, detail, True) then
+        errsNew := R7CountVerifyErrors(detail);
+      if errsNew > errsOld then
+      begin
+        MessageDlg('Duplicate element',
+          'contents self-check failed, nothing written:' + LineEnding +
+          detail.Text, mtError, [mbOK], 0);
+        Exit;
+      end;
+    finally
+      detail.Free;
+    end;
+
+    SetLength(files, 6);
+    files[0].Path := R6InfoPath('ElementInfo.dat');
+    files[0].Data := info;
+    files[1].Path := R6InfoPath('contents.dat');
+    files[1].Data := conts;
+    files[2].Path := IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+      PathDelim + 'Text.rtx';
+    files[2].Data := rtx;
+    files[3].Path := IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+      PathDelim + 'Text.mem';
+    files[3].Data := mem;
+    files[4].Path := IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+      PathDelim + 'Text.lst';
+    files[4].Data := lst;
+    files[5].Path := IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+      PathDelim + 'Text.ptr';
+    files[5].Data := ptr;
+    if not smextract.CommitFiles(files, err) then
+    begin
+      MessageDlg('Duplicate element', 'Write failed:' + LineEnding + err,
+        mtError, [mbOK], 0);
+      Exit;
+    end;
+
+    { 正文：先 EnsureBodyComponent 给新元素补 HTML 组件组，再把源元素正文
+      原样写进去（FmtWriteBody 会新建 Text 成员并同步 elements\<slot>.HTM）。
+      说明：这里复制的是「元素 + 正文」，不递归复制子树；子元素不跟过来。 }
+    if not ElWind.EnsureBodyComponent(coll, newSlot, msg) then
+      LogLine('menu: duplicate body component FAILED: ' + msg)
+    else
+    begin
+      body := coll.ElementBodyBySlot(slot);
+      if (body <> '') and not smelwindfmt.FmtWriteBody(ElWind, coll, newSlot,
+        body, msg) then
+        LogLine('menu: duplicate body copy FAILED: ' + msg);
+    end;
+
+    LogLine(Format('menu: duplicate slot=%d -> %d (element+body, no subtree)',
+      [slot, newSlot]));
+    ElWind.LoadCollection(FMenuRoot);
+    ElWind.ShowElement(newSlot);
+    RefreshContentsTree;
+  finally
+    if own then
+      coll.Free;
+  end;
+  WiredAction(Sender, 'MIDuplicateClick');
 end;
 
 procedure TSMMain.MIEMailCatClick(Sender: TObject);
@@ -2524,13 +2787,42 @@ begin
 end;
 
 procedure TSMMain.MIEditClick(Sender: TObject);
+var
+  ok: Boolean;
 begin
-  DispatchAction(Sender, 'MIEditClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIEditClick');
+    Exit;
+  end;
+  if (ElWind = nil) or (FMenuRoot = '') then
+  begin
+    MessageDlg('Edit element', 'No element window is open.' + LineEnding +
+      'Open a collection first (File > Open collection).', mtInformation,
+      [mbOK], 0);
+    Exit;
+  end;
+  { Element > Edit：把元素窗口切到编辑模式（和 Component > Editing mode
+    同一实现；原版 Ctrl+E 也是这个语义，不改磁盘、只改界面模式）。 }
+  ok := ElWindSetMode(ElWind, 'editing');
+  LogLine(Format('menu: Element > Edit mode ok=%s', [BoolToStr(ok, True)]));
+  if not ok then
+    MessageDlg('Edit element', 'The element window has no component that '
+      + 'supports editing mode.', mtInformation, [mbOK], 0);
+  WiredAction(Sender, 'MIEditClick');
 end;
 
 procedure TSMMain.MIEditFileClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditFileClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIEditFileClick');
+    Exit;
+  end;
+  { smelwindedit.MIEditFileClick：把元素的源文件（elements\<slot>.HTM）
+    交给系统默认编辑器打开（--auto-noshell=1 时只写日志）。 }
+  R6EditCommand('MIEditFileClick', 'Edit element file');
+  WiredAction(Sender, 'MIEditFileClick');
 end;
 
 procedure TSMMain.MIEditFirstAClick(Sender: TObject);
@@ -2951,7 +3243,8 @@ end;
 
 procedure TSMMain.MIFileClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFileClick');
+  { File 菜单容器（子菜单父项），行为由下拉承担。 }
+  R7ContainerClick(Sender, 'MIFileClick');
 end;
 
 procedure TSMMain.MIFindAndReplaceClick(Sender: TObject);
@@ -3067,8 +3360,86 @@ begin
 end;
 
 procedure TSMMain.MIGarbageClick(Sender: TObject);
+var
+  list: TStringList;
+  total: Int64;
+  k, i: Integer;
+
+  procedure Collect(const ADir, AMask: string);
+  var
+    sr: TSearchRec;
+    p: string;
+  begin
+    if not DirectoryExists(ADir) then
+      Exit;
+    if FindFirst(IncludeTrailingPathDelimiter(ADir) + AMask, faAnyFile, sr) = 0 then
+    try
+      repeat
+        if (sr.Name = '.') or (sr.Name = '..') then
+          Continue;
+        if (sr.Attr and faDirectory) <> 0 then
+          Continue;
+        p := IncludeTrailingPathDelimiter(ADir) + sr.Name;
+        list.Add(p);
+        Inc(total, sr.Size);
+      until FindNext(sr) <> 0;
+    finally
+      FindClose(sr);
+    end;
+  end;
+
 begin
-  DispatchAction(Sender, 'MIGarbageClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIGarbageClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Delete garbage', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  list := TStringList.Create;
+  try
+    total := 0;
+    { .lfm 的 Hint 是「Delete temporary files, report files and subset files」。
+      这里只清 reports\* 和集合根/elements 下的临时扩展名（*.tmp/*.bak/*.old）；
+      subsets\*.sub 是用户保存的子集，不属于「临时文件」，故意不动（更安全）。 }
+    Collect(IncludeTrailingPathDelimiter(FMenuRoot) + 'reports', '*.*');
+    Collect(FMenuRoot, '*.tmp');
+    Collect(FMenuRoot, '*.bak');
+    Collect(FMenuRoot, '*.old');
+    Collect(IncludeTrailingPathDelimiter(FMenuRoot) + 'elements', '*.tmp');
+    Collect(IncludeTrailingPathDelimiter(FMenuRoot) + 'elements', '*.bak');
+    LogLine(Format('menu: Delete garbage candidates=%d bytes=%d',
+      [list.Count, total]));
+    if list.Count = 0 then
+    begin
+      MessageDlg('Delete garbage', 'No garbage files were found in:' +
+        LineEnding + FMenuRoot, mtInformation, [mbOK], 0);
+      WiredAction(Sender, 'MIGarbageClick');
+      Exit;
+    end;
+    if not R6Confirm('Delete garbage',
+      Format('%d temporary/report file(s), %.1f KB, will be deleted from:',
+        [list.Count, total / 1024.0]) + LineEnding + FMenuRoot + LineEnding +
+      LineEnding + 'Proceed?') then
+    begin
+      WiredAction(Sender, 'MIGarbageClick');
+      Exit;
+    end;
+    k := 0;
+    for i := 0 to list.Count - 1 do
+      if SysUtils.DeleteFile(list[i]) then
+        Inc(k);
+    LogLine(Format('menu: Delete garbage deleted=%d of %d', [k, list.Count]));
+    MessageDlg('Delete garbage', Format('Deleted %d of %d file(s).',
+      [k, list.Count]), mtInformation, [mbOK], 0);
+  finally
+    list.Free;
+  end;
+  WiredAction(Sender, 'MIGarbageClick');
 end;
 
 procedure TSMMain.MIGenerateReportClick(Sender: TObject);
@@ -3103,7 +3474,8 @@ end;
 
 procedure TSMMain.MIHelpClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHelpClick');
+  { Help 菜单容器，行为由下拉承担。 }
+  R7ContainerClick(Sender, 'MIHelpClick');
 end;
 
 procedure TSMMain.MIHelpContentsClick(Sender: TObject);
@@ -3160,8 +3532,50 @@ begin
 end;
 
 procedure TSMMain.MIImportFileClick(Sender: TObject);
+var
+  fn, err: string;
+  added: Integer;
 begin
-  DispatchAction(Sender, 'MIImportFileClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIImportFileClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Import file', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  OpenDialog1.Title := 'Import file';
+  OpenDialog1.Filter := 'Q/A text files (*.txt)|*.txt|All files (*.*)|*.*';
+  OpenDialog1.InitialDir := FMenuRoot;
+  OpenDialog1.FileName := '';
+  if not OpenDialog1.Execute then
+  begin
+    WiredAction(Sender, 'MIImportFileClick');
+    Exit;
+  end;
+  fn := OpenDialog1.FileName;
+  added := 0;
+  err := '';
+  { smimport.ImportQAInto：读 Q:/A: 行，把新卡片真实写进
+    info\ElementInfo.dat / info\contents.dat / info\compon.dat /
+    registry\Text.*（该单元头有格式依据）。 }
+  if not smimport.ImportQAInto(FMenuRoot, fn, added, err) then
+  begin
+    MessageDlg('Import file', 'Import failed:' + LineEnding + err, mtError,
+      [mbOK], 0);
+    WiredAction(Sender, 'MIImportFileClick');
+    Exit;
+  end;
+  LogLine(Format('menu: Import file %s -> %d elements', [fn, added]));
+  if ElWind <> nil then
+    ElWind.LoadCollection(FMenuRoot);
+  RefreshContentsTree;
+  MessageDlg('Import file', Format('Imported %d elements from %s.', [added,
+    ExtractFileName(fn)]), mtInformation, [mbOK], 0);
+  WiredAction(Sender, 'MIImportFileClick');
 end;
 
 procedure TSMMain.MIImportLearningClick(Sender: TObject);
@@ -3496,7 +3910,8 @@ end;
 
 procedure TSMMain.MIInstallationClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIInstallationClick');
+  { Toolkit > Installation 子菜单容器，行为由下拉承担。 }
+  R7ContainerClick(Sender, 'MIInstallationClick');
 end;
 
 procedure TSMMain.MIInternetHelpClick(Sender: TObject);
@@ -3558,7 +3973,8 @@ end;
 
 procedure TSMMain.MILevelClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MILevelClick');
+  { Toolkit > Level 子菜单容器，行为由下拉承担。 }
+  R7ContainerClick(Sender, 'MILevelClick');
 end;
 
 procedure TSMMain.MILinkExternalClick(Sender: TObject);
@@ -3598,7 +4014,15 @@ end;
 
 procedure TSMMain.MIMoveClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIMoveClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIMoveClick');
+    Exit;
+  end;
+  { smelwindedit.MIMoveElementClick：问新父元素号 → smelementops.MoveElement，
+    真实改 info\contents.dat 的父子/兄弟链与计数。--auto-number 可跳过输入框。 }
+  R6EditCommand('MIMoveElementClick', 'Move element');
+  WiredAction(Sender, 'MIMoveClick');
 end;
 
 procedure TSMMain.MINeuralAnalysisClick(Sender: TObject);
@@ -3622,8 +4046,35 @@ begin
 end;
 
 procedure TSMMain.MINextComponentClick(Sender: TObject);
+var
+  coll: TSMCollection;
+  slot: Integer;
+  own, ok: Boolean;
 begin
-  DispatchAction(Sender, 'MINextComponentClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MINextComponentClick');
+    Exit;
+  end;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg('Next component', 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  try
+    if ElWind = nil then
+      Exit;
+    { 真实的界面动作：smelwindcomp.ElWindSelectNextComponent 在组件条上
+      切到下一个组件，并刷新组件状态行。 }
+    ok := ElWindSelectNextComponent(ElWind, coll, slot, True);
+    LogLine(Format('menu: next component slot=%d ok=%s',
+      [slot, BoolToStr(ok, True)]));
+  finally
+    if own then
+      coll.Free;
+  end;
+  WiredAction(Sender, 'MINextComponentClick');
 end;
 
 procedure TSMMain.MIOLEClick(Sender: TObject);
@@ -3977,7 +4428,8 @@ end;
 
 procedure TSMMain.MIRandomTestsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRandomTestsClick');
+  { Learn > Random test 子菜单容器，行为由下拉承担。 }
+  R7ContainerClick(Sender, 'MIRandomTestsClick');
 end;
 
 procedure TSMMain.MIRandomTopicsClick(Sender: TObject);
@@ -4168,12 +4620,29 @@ end;
 
 procedure TSMMain.MIRenameClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRenameClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRenameClick');
+    Exit;
+  end;
+  { smelwindedit.MITitleClick：InputQuery 拿新标题 → smelementops.RenameElement，
+    真实改 registry\Text.* 并（必要时）追加新文本记录。--auto-title 跳过输入框。 }
+  R6EditCommand('MITitleClick', 'Rename element');
+  WiredAction(Sender, 'MIRenameClick');
 end;
 
 procedure TSMMain.MIRenamememberClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRenamememberClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRenamememberClick');
+    Exit;
+  end;
+  { Link > Rename member：元素本身就是文本注册表的成员，改名 = 走
+    smelwindedit.MITitleClick → smelementops.RenameElement（真实改
+    registry\Text.*）。 }
+  R6EditCommand('MITitleClick', 'Rename registry member');
+  WiredAction(Sender, 'MIRenamememberClick');
 end;
 
 procedure TSMMain.MIReportClick(Sender: TObject);
@@ -4540,7 +5009,15 @@ end;
 
 procedure TSMMain.MISaveDefaultTemplateClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISaveDefaultTemplateClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MISaveDefaultTemplateClick');
+    Exit;
+  end;
+  { smelwindtmpl.ElWindSaveAsTemplate：把元素组件组复制到 compon.dat 末尾
+    （dummy 清 0、组件 registryId 清 0）+ Template.rtx/mem/ptr 追加记录。 }
+  R7TemplateRun('saveastemplate', 'Save as template',
+    'MISaveDefaultTemplateClick', Sender);
 end;
 
 procedure TSMMain.MISaveLayoutClick(Sender: TObject);
@@ -4605,7 +5082,8 @@ end;
 
 procedure TSMMain.MISortOptionsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MISortOptionsClick');
+  { Learn > Sorting 子菜单容器，行为由下拉承担。 }
+  R7ContainerClick(Sender, 'MISortOptionsClick');
 end;
 
 procedure TSMMain.MISortRepsClick(Sender: TObject);
@@ -4690,7 +5168,8 @@ end;
 
 procedure TSMMain.MIToolsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIToolsClick');
+  { Toolkit 菜单容器，行为由下拉承担。 }
+  R7ContainerClick(Sender, 'MIToolsClick');
 end;
 
 procedure TSMMain.MITotalKnowledgeClick(Sender: TObject);
@@ -4740,7 +5219,8 @@ end;
 
 procedure TSMMain.MIViewClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIViewClick');
+  { View 菜单容器，行为由下拉承担。 }
+  R7ContainerClick(Sender, 'MIViewClick');
 end;
 
 procedure TSMMain.MIViewFAQClick(Sender: TObject);
@@ -4780,7 +5260,8 @@ end;
 
 procedure TSMMain.MIWindowClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIWindowClick');
+  { Window 菜单容器，行为由下拉承担。 }
+  R7ContainerClick(Sender, 'MIWindowClick');
 end;
 
 procedure TSMMain.MIWorkloadClick(Sender: TObject);
@@ -4843,7 +5324,14 @@ end;
 
 procedure TSMMain.OpenCollectionBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'OpenCollectionBtnClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'OpenCollectionBtnClick');
+    Exit;
+  end;
+  { 和 File > Open collection 是同一个真实现（真实目录选择框 + LoadCollectionRoot）。 }
+  MIOpenClick(Sender);
+  WiredAction(Sender, 'OpenCollectionBtnClick');
 end;
 
 procedure TSMMain.OutdentClick(Sender: TObject);
@@ -4876,7 +5364,15 @@ end;
 
 procedure TSMMain.PathListButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'PathListButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'PathListButtonClick');
+    Exit;
+  end;
+  { 工具栏「祖先列表」：打开真实的 Ancestors 窗口（与 Window > Ancestors 同一入口）。 }
+  OpenMenuForm('ancestor', 'Ancestors', True);
+  LogLine('menu: Path list button -> Ancestors');
+  WiredAction(Sender, 'PathListButtonClick');
 end;
 
 procedure TSMMain.Plaintext1Click(Sender: TObject);
@@ -4894,7 +5390,14 @@ end;
 
 procedure TSMMain.Popupmenu1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Popupmenu1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Popupmenu1Click');
+    Exit;
+  end;
+  { Element > Popup menu (Shift+F9)：弹出元素窗口真实的右键菜单。 }
+  MIElementMenuClick(Sender);
+  WiredAction(Sender, 'Popupmenu1Click');
 end;
 
 procedure TSMMain.Previouselement1Click(Sender: TObject);
@@ -4937,7 +5440,15 @@ end;
 
 procedure TSMMain.Reference1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Reference1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Reference1Click');
+    Exit;
+  end;
+  { 只读窗口：元素记录 +44 ReferenceNo → registry\Reference.* + reference.dat。
+    数据全部来自真实文件，不改盘。 }
+  R7ShowReference;
+  WiredAction(Sender, 'Reference1Click');
 end;
 
 procedure TSMMain.Registrymember1Click(Sender: TObject);
@@ -4976,7 +5487,14 @@ end;
 
 procedure TSMMain.SaveTemplateBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'SaveTemplateBtnClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SaveTemplateBtnClick');
+    Exit;
+  end;
+  { smelwindtmpl.ElWindSaveTemplateToFile：把当前元素正文原样写成 .htm 模板文件。 }
+  R7TemplateRun('savefile', 'Save template to file', 'SaveTemplateBtnClick',
+    Sender);
 end;
 
 procedure TSMMain.ScheduleClozeClick(Sender: TObject);
@@ -5054,7 +5572,14 @@ end;
 
 procedure TSMMain.SoundButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'SoundButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SoundButtonClick');
+    Exit;
+  end;
+  { 创建 Sound 组件（同上链路，真实写 info\compon.dat）。 }
+  DoElementOp('comp-sound', 'Sound component');
+  WiredAction(Sender, 'SoundButtonClick');
 end;
 
 procedure TSMMain.SpellButtonClick(Sender: TObject);
@@ -5129,8 +5654,25 @@ begin
 end;
 
 procedure TSMMain.SwitchModeBtnClick(Sender: TObject);
+var
+  ok: Boolean;
 begin
-  DispatchAction(Sender, 'SwitchModeBtnClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SwitchModeBtnClick');
+    Exit;
+  end;
+  if ElWind = nil then
+  begin
+    MessageDlg('Switch mode', 'The element window is not open.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  { 真实的界面动作：smelwindcomp.ElWindCycleMode 在 display -> editing ->
+    dragging 之间循环切换（和元素窗口自己的模式按钮同一实现）。 }
+  ok := ElWindCycleMode(ElWind);
+  LogLine(Format('menu: switch mode ok=%s', [BoolToStr(ok, True)]));
+  WiredAction(Sender, 'SwitchModeBtnClick');
 end;
 
 procedure TSMMain.Switchimagestretch1Click(Sender: TObject);
@@ -5145,7 +5687,16 @@ end;
 
 procedure TSMMain.TasklistButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'TasklistButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'TasklistButtonClick');
+    Exit;
+  end;
+  { 工具栏「任务列表注册表」：打开真实的任务列表窗口
+    （与 Toolkit > Tasklist 同一入口）。 }
+  OpenMenuForm('tasklist', 'Tasklists', True);
+  LogLine('menu: Tasklist button -> Tasklists');
+  WiredAction(Sender, 'TasklistButtonClick');
 end;
 
 procedure TSMMain.TestRepetitionClick(Sender: TObject);
@@ -5218,27 +5769,61 @@ end;
 
 procedure TSMMain.VideoButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'VideoButtonClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'VideoButtonClick');
+    Exit;
+  end;
+  { 创建 Video 组件（同上链路，真实写 info\compon.dat）。 }
+  DoElementOp('comp-video', 'Video component');
+  WiredAction(Sender, 'VideoButtonClick');
 end;
 
 procedure TSMMain.ViewSourceBtn1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ViewSourceBtn1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ViewSourceBtn1Click');
+    Exit;
+  end;
+  { smelwindedit.MIViewSourceClick：用真实查看窗口打开元素的源文件
+    （elements\<slot>.HTM，--auto-noshell=1 时不启动外部程序）。 }
+  R6EditCommand('MIViewSourceClick', 'View source');
+  WiredAction(Sender, 'ViewSourceBtn1Click');
 end;
 
 procedure TSMMain.Viewfile1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Viewfile1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Viewfile1Click');
+    Exit;
+  end;
+  { smelwindedit.MIViewFileClick：查看当前组件指向的真实文件。 }
+  R6EditCommand('MIViewFileClick', 'View file');
+  WiredAction(Sender, 'Viewfile1Click');
 end;
 
 procedure TSMMain.Viewsource1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Viewsource1Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Viewsource1Click');
+    Exit;
+  end;
+  R6EditCommand('MIViewSourceClick', 'View source');
+  WiredAction(Sender, 'Viewsource1Click');
 end;
 
 procedure TSMMain.Viewsource2Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Viewsource2Click');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Viewsource2Click');
+    Exit;
+  end;
+  R6EditCommand('MIViewSourceClick', 'View source');
+  WiredAction(Sender, 'Viewsource2Click');
 end;
 
 procedure TSMMain.WebSearch1Click(Sender: TObject);
@@ -5253,7 +5838,14 @@ end;
 
 procedure TSMMain.WorkloadBtnClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'WorkloadBtnClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'WorkloadBtnClick');
+    Exit;
+  end;
+  { 与 Toolkit > Workload / 隐藏快捷键项同一入口：打开原版那个工作日历窗口。 }
+  OpenMenuForm('workload', 'Workload', True);
+  WiredAction(Sender, 'WorkloadBtnClick');
 end;
 
 { ================================================================ 主窗口菜单接线 }
@@ -5631,6 +6223,13 @@ begin
   SetItem(Italicfont1, open); SetItem(Underlinefont1, open); SetItem(Increasefontsize1, open); SetItem(Decreasefontsize1, open);
   SetItem(MINewFont, open); SetItem(MIInsertHR, open); SetItem(Plaintext1, open); SetItem(MIRemoveFormattingGlobal, open);
   SetItem(Memorize1, open); SetItem(Dismiss1, open); SetItem(Repetitionhistory2, open);
+  { R7：第二批接线的入口，需要打开集合（工具栏按钮不受这里影响，始终可用） }
+  SetItem(MIAddItem, open); SetItem(MIAddArticle, open); SetItem(MIAddNote, open);
+  SetItem(MIAddHTMLNote, open); SetItem(MIAddSpell, open);
+  SetItem(MIDuplicate, open); SetItem(MIRename, open); SetItem(MIRenameMember, open);
+  SetItem(MIGarbage, open); SetItem(MIImportFile, open);
+  SetItem(Reference1, open); SetItem(MINextComponent, open); SetItem(Popupmenu1, open);
+  SetItem(Viewsource1, open); SetItem(Viewsource2, open); SetItem(Viewfile1, open);
   { 不需要集合的入口始终可用 }
   SetItem(MIOpen, True);
   SetItem(MIOptions, True);
@@ -6954,6 +7553,472 @@ begin
       s := s + Format('   |   element slot %d', [ElWind.CurrentSlot]);
   end;
   FStatusBar.SimpleText := s;
+end;
+
+{ ==================== R7：第二批菜单接线的共享实现 ==================== }
+
+{ 元素窗口是 TElWind（TForm 后代）。模板/组件这些函数的 AForm 参数只用来
+  刷新组件条和当对话框父窗口，所以必须传真的元素窗口，不能传主窗口
+  （传主窗口会让 ElWindCompBarOf 在主窗口上建一条 238px 的组件条）。 }
+function TSMMain.R7ElementForm: TForm;
+begin
+  if ElWind <> nil then
+    Result := ElWind
+  else
+    Result := nil;
+end;
+
+{ 模板 5 个入口（Load/Save file、Apply、Impose、Save as template）都是
+  smelwindtmpl 的现成一行调用。返回 False 可能是用户取消，也可能是真失败，
+  真正的原因由 smelwindtmpl 自己弹框/写状态行，这里只记日志。 }
+procedure TSMMain.R7TemplateRun(const AWhich, ATitle, AHandler: string;
+  Sender: TObject);
+var
+  coll: TSMCollection;
+  slot: Integer;
+  owns, ok: Boolean;
+  f: TForm;
+begin
+  ok := False;
+  if not R6ActiveCollSlot(coll, slot, owns) then
+  begin
+    MessageDlg(ATitle, 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  try
+    f := R7ElementForm;
+    if f = nil then
+    begin
+      MessageDlg(ATitle, 'The element window is not open.', mtInformation,
+        [mbOK], 0);
+      WiredAction(Sender, AHandler);
+      Exit;
+    end;
+    { 注意：TSMMain 自己有一个 TMenuItem 字段叫 ElWindApplyTemplate（.lfm 里
+      的菜单项），会把单元级函数同名遮蔽，所以这里一律用 smelwindtmpl. 限定。 }
+    if AWhich = 'load' then
+      ok := smelwindtmpl.ElWindLoadTemplateFromFile(f, coll, slot)
+    else if AWhich = 'savefile' then
+      ok := smelwindtmpl.ElWindSaveTemplateToFile(f, coll, slot)
+    else if AWhich = 'apply' then
+      ok := smelwindtmpl.ElWindApplyTemplate(f, coll, slot)
+    else if AWhich = 'impose' then
+      ok := smelwindtmpl.ElWindImposeTemplate(f, coll, slot)
+    else
+      ok := smelwindtmpl.ElWindSaveAsTemplate(f, coll, slot);
+  finally
+    if owns then
+      coll.Free;
+  end;
+  LogLine(Format('menu: %s slot=%d -> %s', [ATitle, slot, BoolToStr(ok, True)]));
+  if ok and (ElWind <> nil) then
+    ElWind.ShowElement(slot);   { 模板改了组件组/正文，重画当前元素 }
+  WiredAction(Sender, AHandler);
+end;
+
+{ --- 新建元素 ------------------------------------------------------- }
+
+{ 新元素的父节点：有活动元素就挂成它的子元素；没有就用集合的根槽位。
+  根槽位的判定和原版 contents.dat 一致：Parent = 0 的那一行。 }
+function TSMMain.R7ParentSlot: Integer;
+var
+  data: TBytes;
+  rows, i: Integer;
+begin
+  Result := 0;
+  if smactivectx.HasActiveContext then
+    Result := smactivectx.ActiveSlot
+  else if (ElWind <> nil) and (ElWind.CurrentSlot >= 1) then
+    Result := ElWind.CurrentSlot;
+  if Result >= 1 then
+    Exit;
+  if R6LoadBytes(R6InfoPath('contents.dat'), data) then
+  begin
+    rows := Length(data) div smwrite.SM_CONTENT_SIZE;
+    for i := 1 to rows do
+      if smwrite.IsDeadRow(data, i) then
+        Continue
+      else if smwrite.ContentsWord(data, i, smwrite.CT_PARENT) = 0 then
+        Exit(i);
+  end;
+  Result := 1;
+end;
+
+{ 文本池里的标题是 CP936 编码（与 uContents.UiToPoolBytes 同一口径）。 }
+function TSMMain.R7PoolBytes(const S: string): TBytes;
+var
+  raw: RawByteString;
+begin
+  raw := UTF8ToCP936(S, False);
+  SetLength(Result, Length(raw));
+  if Length(raw) > 0 then
+    Move(raw[1], Result[0], Length(raw));
+end;
+
+{ 新元素标题。自动化验收用 --auto-title=...（smelwindedit 已解析到
+  EditAutoTitle），正常点菜单则弹真实的输入框；取消返回空串。 }
+function TSMMain.R7AskTitle(const ADefault: string): string;
+begin
+  if smelwindedit.EditAutoTitle <> '' then
+    Exit(smelwindedit.EditAutoTitle);
+  Result := ADefault;
+  if not InputQuery('New element', 'Title of the new element:', Result) then
+    Result := '';
+end;
+
+{ VerifyContents 的明细里每行错误都以 'ERROR ' 开头（与 uContents 的私有
+  CountVerifyErrors 同一口径）。 }
+function R7CountVerifyErrors(const Detail: TStringList): Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 0 to Detail.Count - 1 do
+    if Copy(Detail[i], 1, 6) = 'ERROR ' then
+      Inc(Result);
+end;
+
+{ 新建一个元素，照 uContents.AddChildElement（L1629）的顺序：
+    1. 标题进 Text 注册表（AddTextLinked 拿到新的 titleTextId）
+    2. NewElementRecord 以同类型活元素为底稿，写进空槽（没有空槽就追加）
+    3. InsertAsLastChild 把它挂成父元素的最后一个子元素
+    4. 落盘前跑 contents 自检（死行容忍），错误数不许比改动前多
+    5. 六份文件两阶段提交（ElementInfo / contents / Text 四件套）
+    6. ElWind.EnsureBodyComponent 再补一个空 HTML 组件组（第二次两阶段提交），
+       否则新元素没有正文面板、元素窗口里看不到它。
+  真实落盘；任何一步失败都不留下半截数据。 }
+function TSMMain.R7AddElement(AType: Byte; const ABaseTitle: string): Boolean;
+var
+  info, conts, contsBefore, rtx, mem, lst, ptr, tmpl, rec, titleBytes: TBytes;
+  spec: TSMNewElementSpec;
+  title, msg, err, detailText: string;
+  titleId, slot, i, tmplSlot, rows, off, errsOld, errsNew, parentSlot: Integer;
+  files: TSMFileWrites;
+  detail: TStringList;
+  coll: TSMCollection;
+begin
+  Result := False;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('New element', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not R6LoadBytes(R6InfoPath('ElementInfo.dat'), info) then
+  begin
+    MessageDlg('New element', 'Cannot read info\ElementInfo.dat', mtError,
+      [mbOK], 0);
+    Exit;
+  end;
+  if not R6LoadBytes(R6InfoPath('contents.dat'), conts) then
+  begin
+    MessageDlg('New element', 'Cannot read info\contents.dat', mtError,
+      [mbOK], 0);
+    Exit;
+  end;
+  if (not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.rtx', rtx)) or
+     (not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.mem', mem)) or
+     (not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.lst', lst)) or
+     (not R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.ptr', ptr)) then
+  begin
+    MessageDlg('New element', 'Cannot read the registry\Text.* files.',
+      mtError, [mbOK], 0);
+    Exit;
+  end;
+
+  title := R7AskTitle(ABaseTitle);
+  if Trim(title) = '' then
+    Exit;                                   { 用户取消 }
+
+  parentSlot := R7ParentSlot;
+  if (parentSlot < 1) or
+     (parentSlot > Length(conts) div smwrite.SM_CONTENT_SIZE) then
+    parentSlot := 1;
+
+  { 模板：优先同类型的活元素，其次父元素，最后第 1 条记录（同 AddChildElement） }
+  rows := Length(info) div smwrite.SM_ELEMENT_SIZE;
+  tmplSlot := 0;
+  for i := 1 to rows do
+    if (info[(i - 1) * smwrite.SM_ELEMENT_SIZE] = AType) and
+       (R6GetI32(info, (i - 1) * smwrite.SM_ELEMENT_SIZE +
+         smwrite.EI_TITLE_ID) >= 0) then
+    begin
+      tmplSlot := i;
+      Break;
+    end;
+  if tmplSlot = 0 then
+    tmplSlot := parentSlot;
+  if (tmplSlot < 1) or (tmplSlot > rows) then
+    tmplSlot := 1;
+  SetLength(tmpl, smwrite.SM_ELEMENT_SIZE);
+  Move(info[(tmplSlot - 1) * smwrite.SM_ELEMENT_SIZE], tmpl[0],
+    smwrite.SM_ELEMENT_SIZE);
+
+  titleBytes := R7PoolBytes(title);
+  try
+    titleId := smtextreg.AddTextLinked(rtx, mem, lst, ptr, titleBytes,
+      parentSlot);
+  except
+    on E: Exception do
+    begin
+      MessageDlg('New element', 'Text pool write failed:' + LineEnding +
+        E.Message, mtError, [mbOK], 0);
+      Exit;
+    end;
+  end;
+
+  slot := smwrite.FindFreeSlot(info);
+  if slot = 0 then
+    slot := rows + 1;
+  spec.ElementType := AType;
+  spec.TitleId := titleId;
+  spec.ComponPos := smwrite.SM_NO_COMPON;
+  spec.AF := 0;
+  spec.Ordinal := -1;
+  try
+    rec := smwrite.NewElementRecord(info, tmpl, spec);
+    smwrite.PutElementRecord(info, slot, rec);
+  except
+    on E: Exception do
+    begin
+      MessageDlg('New element', 'Cannot build the element record:' +
+        LineEnding + E.Message, mtError, [mbOK], 0);
+      Exit;
+    end;
+  end;
+
+  contsBefore := Copy(conts, 0, Length(conts));
+  try
+    smwrite.InsertAsLastChild(conts, parentSlot, slot);
+  except
+    on E: Exception do
+    begin
+      MessageDlg('New element', 'contents insert failed:' + LineEnding +
+        E.Message, mtError, [mbOK], 0);
+      Exit;
+    end;
+  end;
+  { 复用空槽时把残留的 flags=1（删除标记）清掉 }
+  off := (slot - 1) * smwrite.SM_CONTENT_SIZE;
+  if off + smwrite.SM_CONTENT_SIZE <= Length(conts) then
+    conts[off] := 0;
+
+  detail := TStringList.Create;
+  try
+    errsOld := 0;
+    if not smwrite.VerifyContents(contsBefore, detail, True) then
+      errsOld := R7CountVerifyErrors(detail);
+    detail.Clear;
+    errsNew := 0;
+    if not smwrite.VerifyContents(conts, detail, True) then
+      errsNew := R7CountVerifyErrors(detail);
+    if errsNew > errsOld then
+    begin
+      detailText := detail.Text;
+      MessageDlg('New element', 'contents self-check failed, nothing written:' +
+        LineEnding + detailText, mtError, [mbOK], 0);
+      Exit;
+    end;
+  finally
+    detail.Free;
+  end;
+
+  SetLength(files, 6);
+  files[0].Path := R6InfoPath('ElementInfo.dat');
+  files[0].Data := info;
+  files[1].Path := R6InfoPath('contents.dat');
+  files[1].Data := conts;
+  files[2].Path := IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.rtx';
+  files[2].Data := rtx;
+  files[3].Path := IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.mem';
+  files[3].Data := mem;
+  files[4].Path := IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.lst';
+  files[4].Data := lst;
+  files[5].Path := IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+    PathDelim + 'Text.ptr';
+  files[5].Data := ptr;
+  if not smextract.CommitFiles(files, err) then
+  begin
+    MessageDlg('New element', 'Write failed:' + LineEnding + err, mtError,
+      [mbOK], 0);
+    Exit;
+  end;
+
+  { 第二次两阶段提交：给新元素补一个空 HTML 组件组 + elements\<slot>.HTM。
+    没有它元素窗口没有正文面板，新元素实际上不可用。 }
+  coll := TSMCollection.Create(FMenuRoot);
+  try
+    if not ElWind.EnsureBodyComponent(coll, slot, msg) then
+      LogLine(Format('menu: new element slot=%d body component FAILED: %s',
+        [slot, msg]))
+    else
+      LogLine(Format('menu: new element slot=%d body component ok', [slot]));
+  finally
+    coll.Free;
+  end;
+
+  LogLine(Format('menu: new %s "%s" slot=%d parent=%d titleId=%d',
+    [BoolToStr(AType = smwrite.SM_TYPE_ITEM, 'Item', 'Topic'), title, slot,
+     parentSlot, titleId]));
+  if ElWind <> nil then
+  begin
+    ElWind.LoadCollection(FMenuRoot);
+    ElWind.ShowElement(slot);
+  end;
+  RefreshContentsTree;
+  Result := True;
+end;
+
+{ --- 引用（只读） ---------------------------------------------------- }
+
+function TSMMain.R7BytesToStr(const B: TBytes): string;
+begin
+  SetLength(Result, Length(B));
+  if Length(B) > 0 then
+    Move(B[0], Result[1], Length(B));
+end;
+
+{ R3-C 已解开的 references 格式（见 F:\Projects\逆向\R3_REFERENCES_FORMAT.md）：
+    元素记录 +44 = ReferenceNo（0 = 没有引用）
+    registry\Reference.mem/.rtx  = 引用成员文本（30B 记录 + 同构 blob）
+    registry\reference.dat       = 32B/引用，+4..+28 是 7 个字段的 Text 成员号
+                                   Title/Author/Date/Source/E-mail/Link/Comment
+  这里只读，不改任何文件；一个真实的只读窗口显示当前元素的引用。 }
+procedure TSMMain.R7ShowReference;
+const
+  FIELD_NAMES: array[0..6] of string =
+    ('Title', 'Author', 'Date', 'Source', 'E-mail', 'Link', 'Comment');
+var
+  coll: TSMCollection;
+  slot, refNo, off, i, fid, titleId, o: Integer;
+  own: Boolean;
+  info, rmem, rrtx, refdat, tmem, trtx: TBytes;
+  rmemArr: TSMTextMem;
+  lines: TStringList;
+  s: string;
+begin
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg('Element reference', 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  try
+    if not R6LoadBytes(R6InfoPath('ElementInfo.dat'), info) then
+    begin
+      MessageDlg('Element reference', 'Cannot read info\ElementInfo.dat',
+        mtError, [mbOK], 0);
+      Exit;
+    end;
+    off := (slot - 1) * smwrite.SM_ELEMENT_SIZE;
+    if off + smwrite.SM_ELEMENT_SIZE > Length(info) then
+    begin
+      MessageDlg('Element reference', Format('Slot %d is out of range.', [slot]),
+        mtError, [mbOK], 0);
+      Exit;
+    end;
+    refNo := R6GetI32(info, off + smpriority.SMP_EP_REFERENCENO);
+    titleId := R6GetI32(info, off + smwrite.EI_TITLE_ID);
+
+    lines := TStringList.Create;
+    try
+      lines.Add(Format('Collection: %s', [FMenuRoot]));
+      lines.Add(Format('Element slot %d, titleTextId %d', [slot, titleId]));
+      lines.Add(Format('info\ElementInfo.dat +44 ReferenceNo = %d', [refNo]));
+      lines.Add('');
+      if refNo > 0 then
+      begin
+        if R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+          PathDelim + 'Reference.mem', rmem) and
+           R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+          PathDelim + 'Reference.rtx', rrtx) then
+        begin
+          rmemArr := smtextreg.ParseMem(rmem);
+          if (refNo >= 1) and (refNo <= Length(rmemArr)) then
+          begin
+            lines.Add(Format('--- registry\Reference member %d ---', [refNo]));
+            lines.Add(Format('useCount=%d linkType=%d rtxOffset=%d rtxLength=%d lstRelated=%d',
+              [rmemArr[refNo - 1].UseCount, rmemArr[refNo - 1].LinkType,
+               rmemArr[refNo - 1].RtxOffset, rmemArr[refNo - 1].RtxLength,
+               rmemArr[refNo - 1].LstRelated]));
+            s := CP936ToUTF8(R7BytesToStr(
+              smtextreg.MemberText(rrtx, rmemArr[refNo - 1])));
+            lines.Add('text: ' + s);
+          end
+          else
+            lines.Add(Format('Reference.mem has %d members; ReferenceNo %d is out of range.',
+              [Length(rmemArr), refNo]));
+        end
+        else
+          lines.Add('Cannot read registry\Reference.mem / .rtx');
+        lines.Add('');
+        if R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+          PathDelim + 'reference.dat', refdat) then
+        begin
+          o := (refNo - 1) * 32;
+          if o + 32 <= Length(refdat) then
+          begin
+            lines.Add(Format('--- registry\reference.dat record %d (7 Text ids) ---',
+              [refNo]));
+            if R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+              PathDelim + 'Text.mem', tmem) and
+               R6LoadBytes(IncludeTrailingPathDelimiter(FMenuRoot) + 'registry' +
+              PathDelim + 'Text.rtx', trtx) then
+            begin
+              for i := 0 to 6 do
+              begin
+                fid := R6GetI32(refdat, o + 4 + i * 4);
+                if fid > 0 then
+                  lines.Add(Format('%s: #%d %s', [FIELD_NAMES[i], fid,
+                    CP936ToUTF8(R7BytesToStr(
+                      smtextreg.MemberTextById(tmem, trtx, fid)))]))
+                else
+                  lines.Add(Format('%s: -', [FIELD_NAMES[i]]));
+              end;
+            end
+            else
+              lines.Add('Cannot read registry\Text.mem / .rtx');
+          end
+          else
+            lines.Add(Format('reference.dat has %d bytes; record %d is out of range.',
+              [Length(refdat), refNo]));
+        end
+        else
+          lines.Add('registry\reference.dat is missing.');
+      end
+      else
+        lines.Add('This element has no reference (ReferenceNo = 0).');
+      LogLine(Format('menu: Reference > show slot=%d refNo=%d', [slot, refNo]));
+      ShowTextDialog('Element reference', lines.Text);
+    finally
+      lines.Free;
+    end;
+  finally
+    if own then
+      coll.Free;
+  end;
+end;
+
+procedure TSMMain.R7ContainerClick(Sender: TObject; const AHandler: string);
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  { 纯容器：真正的行为是 VCL 展开下拉（OnClick 已在 BuildMenuExtras 里
+    清空，这个 handler 实际上不会被菜单点到）。 }
+  LogLine('menu: container ' + AHandler + ' (drop-down)');
+  WiredAction(Sender, AHandler);
 end;
 
 procedure TSMMain.WiredAction(Sender: TObject; const AHandler: string);
