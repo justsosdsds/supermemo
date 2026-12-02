@@ -996,11 +996,21 @@ begin
   detail := TStringList.Create;
   try
     errsOld := 0;
-    if not VerifyContents(contsBefore, detail) then
+    { SkipDeadRows = True：原版集合里**空槽的 contents 残留行**是正常的，
+       它们的 flags=1 但 parent 还写着原父节点（EXTEST 的 row 12/13 就是这样，
+        见 smwrite.MarkRowDead 的注释）。死行不在活树里，原版完全容忍。
+        以前这里用严格模式，导致 Extract / Cloze 在 EXTEST 上直接拒绝工作 —— 
+        那不是数据坏了，是我们的校验器比原版严。 }
+      if not VerifyContents(contsBefore, detail, True) then
       errsOld := CountErrors(detail);
     detail.Clear;
     errsNew := 0;
-    if not VerifyContents(conts, detail) then
+    { SkipDeadRows = True：原版集合里**空槽的 contents 残留行**是正常的，
+       它们的 flags=1 但 parent 还写着原父节点（EXTEST 的 row 12/13 就是这样，
+        见 smwrite.MarkRowDead 的注释）。死行不在活树里，原版完全容忍。
+        以前这里用严格模式，导致 Extract / Cloze 在 EXTEST 上直接拒绝工作 —— 
+        那不是数据坏了，是我们的校验器比原版严。 }
+      if not VerifyContents(conts, detail, True) then
       errsNew := CountErrors(detail);
     if (detail.Count > 0) and (errsNew > errsOld) then
     begin

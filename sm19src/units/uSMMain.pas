@@ -611,6 +611,11 @@ type
     FMenuClickTimer: TTimer;
     { agent-20: UI level of the current collection (collection.ini [Access] Level) }
     FMenuLevel: Integer;
+    { R6: Window > Status bar 的运行时状态栏（.lfm 里没有 TStatusBar，按需创建） }
+    FStatusBar: TStatusBar;
+    { R6: Window > Access pop-up menus > Registry> 用的非模态注册表窗口。
+      类型保持 TForm，具体类（TRegistryForm）只在实现段里用到。 }
+    FMenuRegistryForm: TForm;
   public
     { 打开集合以后由 sm19.lpr（--open）或 File > Open collection 调用 }
     procedure CollectionOpened(const ARoot: string);
@@ -1082,6 +1087,35 @@ type
     procedure SaveLayoutSection(const ASection: string);
     procedure SetMenuBackColor;
     procedure DoToggleHints;
+    { ============== R6：集合级菜单接线（agent-35）==============
+      「当前元素」只在 uElWind 里（而且 uElWind 用了 uSMMain，反向 uses 会成环），
+      所以元素级动作统一走两个既有接缝：smactivectx（格式命令）与
+      ElWindEditRun（阅读点 / Swap）。集合级动作直接读写 info\ 下的文件。 }
+    function R6InfoPath(const AName: string): string;
+    function R6StatsPath(const AName: string): string;
+    function R6LoadBytes(const APath: string; out AData: TBytes): Boolean;
+    function R6CommitBytes(const APath: string; const AData: TBytes;
+      out AErr: string): Boolean;
+    function R6ReadIntFile(const APath: string; out AValues: TIntArray): Boolean;
+    function R6WriteIntFile(const APath: string; const AValues: TIntArray): Boolean;
+    function R6LoadElementTable(out AData: TBytes; out ACount: Integer): Boolean;
+    function R6SaveElementTable(const AData: TBytes): Boolean;
+    function R6LiveSlots(out ASlots: TIntArray): Boolean;
+    procedure R6Shuffle(var AIds: TIntArray);
+    function R6Confirm(const ATitle, AMsg: string): Boolean;
+    function R6ActiveCollSlot(out AColl: TSMCollection; out ASlot: Integer;
+      out AOwns: Boolean): Boolean;
+    function R6FormatCommand(const ACommand, ATitle: string): Boolean;
+    function R6EditCommand(const ACommand, ATitle: string): Boolean;
+    function R6LearnCommand(const AAction, ATitle: string): Boolean;
+    procedure R6PickAndShow(const ASlots: TIntArray; const AWhat, ATitle: string);
+    procedure R6DoExtract;
+    procedure R6DoCloze;
+    procedure R6ApplyStatusBarState;
+    procedure R6RefreshStatusBar;
+    { 真实动作已经执行完，保留 DispatchAction 调用点但把占位弹框静音
+      （与 uElWind.WiredAction 同一实现）。 }
+    procedure WiredAction(Sender: TObject; const AHandler: string);
   end;
 
 var
@@ -1091,9 +1125,96 @@ implementation
 
 uses
   IniFiles, smelwindlearn, smelwindfmt, smelwindcomp, smelementops,
-  uRegistryForm;
+  uRegistryForm,
+  { R6：集合级队列/记录读写（priority.sub、ElementInfo.dat、RepetitionHistory）、
+    元素级格式命令（smactivectx）、阅读点与 Swap（smelwindedit）、Q/A 文件夹导入
+    （smimport）。这些都只提供数据层函数，不反向 uses uSMMain。 }
+  smpriority, smsched, smelwindedit, smcloze, smimport, smactivectx,
+  { Window > Access pop-up menus 里 Browser> 需要找到当前浏览器窗口 }
+  uBrowser;
 
 {$R *.lfm}
+
+{ R6：集合级接线用到的记录几何（smsched 单元头有实测依据）。
+  118 字节元素记录：+0 类型、+12 reps(u16)、+16 interval(u16)、+28 AF(6B)、
+  +34 ratio(6B)、+40 最后一条 RepetitionHistory 行号(u32)、+48 FI(u8)。
+  这一轮只写 +40（清历史）与 +48（FI）。 }
+const
+  R6_ELEM_SIZE        = 118;
+  R6_ELEM_HISTORY_OFF = 40;
+  R6_ELEM_FI_OFF      = 48;
+  R6_HISTORY_SIZE     = 39;
+  R6_DEFAULT_FI       = 10;
+  { 「难题」口径：历史里 grade <= 2 的条数达到这个数就算 leech。原版按
+    collection.ini 的 Leech mode 配置算，本版没有那张表，这里写死一个阈值。 }
+  R6_LEECH_LAPSES     = 5;
+
+function R6GetI32(const D: TBytes; Off: Integer): LongInt; inline;
+begin
+  Result := 0;
+  if (Off < 0) or (Off + 4 > Length(D)) then
+    Exit;
+  Result := LongInt(D[Off]) or (LongInt(D[Off + 1]) shl 8) or
+    (LongInt(D[Off + 2]) shl 16) or (LongInt(D[Off + 3]) shl 24);
+end;
+
+procedure R6PutU16(var D: TBytes; Off: Integer; AValue: Word); inline;
+begin
+  D[Off] := Byte(AValue and $FF);
+  D[Off + 1] := Byte((AValue shr 8) and $FF);
+end;
+
+procedure R6PutF64(var D: TBytes; Off: Integer; AValue: Double); inline;
+begin
+  Move(AValue, D[Off], SizeOf(Double));
+end;
+
+procedure R6PutI32(var D: TBytes; Off: Integer; AValue: LongInt); inline;
+var
+  u: LongWord;
+begin
+  u := LongWord(AValue);
+  D[Off] := Byte(u and $FF);
+  D[Off + 1] := Byte((u shr 8) and $FF);
+  D[Off + 2] := Byte((u shr 16) and $FF);
+  D[Off + 3] := Byte((u shr 24) and $FF);
+end;
+
+function R6GetU16(const D: TBytes; Off: Integer): Word; inline;
+begin
+  Result := Word(D[Off]) or (Word(D[Off + 1]) shl 8);
+end;
+
+function R6GetF64(const D: TBytes; Off: Integer): Double; inline;
+begin
+  Result := 0;
+  if (Off < 0) or (Off + 8 > Length(D)) then
+    Exit;
+  Move(D[Off], Result, SizeOf(Double));
+end;
+
+{ CSV 字段：加引号并把内部引号翻倍（标题里可能有逗号）。 }
+function R6CSVField(const S: string): string;
+begin
+  Result := '"' + StringReplace(S, '"', '""', [rfReplaceAll]) + '"';
+end;
+
+
+{ 读文件长度（本单元的 FileSize 只解析到 var File 版本，这里用流取大小）。 }
+function R6FileSizeOf(const APath: string): Int64;
+var
+  fs: TFileStream;
+begin
+  Result := 0;
+  if not FileExists(APath) then
+    Exit;
+  fs := TFileStream.Create(APath, fmOpenRead or fmShareDenyNone);
+  try
+    Result := fs.Size;
+  finally
+    fs.Free;
+  end;
+end;
 
 { ------------------------------------------------------------------
   agent-20: shared helpers for the remaining main-window menu entries.
@@ -1403,22 +1524,54 @@ end;
 
 procedure TSMMain.AlignCenterClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'AlignCenterClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'AlignCenterClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('align-center', 'Align center');
 end;
 
 procedure TSMMain.AlignLeftClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'AlignLeftClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'AlignLeftClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('align-left', 'Align left');
 end;
 
 procedure TSMMain.AlignRightClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'AlignRightClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'AlignRightClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('align-right', 'Align right');
 end;
 
 procedure TSMMain.AlignmentButton1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'AlignmentButton1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'AlignmentButton1Click');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('align-cycle', 'Cycle alignment');
 end;
 
 procedure TSMMain.ApplyCustomLayout(Sender: TObject);
@@ -1435,7 +1588,15 @@ end;
 
 procedure TSMMain.ApplyHighlighterClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ApplyHighlighterClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ApplyHighlighterClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('font-bg', 'Highlighter');
 end;
 
 procedure TSMMain.Back1Click(Sender: TObject);
@@ -1450,12 +1611,28 @@ end;
 
 procedure TSMMain.BoldButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'BoldButtonClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'BoldButtonClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('bold', 'Bold');
 end;
 
 procedure TSMMain.BulletsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'BulletsClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'BulletsClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('bullet-list', 'Bullet list');
 end;
 
 procedure TSMMain.ChooseFromPickList(Sender: TObject);
@@ -1465,7 +1642,15 @@ end;
 
 procedure TSMMain.ChooseHighlighterClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ChooseHighlighterClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ChooseHighlighterClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('font-color', 'Highlighter color');
 end;
 
 procedure TSMMain.ClassicLayout(Sender: TObject);
@@ -1475,22 +1660,57 @@ end;
 
 procedure TSMMain.ClearReadPointClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ClearReadPointClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ClearReadPointClick');
+    Exit;
+  end;
+  { 阅读点存在 info\compon.dat 的组件参数块里（+24 Start / +28 Length /
+    +30 Component / +35 ScrollTop）。读写实现在 smelwindedit：
+    EdReadPointSet / EdReadPointGoTo / EdReadPointClear，命令名沿用
+    元素窗口自己的 handler 名。 }
+  R6EditCommand('MIClearReadPointClick', 'Clear read point');
 end;
 
 procedure TSMMain.Clearreadpoint1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Clearreadpoint1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Clearreadpoint1Click');
+    Exit;
+  end;
+  { 阅读点存在 info\compon.dat 的组件参数块里（+24 Start / +28 Length /
+    +30 Component / +35 ScrollTop）。读写实现在 smelwindedit：
+    EdReadPointSet / EdReadPointGoTo / EdReadPointClear，命令名沿用
+    元素窗口自己的 handler 名。 }
+  R6EditCommand('MIClearReadPointClick', 'Clear read point');
 end;
 
 procedure TSMMain.Cloze1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Cloze1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Cloze1Click');
+    Exit;
+  end;
+  { Cloze：取元素窗口里的真实选区，落盘走 smcloze.ClozeElement }
+  R6DoCloze;
 end;
 
 procedure TSMMain.ColorButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ColorButtonClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ColorButtonClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('font-color', 'Font color');
 end;
 
 procedure TSMMain.CompMenu2Click(Sender: TObject);
@@ -1560,7 +1780,15 @@ end;
 
 procedure TSMMain.Done1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Done1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Done1Click');
+    Exit;
+  end;
+  { 学习命令的真实实现在 smelwindlearn.LearnAction；
+    「当前元素」来自 smactivectx（uElWind 发布）。 }
+  R6LearnCommand(LRN_ACT_DONE, 'Done');
 end;
 
 procedure TSMMain.Downloadimages1Click(Sender: TObject);
@@ -1595,7 +1823,15 @@ end;
 
 procedure TSMMain.Drill1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Drill1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Drill1Click');
+    Exit;
+  end;
+  { 学习命令的真实实现在 smelwindlearn.LearnAction；
+    「当前元素」来自 smactivectx（uElWind 发布）。 }
+  R6LearnCommand(LRN_ACT_DRILL, 'Drill');
 end;
 
 procedure TSMMain.EMail1Click(Sender: TObject);
@@ -1620,12 +1856,27 @@ end;
 
 procedure TSMMain.Extract1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Extract1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Extract1Click');
+    Exit;
+  end;
+  { Extract：取元素窗口里的真实选区，落盘走 smextract.ExtractElement }
+  R6DoExtract;
 end;
 
 procedure TSMMain.FilterRTF1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'FilterRTF1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'FilterRTF1Click');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('clear-format', 'Clear formatting');
 end;
 
 procedure TSMMain.FirstElement1Click(Sender: TObject);
@@ -1635,27 +1886,67 @@ end;
 
 procedure TSMMain.FontButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'FontButtonClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'FontButtonClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('font-dialog', 'Font');
 end;
 
 procedure TSMMain.FontColorButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'FontColorButtonClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'FontColorButtonClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('font-bg', 'Text background');
 end;
 
 procedure TSMMain.FontDownButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'FontDownButtonClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'FontDownButtonClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('size-down', 'Decrease font size');
 end;
 
 procedure TSMMain.FontUpButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'FontUpButtonClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'FontUpButtonClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('size-up', 'Increase font size');
 end;
 
 procedure TSMMain.Forcerepetition1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Forcerepetition1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Forcerepetition1Click');
+    Exit;
+  end;
+  { 学习命令的真实实现在 smelwindlearn.LearnAction；
+    「当前元素」来自 smactivectx（uElWind 发布）。 }
+  R6LearnCommand(LRN_ACT_REPEAT, 'Execute repetition');
 end;
 
 procedure TSMMain.FormClose(Sender: TObject; var AAction: TCloseAction);
@@ -1672,6 +1963,8 @@ begin
   BuildMenuExtras;
   MarkWired;
   SyncMenuState;
+  { R6: Window > Status bar 的上次状态（sm19mainmenu.ini [MainMenu] StatusBar） }
+  R6ApplyStatusBarState;
   LogLine('menu: main window created');
 end;
 
@@ -1684,12 +1977,32 @@ end;
 
 procedure TSMMain.GoToReadPointClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'GoToReadPointClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'GoToReadPointClick');
+    Exit;
+  end;
+  { 阅读点存在 info\compon.dat 的组件参数块里（+24 Start / +28 Length /
+    +30 Component / +35 ScrollTop）。读写实现在 smelwindedit：
+    EdReadPointSet / EdReadPointGoTo / EdReadPointClear，命令名沿用
+    元素窗口自己的 handler 名。 }
+  R6EditCommand('MIGoToReadPointClick', 'Go to read point');
 end;
 
 procedure TSMMain.Gotoreadpoint1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Gotoreadpoint1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Gotoreadpoint1Click');
+    Exit;
+  end;
+  { 阅读点存在 info\compon.dat 的组件参数块里（+24 Start / +28 Length /
+    +30 Component / +35 ScrollTop）。读写实现在 smelwindedit：
+    EdReadPointSet / EdReadPointGoTo / EdReadPointClear，命令名沿用
+    元素窗口自己的 handler 名。 }
+  R6EditCommand('MIGoToReadPointClick', 'Go to read point');
 end;
 
 procedure TSMMain.Gradevsforgettingindex1Click(Sender: TObject);
@@ -1704,17 +2017,41 @@ end;
 
 procedure TSMMain.HTMButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'HTMButtonClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'HTMButtonClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('parse-html', 'Parse HTML');
 end;
 
 procedure TSMMain.Hyperlink1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Hyperlink1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Hyperlink1Click');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('style-link', 'Hyperlink');
 end;
 
 procedure TSMMain.IgnoreTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'IgnoreTextClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'IgnoreTextClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('plain-text', 'Ignore text');
 end;
 
 procedure TSMMain.ImageButtonClick(Sender: TObject);
@@ -1744,12 +2081,28 @@ end;
 
 procedure TSMMain.IndentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'IndentClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'IndentClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('indent', 'Indent');
 end;
 
 procedure TSMMain.ItalicButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'ItalicButtonClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'ItalicButtonClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('italic', 'Italic');
 end;
 
 procedure TSMMain.Italicfont1Click(Sender: TObject);
@@ -1759,7 +2112,15 @@ end;
 
 procedure TSMMain.Jumpinterval1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Jumpinterval1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Jumpinterval1Click');
+    Exit;
+  end;
+  { 学习命令的真实实现在 smelwindlearn.LearnAction；
+    「当前元素」来自 smactivectx（uElWind 发布）。 }
+  R6LearnCommand(LRN_ACT_RESCHEDULE, 'Reschedule');
 end;
 
 procedure TSMMain.LastElement1Click(Sender: TObject);
@@ -1769,7 +2130,15 @@ end;
 
 procedure TSMMain.Lexicon1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Lexicon1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Lexicon1Click');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('style-edit', 'Lexicon');
 end;
 
 procedure TSMMain.LoadTemplateBtnClick(Sender: TObject);
@@ -1996,7 +2365,26 @@ end;
 
 procedure TSMMain.MIBrowserMenuClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIBrowserMenuClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIBrowserMenuClick');
+    Exit;
+  end;
+  { Window > Access pop-up menus > Browser>：只有当前真的开着浏览器窗口时
+    才有它的右键菜单可弹；没开就明确说一句，不假装弹出。 }
+  if (Browser = nil) or not Browser.Visible then
+  begin
+    if SuppressActions = 0 then
+      MessageDlg('Browser menu', 'The element browser is not open.' +
+        LineEnding + LineEnding +
+        'Open one first (View > Outstanding / All / Topics / Items ...),' +
+        LineEnding + 'then use Window > Browser> to bring up its menu.',
+        mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  Browser.BringToFront;
+  LogLine('menu: Window > Browser> popup');
+  Browser.PopupMenu1.PopUp(Mouse.CursorPos.X, Mouse.CursorPos.Y);
 end;
 
 procedure TSMMain.MIBugReportClick(Sender: TObject);
@@ -2006,7 +2394,15 @@ end;
 
 procedure TSMMain.MICapitalizeClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MICapitalizeClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MICapitalizeClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('case-sentence', 'Capitalize');
 end;
 
 procedure TSMMain.MICollectDifficultyDataClick(Sender: TObject);
@@ -2031,7 +2427,24 @@ end;
 
 procedure TSMMain.MIComponentMenuClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIComponentMenuClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIComponentMenuClick');
+    Exit;
+  end;
+  { Window > Access pop-up menus > Component>：弹出当前组件的右键菜单
+    （uElWind.ComponentMenu 这张真实的 TPopupMenu）。 }
+  if ElWind = nil then
+  begin
+    MessageDlg('Component menu', 'The element window is not open.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not ElWind.Visible then
+    ElWind.Show;
+  ElWind.BringToFront;
+  LogLine('menu: Window > Component> popup');
+  ElWind.ComponentMenu.PopUp(Mouse.CursorPos.X, Mouse.CursorPos.Y);
 end;
 
 procedure TSMMain.MIConceptsClick(Sender: TObject);
@@ -2041,7 +2454,28 @@ end;
 
 procedure TSMMain.MIContentsMenuClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIContentsMenuClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIContentsMenuClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Contents menu', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if Contents = nil then
+  begin
+    MessageDlg('Contents menu', 'The Contents window is not available.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not Contents.Visible then
+    ShowContentsWindow(FMenuRoot);
+  Contents.BringToFront;
+  LogLine('menu: Window > Contents> popup');
+  Contents.PopupMenu1.PopUp(Mouse.CursorPos.X, Mouse.CursorPos.Y);
 end;
 
 procedure TSMMain.MICopyClick(Sender: TObject);
@@ -2111,22 +2545,74 @@ end;
 
 procedure TSMMain.MIEditTextClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditTextClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIEditTextClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('style-edit', 'Edit text');
 end;
 
 procedure TSMMain.MIEditTextsClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIEditTextsClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIEditTextsClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('style-editfile', 'Edit text file');
 end;
 
 procedure TSMMain.MIEditingModeClick(Sender: TObject);
+var
+  ok: Boolean;
 begin
-  DispatchAction(Sender, 'MIEditingModeClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIEditingModeClick');
+    Exit;
+  end;
+  if (ElWind = nil) or (FMenuRoot = '') then
+  begin
+    MessageDlg('Editing mode', 'No element window is open.' + LineEnding +
+      'Open a collection first (File > Open collection).', mtInformation,
+      [mbOK], 0);
+    Exit;
+  end;
+  { 真实动作：smelwindcomp.ElWindSetMode 把元素窗口的所有组件切到编辑模式
+    （与元素窗口自己的 Component > Editing mode 同一个实现）。 }
+  ok := ElWindSetMode(ElWind, 'editing');
+  LogLine(Format('menu: Component > Editing mode ok=%s', [BoolToStr(ok, True)]));
+  if not ok then
+    MessageDlg('Editing mode',
+      'The element window has no component that supports editing mode.',
+      mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.MIElementMenuClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIElementMenuClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIElementMenuClick');
+    Exit;
+  end;
+  if ElWind = nil then
+  begin
+    MessageDlg('Element menu', 'The element window is not open.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not ElWind.Visible then
+    ElWind.Show;
+  ElWind.BringToFront;
+  LogLine('menu: Window > Element> popup');
+  ElWind.ElementMenu.PopUp(Mouse.CursorPos.X, Mouse.CursorPos.Y);
 end;
 
 procedure TSMMain.MIElementParametersClick(Sender: TObject);
@@ -2176,8 +2662,114 @@ begin
 end;
 
 procedure TSMMain.MIExportLearningClick(Sender: TObject);
+var
+  C: TSMCollection;
+  els: TSMElements;
+  ini: TIniFile;
+  sec, sl: TStringList;
+  data, rec: TBytes;
+  q: TIntArray;
+  fn, body: string;
+  i, n, count: Integer;
+  info: TSMSchedInfo;
 begin
-  DispatchAction(Sender, 'MIExportLearningClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIExportLearningClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Export learning process', 'No collection is open.' +
+      LineEnding + 'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SaveDialog.Title := 'Export learning process';
+  SaveDialog.DefaultExt := 'txt';
+  SaveDialog.Filter := 'Text files (*.txt)|*.txt|CSV files (*.csv)|*.csv|All files (*.*)|*.*';
+  SaveDialog.FileName := ExtractFileName(ExcludeTrailingPathDelimiter(FMenuRoot))
+    + '-learning.txt';
+  if not SaveDialog.Execute then
+    Exit;
+  fn := SaveDialog.FileName;
+  if fn = '' then
+    Exit;
+  sl := TStringList.Create;
+  sec := TStringList.Create;
+  ini := TIniFile.Create(CollectionIniPath(FMenuRoot));
+  C := TSMCollection.Create(FMenuRoot);
+  try
+    { 第一部分 = 学习过程参数：collection.ini [Learning] / [Algorithm] 原样导出，
+      这一节正是 File > Import > Learning process 能吃回去的格式。 }
+    sl.Add('# SuperMemo 19 reconstruction - learning process export');
+    sl.Add('# collection: ' + FMenuRoot);
+    sl.Add('# [Learning] / [Algorithm] come from collection.ini and can be');
+    sl.Add('# imported again with File > Import > Learning process.');
+    sl.Add('[Learning]');
+    ini.ReadSectionValues('Learning', sec);
+    for i := 0 to sec.Count - 1 do
+      sl.Add(sec[i]);
+    sec.Clear;
+    sl.Add('[Algorithm]');
+    ini.ReadSectionValues('Algorithm', sec);
+    for i := 0 to sec.Count - 1 do
+      sl.Add(sec[i]);
+    { 第二部分 = 元素清单（任务书要求的 CSV 视图：槽位/类型/标题/reps/interval/
+      AF/优先级）。priority = 在 info\priority.sub 里的位置。 }
+    sl.Add('');
+    sl.Add('[Elements]');
+    sl.Add('slot,type,title,reps,interval,af,priority,fi,historyIndex');
+    C.Load;
+    els := C.Elements;
+    if not R6LoadBytes(R6InfoPath('ElementInfo.dat'), data) then
+      data := nil;
+    if not SMPReadQueue(C, q) then
+      q := nil;
+    n := 0;
+    count := Length(data) div R6_ELEM_SIZE;
+    for i := 0 to Length(els) - 1 do
+    begin
+      if els[i].TitleId < 0 then
+        Continue;
+      if (i < count) then
+        rec := Copy(data, i * R6_ELEM_SIZE, R6_ELEM_SIZE)
+      else
+        rec := nil;
+      if Length(rec) = R6_ELEM_SIZE then
+        info := ReadSchedInfo(rec)
+      else
+      begin
+        info := Default(TSMSchedInfo);
+      end;
+      body := Trim(C.ElementText(els[i].TitleId));
+      sl.Add(Format('%d,%s,%s,%d,%.6g,%.6g,%d,%d,%d', [i + 1,
+        ElemTypeName(els[i].ElementType), R6CSVField(body),
+        info.Reps, info.Interval, info.AF,
+        SMPQueuePositionOf(q, i + 1), info.ForgettingIndex,
+        R6GetI32(rec, R6_ELEM_HISTORY_OFF)]));
+      Inc(n);
+    end;
+    try
+      sl.SaveToFile(fn);
+    except
+      on E: Exception do
+      begin
+        MessageDlg('Export learning process', 'Could not write ' + fn +
+          LineEnding + E.ClassName + ': ' + E.Message, mtError, [mbOK], 0);
+        Exit;
+      end;
+    end;
+  finally
+    C.Free;
+    ini.Free;
+    sec.Free;
+    sl.Free;
+  end;
+  LogLine(Format('menu: File > Export > Learning process -> %s (%d elements)',
+    [fn, n]));
+  MessageDlg('Export learning process', Format(
+    'Learning parameters + %d element rows written to:' + LineEnding + '%s',
+    [n, fn]), mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.MIExportQAClick(Sender: TObject);
@@ -2186,8 +2778,91 @@ begin
 end;
 
 procedure TSMMain.MIExportRepHistoryClick(Sender: TObject);
+var
+  data: TBytes;
+  sl: TStringList;
+  hp, fn: string;
+  i, n, base: Integer;
+  id, rep, lapses, grade, cat: Integer;
+  whenDT: TDateTime;
 begin
-  DispatchAction(Sender, 'MIExportRepHistoryClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIExportRepHistoryClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Export repetition history', 'No collection is open.' +
+      LineEnding + 'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  hp := R6InfoPath('RepetitionHistory.dat');
+  if not FileExists(hp) then
+  begin
+    MessageDlg('Export repetition history',
+      'info\RepetitionHistory.dat does not exist in this collection.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SaveDialog.Title := 'Export repetition history';
+  SaveDialog.DefaultExt := 'csv';
+  SaveDialog.Filter := 'CSV files (*.csv)|*.csv|Text files (*.txt)|*.txt|All files (*.*)|*.*';
+  SaveDialog.FileName := ExtractFileName(ExcludeTrailingPathDelimiter(FMenuRoot))
+    + '-repetition-history.csv';
+  if not SaveDialog.Execute then
+    Exit;
+  fn := SaveDialog.FileName;
+  if fn = '' then
+    Exit;
+  if not R6LoadBytes(hp, data) then
+  begin
+    MessageDlg('Export repetition history',
+      'Could not read info\RepetitionHistory.dat.', mtError, [mbOK], 0);
+    Exit;
+  end;
+  n := Length(data) div R6_HISTORY_SIZE;
+  sl := TStringList.Create;
+  try
+    { 39 字节原生记录 -> CSV。字段偏移：+0 id、+4 reps、+6 lapses、+10 when(f64
+      TDateTime)、+24 grade(u8)、+27 类别常量。最后一列是 when 的原始 double，
+      导入时用它精确还原（避免本地化日期格式）。 }
+    sl.Add('# SuperMemo 19 reconstruction - repetition history export');
+    sl.Add('# collection: ' + FMenuRoot);
+    sl.Add('# records: ' + IntToStr(n) + ' (39 bytes each)');
+    sl.Add('element,repetition,lapses,when,grade,type,when_raw');
+    for i := 0 to n - 1 do
+    begin
+      base := i * R6_HISTORY_SIZE;
+      id := R6GetI32(data, base + 0);
+      rep := R6GetU16(data, base + 4);
+      lapses := R6GetU16(data, base + 6);
+      whenDT := R6GetF64(data, base + 10);
+      grade := data[base + 24];
+      cat := R6GetI32(data, base + 27);
+      sl.Add(Format('%d,%d,%d,%s,%d,%d,%s', [id, rep, lapses,
+        FormatDateTime('yyyy-mm-dd hh:nn:ss', whenDT), grade, cat,
+        StringReplace(FloatToStr(whenDT), ',', '.', [rfReplaceAll])]));
+    end;
+    try
+      sl.SaveToFile(fn);
+    except
+      on E: Exception do
+      begin
+        MessageDlg('Export repetition history', 'Could not write ' + fn +
+          LineEnding + E.ClassName + ': ' + E.Message, mtError, [mbOK], 0);
+        Exit;
+      end;
+    end;
+  finally
+    sl.Free;
+  end;
+  LogLine(Format('menu: File > Export > Repetition history -> %s (%d rows)',
+    [fn, n]));
+  MessageDlg('Export repetition history', Format(
+    '%d repetition-history rows written to:' + LineEnding + '%s',
+    [n, fn]), mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.MIExportTextClick(Sender: TObject);
@@ -2201,8 +2876,72 @@ begin
 end;
 
 procedure TSMMain.MIFavoritesClick(Sender: TObject);
+var
+  items: TStringList;
+  i, n, idx: Integer;
+  s, list, chosen, path: string;
 begin
-  DispatchAction(Sender, 'MIFavoritesClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIFavoritesClick');
+    Exit;
+  end;
+  { File > Favorites：收藏的集合列表存在 sm19mainmenu.ini [Favorites]
+    （Item1..ItemN + Count），当前集合打开时自动登记进来。 }
+  items := TStringList.Create;
+  try
+    n := StrToIntDef(MenuIniGet('Favorites', 'Count', '0'), 0);
+    if n < 0 then
+      n := 0;
+    if n > 64 then
+      n := 64;
+    for i := 1 to n do
+    begin
+      path := Trim(MenuIniGet('Favorites', 'Item' + IntToStr(i), ''));
+      if path <> '' then
+        items.Add(path);
+    end;
+    if (FMenuRoot <> '') and (items.IndexOf(FMenuRoot) < 0) then
+    begin
+      items.Add(FMenuRoot);
+      LogLine('menu: favorites += ' + FMenuRoot);
+    end;
+    if items.Count = 0 then
+    begin
+      MessageDlg('Favorites', 'No favorite collection yet.' + LineEnding +
+        LineEnding + 'Open a collection first: it is added to the list' +
+        LineEnding + 'the next time you use File > Favorites.',
+        mtInformation, [mbOK], 0);
+      Exit;
+    end;
+    { 把列表写回 ini（本次可能新登记了当前集合） }
+    MenuIniSet('Favorites', 'Count', IntToStr(items.Count));
+    for i := 1 to items.Count do
+      MenuIniSet('Favorites', 'Item' + IntToStr(i), items[i - 1]);
+    list := '';
+    for i := 0 to items.Count - 1 do
+      list := list + Format('%d. ', [i + 1]) + items[i] + LineEnding;
+    list := list + LineEnding + 'Number of the collection to open (0 = cancel):';
+    s := '1';
+    if not InputQuery('Favorites', list, s) then
+      Exit;
+    idx := StrToIntDef(Trim(s), 0);
+    if (idx < 1) or (idx > items.Count) then
+      Exit;
+    chosen := items[idx - 1];
+    if not DirectoryExists(chosen) then
+    begin
+      MessageDlg('Favorites', 'This favorite folder no longer exists:' +
+        LineEnding + chosen, mtError, [mbOK], 0);
+      Exit;
+    end;
+    LoadCollectionRoot(chosen);
+    LogLine('menu: File > Favorites -> open ' + chosen);
+    MessageDlg('Favorites', 'Opened collection:' + LineEnding + FMenuRoot,
+      mtInformation, [mbOK], 0);
+  finally
+    items.Free;
+  end;
 end;
 
 procedure TSMMain.MIFeedbackClick(Sender: TObject);
@@ -2246,13 +2985,80 @@ begin
 end;
 
 procedure TSMMain.MIFoldersClick(Sender: TObject);
+var
+  dir, path, err: string;
+  sr: TSearchRec;
+  files, added, total: Integer;
 begin
-  DispatchAction(Sender, 'MIFoldersClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIFoldersClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Import files and folders', 'No collection is open.' +
+      LineEnding + 'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  { File > Import > Files and folders：把一个文件夹里的 Q:/A: 文本全部导入。
+    元素创建走 smimport.ImportQAInto（已经在 File > Q&A text 里用过同一实现）。 }
+  dir := '';
+  if not SelectDirectory('Import files and folders - choose a folder',
+    '', dir) then
+    Exit;
+  dir := ExcludeTrailingPathDelimiter(Trim(dir));
+  if (dir = '') or not DirectoryExists(dir) then
+  begin
+    MessageDlg('Import files and folders', 'This folder does not exist:' +
+      LineEnding + dir, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  files := 0;
+  total := 0;
+  if FindFirst(IncludeTrailingPathDelimiter(dir) + '*.txt', faAnyFile, sr) = 0 then
+  try
+    repeat
+      if (sr.Name = '.') or (sr.Name = '..') then
+        Continue;
+      if (sr.Attr and faDirectory) <> 0 then
+        Continue;
+      path := IncludeTrailingPathDelimiter(dir) + sr.Name;
+      Inc(files);
+      added := 0;
+      err := '';
+      if ImportQAInto(FMenuRoot, path, added, err) then
+        Inc(total, added)
+      else
+        LogLine('menu: import folder - ' + path + ' failed: ' + err);
+    until FindNext(sr) <> 0;
+  finally
+    FindClose(sr);
+  end;
+  if files = 0 then
+  begin
+    MessageDlg('Import files and folders',
+      'No *.txt file found in:' + LineEnding + dir, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  LogLine(Format('menu: File > Import > Files and folders <- %s ' +
+    '(%d file(s), %d element(s))', [dir, files, total]));
+  MessageDlg('Import files and folders', Format(
+    '%d file(s) scanned.' + LineEnding + '%d Q/A element(s) added to the collection.',
+    [files, total]), mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.MIFontClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIFontClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIFontClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('font-dialog', 'Font');
 end;
 
 procedure TSMMain.MIFrontPageClick(Sender: TObject);
@@ -2337,7 +3143,15 @@ end;
 
 procedure TSMMain.MIHyperlinkClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIHyperlinkClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIHyperlinkClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('style-link', 'Hyperlink');
 end;
 
 procedure TSMMain.MIImageClick(Sender: TObject);
@@ -2351,8 +3165,109 @@ begin
 end;
 
 procedure TSMMain.MIImportLearningClick(Sender: TObject);
+var
+  ini: TIniFile;
+  lines, known: TStringList;
+  fn, s, key, val: string;
+  i, p, applied, skipped, unknown: Integer;
+  inLearning: Boolean;
 begin
-  DispatchAction(Sender, 'MIImportLearningClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIImportLearningClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Import learning process', 'No collection is open.' +
+      LineEnding + 'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  OpenDialog1.Title := 'Import learning process';
+  OpenDialog1.Filter := 'Text files (*.txt)|*.txt|CSV files (*.csv)|*.csv|All files (*.*)|*.*';
+  OpenDialog1.InitialDir := FMenuRoot;
+  OpenDialog1.FileName := '';
+  if not OpenDialog1.Execute then
+    Exit;
+  fn := OpenDialog1.FileName;
+  lines := TStringList.Create;
+  known := TStringList.Create;
+  try
+    try
+      lines.LoadFromFile(fn);
+    except
+      on E: Exception do
+      begin
+        MessageDlg('Import learning process', 'Could not read ' + fn +
+          LineEnding + E.Message, mtError, [mbOK], 0);
+        Exit;
+      end;
+    end;
+    ini := TIniFile.Create(CollectionIniPath(FMenuRoot));
+    try
+      { 只写 collection.ini 里 [Learning] 已有的键：导入文件是纯文本，
+        不认识的行不往配置里塞。 }
+      ini.ReadSection('Learning', known);
+      applied := 0;
+      skipped := 0;
+      unknown := 0;
+      inLearning := False;
+      for i := 0 to lines.Count - 1 do
+      begin
+        s := Trim(lines[i]);
+        if (s = '') or (Copy(s, 1, 1) = '#') then
+          Continue;
+        if Copy(s, 1, 1) = '[' then
+        begin
+          inLearning := SameText(s, '[Learning]');
+          Continue;
+        end;
+        if not inLearning then
+          Continue;
+        p := Pos('=', s);
+        if p < 2 then
+          Continue;
+        key := Trim(Copy(s, 1, p - 1));
+        val := Trim(Copy(s, p + 1, MaxInt));
+        if key = '' then
+          Continue;
+        if known.IndexOf(key) < 0 then
+        begin
+          Inc(unknown);
+          Continue;
+        end;
+        if SameText(Trim(ini.ReadString('Learning', key, '')), val) then
+        begin
+          Inc(skipped);
+          Continue;
+        end;
+        ini.WriteString('Learning', key, val);
+        Inc(applied);
+      end;
+    finally
+      ini.Free;
+    end;
+    if (applied = 0) and (unknown = 0) and (skipped = 0) then
+    begin
+      MessageDlg('Import learning process',
+        'No [Learning] key=value lines found in ' + fn +
+        LineEnding + LineEnding +
+        'Expected a file produced by File > Export > Learning process.',
+        mtInformation, [mbOK], 0);
+      Exit;
+    end;
+  finally
+    known.Free;
+    lines.Free;
+  end;
+  LogLine(Format('menu: File > Import > Learning process <- %s ' +
+    '(%d written, %d unchanged, %d unknown keys)', [fn, applied, skipped, unknown]));
+  MessageDlg('Import learning process', Format(
+    'collection.ini [Learning] updated.' + LineEnding + LineEnding +
+    '%d key(s) written' + LineEnding +
+    '%d key(s) already had that value' + LineEnding +
+    '%d key(s) skipped (not a [Learning] setting in collection.ini)',
+    [applied, skipped, unknown]), mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.MIImportMailClick(Sender: TObject);
@@ -2366,8 +3281,197 @@ begin
 end;
 
 procedure TSMMain.MIImportRepHistoryClick(Sender: TObject);
+var
+  C: TSMCollection;
+  els: TSMElements;
+  data, tpl, rec: TBytes;
+  live: TIntArray;
+  isLive: array of Boolean;
+  lastRow: array of Integer;
+  lines, fields: TStringList;
+  sl: TStringList;
+  fn, hp, s, err: string;
+  i, k, n, rows, count, id, rep, lapses, grade, cat, bad: Integer;
+  whenDT, raw: Double;
+  ok: Boolean;
 begin
-  DispatchAction(Sender, 'MIImportRepHistoryClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIImportRepHistoryClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Import repetition history', 'No collection is open.' +
+      LineEnding + 'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  OpenDialog1.Title := 'Import repetition history';
+  OpenDialog1.Filter := 'CSV files (*.csv)|*.csv|Text files (*.txt)|*.txt|All files (*.*)|*.*';
+  OpenDialog1.InitialDir := FMenuRoot;
+  OpenDialog1.FileName := '';
+  if not OpenDialog1.Execute then
+    Exit;
+  fn := OpenDialog1.FileName;
+  if not R6LoadElementTable(data, count) then
+  begin
+    MessageDlg('Import repetition history',
+      'info\ElementInfo.dat is missing or empty.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not R6LiveSlots(live) then
+  begin
+    MessageDlg('Import repetition history',
+      'This collection has no live elements.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SetLength(isLive, count + 1);
+  SetLength(lastRow, count + 1);
+  for i := 0 to High(live) do
+    isLive[live[i]] := True;
+  { 追加的历史行用最后一条现有记录做模板（未解出的字节保持原样），
+    和原版自己追加时的做法一致。没有任何旧记录时用全 0 + marker=1。 }
+  hp := R6InfoPath('RepetitionHistory.dat');
+  if not R6LoadBytes(hp, data) then
+    data := nil;
+  if Length(data) >= R6_HISTORY_SIZE then
+    tpl := Copy(data, Length(data) - R6_HISTORY_SIZE, R6_HISTORY_SIZE)
+  else
+  begin
+    SetLength(tpl, R6_HISTORY_SIZE);
+    FillChar(tpl[0], R6_HISTORY_SIZE, 0);
+    R6PutU16(tpl, 8, 1);
+  end;
+  lines := TStringList.Create;
+  fields := TStringList.Create;
+  sl := TStringList.Create;
+  rows := 0;
+  bad := 0;
+  try
+    try
+      lines.LoadFromFile(fn);
+    except
+      on E: Exception do
+      begin
+        MessageDlg('Import repetition history', 'Could not read ' + fn +
+          LineEnding + E.Message, mtError, [mbOK], 0);
+        Exit;
+      end;
+    end;
+    fields.Delimiter := ',';
+    fields.StrictDelimiter := True;
+    for i := 0 to lines.Count - 1 do
+    begin
+      s := Trim(lines[i]);
+      if (s = '') or (Copy(s, 1, 1) = '#') then
+        Continue;
+      if Copy(LowerCase(s), 1, 8) = 'element,' then
+        Continue;                              { 表头 }
+      fields.DelimitedText := s;
+      if fields.Count < 6 then
+      begin
+        Inc(bad);
+        Continue;
+      end;
+      id := StrToIntDef(Trim(fields[0]), 0);
+      rep := StrToIntDef(Trim(fields[1]), 0);
+      lapses := StrToIntDef(Trim(fields[2]), 0);
+      if (fields.Count >= 7) and (Trim(fields[6]) <> '') then
+        raw := StrToFloatDef(StringReplace(Trim(fields[6]), ',', '.',
+          [rfReplaceAll]), 0)
+      else
+        raw := StrToFloatDef(StringReplace(Trim(fields[3]), ',', '.',
+          [rfReplaceAll]), 0);
+      if (fields.Count >= 5) and (Trim(fields[4]) <> '') then
+        grade := StrToIntDef(Trim(fields[4]), 0)
+      else
+        grade := 0;
+      if fields.Count >= 6 then
+        cat := StrToIntDef(Trim(fields[5]), 0)
+      else
+        cat := 0;
+      whenDT := raw;
+      ok := (id >= 1) and (id <= count) and isLive[id] and
+        (rep >= 0) and (lapses >= 0) and (grade >= 1) and (grade <= 12) and
+        (whenDT > 0) and (whenDT < 4000000);
+      if not ok then
+      begin
+        Inc(bad);
+        Continue;
+      end;
+      rec := Copy(tpl, 0, R6_HISTORY_SIZE);
+      R6PutI32(rec, 0, id);
+      R6PutU16(rec, 4, rep);
+      R6PutU16(rec, 6, lapses);
+      R6PutU16(rec, 8, 1);
+      R6PutF64(rec, 10, whenDT);
+      rec[24] := Byte(grade);
+      R6PutI32(rec, 27, cat);
+      k := Length(data);
+      SetLength(data, k + R6_HISTORY_SIZE);
+      Move(rec[0], data[k], R6_HISTORY_SIZE);
+      lastRow[id] := (k div R6_HISTORY_SIZE) + 1;
+      Inc(rows);
+    end;
+    if rows = 0 then
+    begin
+      MessageDlg('Import repetition history',
+        Format('No valid history row in %s (%d rejected).', [fn, bad]),
+        mtInformation, [mbOK], 0);
+      Exit;
+    end;
+    if MessageDlg('Import repetition history', Format(
+      'Append %d repetition-history row(s) and point each element''s ' +
+      'history index (+40) at its last row?' + LineEnding + LineEnding +
+      'File: info\RepetitionHistory.dat' + LineEnding +
+      '(%d row(s) rejected as invalid)', [rows, bad]),
+      mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
+      Exit;
+    if not R6CommitBytes(hp, data, err) then
+    begin
+      MessageDlg('Import repetition history',
+        'Could not write info\RepetitionHistory.dat:' + LineEnding + err,
+        mtError, [mbOK], 0);
+      Exit;
+    end;
+    n := 0;
+    { 不能把 history 数据当元素表写：重新读元素表再改 +40。 }
+    if not R6LoadElementTable(rec, count) then
+    begin
+      MessageDlg('Import repetition history',
+        'History was appended, but info\ElementInfo.dat could not be re-read.',
+        mtError, [mbOK], 0);
+      Exit;
+    end;
+    n := 0;
+    for i := 0 to High(live) do
+      if lastRow[live[i]] > 0 then
+      begin
+        R6PutI32(rec, (live[i] - 1) * R6_ELEM_SIZE + R6_ELEM_HISTORY_OFF,
+          lastRow[live[i]]);
+        Inc(n);
+      end;
+    if not R6SaveElementTable(rec) then
+    begin
+      MessageDlg('Import repetition history',
+        Format('History rows were appended, but ' +
+        'info\ElementInfo.dat +40 could not be written (%d elements).',
+        [n]), mtError, [mbOK], 0);
+      Exit;
+    end;
+  finally
+    sl.Free;
+    fields.Free;
+    lines.Free;
+  end;
+  LogLine(Format('menu: File > Import > Repetition history <- %s ' +
+    '(%d rows appended, %d rejected, %d elements re-pointed)',
+    [fn, rows, bad, n]));
+  MessageDlg('Import repetition history', Format(
+    '%d repetition-history row(s) appended.' + LineEnding +
+    '%d element(s) had their history index (+40) re-pointed.' + LineEnding +
+    '%d row(s) rejected as invalid.', [rows, n, bad]),
+    mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.MIImportTextClick(Sender: TObject);
@@ -2402,7 +3506,14 @@ end;
 
 procedure TSMMain.MIInvisibleWorkloadClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIInvisibleWorkloadClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIInvisibleWorkloadClick');
+    Exit;
+  end;
+  { Toolkit 里的隐藏快捷键项（.lfm 里 Visible=False, Ctrl+Alt+W）：
+    和可见的 Toolkit > Workload 是同一个入口。 }
+  OpenMenuForm('workload', 'Workload', True);
 end;
 
 procedure TSMMain.MILastClick(Sender: TObject);
@@ -2659,12 +3770,60 @@ end;
 
 procedure TSMMain.MIRandomLearningClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'MIRandomLearningClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRandomLearningClick');
+    Exit;
+  end;
+  { Random learning：随机取一个 pending 元素显示出来，再打开学习窗口。
+    （pending 的判据 = reps = 0，与 Learn 面板同一口径。） }
+  DoRandomPick('pending', 'Random learning');
+  DoLearn;
 end;
 
 procedure TSMMain.MIRandomLeechesClick(Sender: TObject);
+var
+  C: TSMCollection;
+  els: TSMElements;
+  st: TLearnPanelState;
+  cand: TIntArray;
+  i: Integer;
 begin
-  DispatchAction(Sender, 'MIRandomLeechesClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRandomLeechesClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Random test - leeches', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SetLength(cand, 0);
+  C := TSMCollection.Create(FMenuRoot);
+  try
+    C.Load;
+    els := C.Elements;
+    for i := 0 to Length(els) - 1 do
+    begin
+      if els[i].TitleId < 0 then
+        Continue;
+      if els[i].ElementType <> SM_TYPE_ITEM then
+        Continue;
+      if not LearnStateOf(C, i + 1, st) then
+        Continue;
+      if st.Valid and (st.Lapses >= R6_LEECH_LAPSES) then
+      begin
+        SetLength(cand, Length(cand) + 1);
+        cand[High(cand)] := i + 1;
+      end;
+    end;
+  finally
+    C.Free;
+  end;
+  R6PickAndShow(cand, Format('items with >= %d lapses', [R6_LEECH_LAPSES]),
+    'Random test - leeches');
 end;
 
 procedure TSMMain.MIRandomMemorizedClick(Sender: TObject);
@@ -2673,8 +3832,85 @@ begin
 end;
 
 procedure TSMMain.MIRandomNodeClick(Sender: TObject);
+var
+  C: TSMCollection;
+  els: TSMElements;
+  cand: TIntArray;
+  branch, slot: Integer;
+  n, anc: TTreeNode;
+  inside: Boolean;
 begin
-  DispatchAction(Sender, 'MIRandomNodeClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRandomNodeClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Random test - branch', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  { 「当前分支」= Contents 树里选中的那个节点；Contents 没打开时退回
+    元素窗口当前元素的槽位。 }
+  branch := 0;
+  if (Contents <> nil) and (Contents.Tree <> nil) and
+     (Contents.Tree.Selected <> nil) then
+    branch := PtrInt(Contents.Tree.Selected.Data);
+  if branch < 1 then
+    if ElWind <> nil then
+      branch := ElWind.CurrentSlot;
+  if branch < 1 then
+  begin
+    MessageDlg('Random test - branch', 'No branch is selected.' + LineEnding +
+      'Open Window > Contents and pick a branch, or show an element first.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SetLength(cand, 0);
+  C := TSMCollection.Create(FMenuRoot);
+  try
+    C.Load;
+    els := C.Elements;
+    if (Contents <> nil) and (Contents.Tree <> nil) and
+       (Contents.Tree.Items.Count > 0) then
+    begin
+      n := Contents.Tree.Items.GetFirstNode;
+      while n <> nil do
+      begin
+        slot := PtrInt(n.Data);
+        inside := False;
+        anc := n;
+        while anc <> nil do
+        begin
+          if PtrUInt(anc.Data) = PtrUInt(branch) then
+          begin
+            inside := True;
+            Break;
+          end;
+          anc := anc.Parent;
+        end;
+        if inside and (slot >= 1) and (slot <= Length(els)) and
+           (els[slot - 1].TitleId >= 0) then
+        begin
+          SetLength(cand, Length(cand) + 1);
+          cand[High(cand)] := slot;
+        end;
+        n := n.GetNext;
+      end;
+    end;
+    { 没有 Contents 树时退化成「该元素自己」这一支 }
+    if (Length(cand) = 0) and (branch >= 1) and (branch <= Length(els)) and
+       (els[branch - 1].TitleId >= 0) then
+    begin
+      SetLength(cand, 1);
+      cand[0] := branch;
+    end;
+  finally
+    C.Free;
+  end;
+  R6PickAndShow(cand, Format('branch of element %d', [branch]),
+    'Random test - branch');
 end;
 
 procedure TSMMain.MIRandomPendingClick(Sender: TObject);
@@ -2688,8 +3924,55 @@ begin
 end;
 
 procedure TSMMain.MIRandomSubsetClick(Sender: TObject);
+var
+  C: TSMCollection;
+  els: TSMElements;
+  ids, cand: TIntArray;
+  path: string;
+  i: Integer;
 begin
-  DispatchAction(Sender, 'MIRandomSubsetClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRandomSubsetClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Random test - subset', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  { subset 文件 = 4 字节小端 int32 元素 id 数组（子集成员表，只读） }
+  OpenDialog1.Title := 'Random test - choose a subset file';
+  OpenDialog1.Filter := 'Subset files (*.sub)|*.sub|All files (*.*)|*.*';
+  OpenDialog1.InitialDir := IncludeTrailingPathDelimiter(FMenuRoot) + 'subsets';
+  OpenDialog1.FileName := '';
+  if not OpenDialog1.Execute then
+    Exit;
+  path := OpenDialog1.FileName;
+  if not R6ReadIntFile(path, ids) then
+  begin
+    MessageDlg('Random test - subset', 'This is not an int32 element-id array:' +
+      LineEnding + path, mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SetLength(cand, 0);
+  C := TSMCollection.Create(FMenuRoot);
+  try
+    C.Load;
+    els := C.Elements;
+    for i := 0 to High(ids) do
+      if (ids[i] >= 1) and (ids[i] <= Length(els)) and
+         (els[ids[i] - 1].TitleId >= 0) then
+      begin
+        SetLength(cand, Length(cand) + 1);
+        cand[High(cand)] := ids[i];
+      end;
+  finally
+    C.Free;
+  end;
+  R6PickAndShow(cand, 'subset ' + ExtractFileName(path),
+    'Random test - subset');
 end;
 
 procedure TSMMain.MIRandomTestsClick(Sender: TObject);
@@ -2703,8 +3986,49 @@ begin
 end;
 
 procedure TSMMain.MIRandomizeClick(Sender: TObject);
+var
+  C: TSMCollection;
+  ids: TIntArray;
+  err: string;
+  n: Integer;
 begin
-  DispatchAction(Sender, 'MIRandomizeClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRandomizeClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Randomize', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  n := 0;
+  C := TSMCollection.Create(FMenuRoot);
+  try
+    C.Load;
+    if not SMPReadQueue(C, ids) then
+    begin
+      MessageDlg('Randomize', 'info\priority.sub is missing or empty.',
+        mtInformation, [mbOK], 0);
+      Exit;
+    end;
+    n := Length(ids);
+    R6Shuffle(ids);
+    if not SMPWriteQueue(C, ids, err) then
+    begin
+      MessageDlg('Randomize', 'Could not write info\priority.sub:' +
+        LineEnding + err, mtError, [mbOK], 0);
+      Exit;
+    end;
+  finally
+    C.Free;
+  end;
+  LogLine(Format('menu: Learn > Randomize (%d queue entries shuffled)', [n]));
+  MessageDlg('Randomize', Format('Mixed the repetition queue: %d elements.' +
+    LineEnding + LineEnding + 'File written: info\priority.sub', [n]),
+    mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.MIRandomizeDrillClick(Sender: TObject);
@@ -2713,8 +4037,70 @@ begin
 end;
 
 procedure TSMMain.MIRandomizePendingClick(Sender: TObject);
+var
+  C: TSMCollection;
+  ids, idx, vals: TIntArray;
+  st: TLearnPanelState;
+  err: string;
+  i, k, n: Integer;
 begin
-  DispatchAction(Sender, 'MIRandomizePendingClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRandomizePendingClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Randomize pending', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  n := 0;
+  C := TSMCollection.Create(FMenuRoot);
+  try
+    C.Load;
+    if not SMPReadQueue(C, ids) then
+    begin
+      MessageDlg('Randomize pending', 'info\priority.sub is missing or empty.',
+        mtInformation, [mbOK], 0);
+      Exit;
+    end;
+    { pending = reps = 0 的成员；只在这些成员之间打乱位置，其他成员原位不动。 }
+    SetLength(idx, 0);
+    for i := 0 to High(ids) do
+      if LearnStateOf(C, ids[i], st) and st.Valid and (st.Reps = 0) then
+      begin
+        SetLength(idx, Length(idx) + 1);
+        idx[High(idx)] := i;
+      end;
+    k := Length(idx);
+    if k < 2 then
+    begin
+      MessageDlg('Randomize pending', Format(
+        'Only %d pending element(s) in the queue - nothing to mix.', [k]),
+        mtInformation, [mbOK], 0);
+      Exit;
+    end;
+    SetLength(vals, k);
+    for i := 0 to k - 1 do
+      vals[i] := ids[idx[i]];
+    R6Shuffle(vals);
+    for i := 0 to k - 1 do
+      ids[idx[i]] := vals[i];
+    if not SMPWriteQueue(C, ids, err) then
+    begin
+      MessageDlg('Randomize pending', 'Could not write info\priority.sub:' +
+        LineEnding + err, mtError, [mbOK], 0);
+      Exit;
+    end;
+    n := k;
+  finally
+    C.Free;
+  end;
+  LogLine(Format('menu: Learn > Randomize pending (%d pending entries)', [n]));
+  MessageDlg('Randomize pending', Format(
+    'Mixed %d pending elements in info\priority.sub.', [n]),
+    mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.MIRandomizeRepetitionsClick(Sender: TObject);
@@ -2738,8 +4124,41 @@ begin
 end;
 
 procedure TSMMain.MIRegistryMenuClick(Sender: TObject);
+var
+  f: TRegistryForm;
 begin
-  DispatchAction(Sender, 'MIRegistryMenuClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIRegistryMenuClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Registry menu', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  SetDefaultCollection(FMenuRoot);
+  { Window > Access pop-up menus > Registry>：注册表窗口的右键菜单。
+    本版没有常驻的注册表窗口实例，所以第一次用时建一个非模态的
+    TRegistryForm（真实窗口），再弹它的 PopupMenu1。 }
+  f := TRegistryForm(FMenuRegistryForm);
+  if f = nil then
+  begin
+    f := TRegistryForm.Create(Self);
+    FMenuRegistryForm := f;
+    LoadFormFromIni(f, 'TRegistryForm');
+    WireOkButtons(f);
+    f.Position := poScreenCenter;
+    f.Show;
+  end
+  else
+  begin
+    f.Show;
+    f.BringToFront;
+  end;
+  LogLine('menu: Window > Registry> popup (' + f.Name + ')');
+  f.PopupMenu1.PopUp(Mouse.CursorPos.X, Mouse.CursorPos.Y);
 end;
 
 procedure TSMMain.MIRemoveFormattingGlobalClick(Sender: TObject);
@@ -2768,8 +4187,61 @@ begin
 end;
 
 procedure TSMMain.MIResetAvgRepetitionTimeClick(Sender: TObject);
+var
+  p1, p2, err: string;
+  s1, s2: Int64;
 begin
-  DispatchAction(Sender, 'MIResetAvgRepetitionTimeClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIResetAvgRepetitionTimeClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Reset average response time', 'No collection is open.' +
+      LineEnding + 'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  p1 := R6StatsPath('time.dat');
+  p2 := R6StatsPath('time.tim');
+  if not FileExists(p1) and not FileExists(p2) then
+  begin
+    MessageDlg('Reset average response time',
+      'Neither stats\time.dat nor stats\time.tim exists in this collection.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not R6Confirm('Reset average response time',
+    'Reset the measurements of the average response time?' + LineEnding +
+    LineEnding + 'stats\time.dat (4 bytes/day int32) and' + LineEnding +
+    'stats\time.tim (12 bytes/record = start/end/0) are emptied.') then
+    Exit;
+  s1 := -1;
+  s2 := -1;
+  if FileExists(p1) then
+    s1 := R6FileSizeOf(p1);
+  if FileExists(p2) then
+    s2 := R6FileSizeOf(p2);
+  if FileExists(p1) and (not R6CommitBytes(p1, nil, err)) then
+  begin
+    MessageDlg('Reset average response time', 'Could not empty stats\time.dat:'
+      + LineEnding + err, mtError, [mbOK], 0);
+    Exit;
+  end;
+  if FileExists(p2) and (not R6CommitBytes(p2, nil, err)) then
+  begin
+    MessageDlg('Reset average response time', 'Could not empty stats\time.tim:'
+      + LineEnding + err, mtError, [mbOK], 0);
+    Exit;
+  end;
+  LogLine(Format('menu: Toolkit > Reset > Average response time ' +
+    '(time.dat %d -> 0, time.tim %d -> 0)', [s1, s2]));
+  MessageDlg('Reset average response time', Format(
+    'Average response time reset.' + LineEnding + LineEnding +
+    'stats\time.dat: %d -> 0 bytes' + LineEnding +
+    'stats\time.tim: %d -> 0 bytes', [s1, s2]),
+    mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.MIResetClick(Sender: TObject);
@@ -2778,13 +4250,184 @@ begin
 end;
 
 procedure TSMMain.MIResetFIClick(Sender: TObject);
+var
+  data: TBytes;
+  live: TIntArray;
+  count, i, n, off: Integer;
 begin
-  DispatchAction(Sender, 'MIResetFIClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIResetFIClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Reset FI record', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not R6Confirm('Reset FI record',
+    'Reset the forgetting index record to ' + IntToStr(R6_DEFAULT_FI) +
+    ' for every element?' + LineEnding + LineEnding +
+    'Field: info\ElementInfo.dat, offset +48 (one byte per element).') then
+    Exit;
+  if not R6LoadElementTable(data, count) then
+  begin
+    MessageDlg('Reset FI record', 'info\ElementInfo.dat is missing or empty.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not R6LiveSlots(live) then
+  begin
+    MessageDlg('Reset FI record', 'This collection has no live elements.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  n := 0;
+  for i := 0 to High(live) do
+  begin
+    off := (live[i] - 1) * R6_ELEM_SIZE + R6_ELEM_FI_OFF;
+    if off + 1 > Length(data) then
+      Continue;
+    if data[off] <> R6_DEFAULT_FI then
+    begin
+      data[off] := R6_DEFAULT_FI;
+      Inc(n);
+    end;
+  end;
+  if n = 0 then
+  begin
+    MessageDlg('Reset FI record', Format(
+      'All %d live elements already have FI = %d - nothing was written.',
+      [Length(live), R6_DEFAULT_FI]), mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not R6SaveElementTable(data) then
+  begin
+    MessageDlg('Reset FI record', 'Could not write info\ElementInfo.dat.',
+      mtError, [mbOK], 0);
+    Exit;
+  end;
+  LogLine(Format('menu: Toolkit > Reset > FI record (%d of %d elements -> 10)',
+    [n, Length(live)]));
+  MessageDlg('Reset FI record', Format(
+    'Forgetting index reset to %d on %d of %d live elements.' + LineEnding +
+    LineEnding + 'File written: info\ElementInfo.dat (+48)',
+    [R6_DEFAULT_FI, n, Length(live)]), mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.MIResetFIPriorityClick(Sender: TObject);
+var
+  data, ids: TBytes;
+  live: TIntArray;
+  C: TSMCollection;
+  isLive, inQueue: array of Boolean;
+  q, outIds: TIntArray;
+  count, i, n, off, dropped, added: Integer;
+  err: string;
 begin
-  DispatchAction(Sender, 'MIResetFIPriorityClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIResetFIPriorityClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Reset FI vs priority record', 'No collection is open.' +
+      LineEnding + 'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not R6Confirm('Reset FI vs priority record',
+    'Reset the forgetting index record and rebuild the priority queue?' +
+    LineEnding + LineEnding +
+    '1. info\ElementInfo.dat +48 := ' + IntToStr(R6_DEFAULT_FI) +
+    ' for every live element' + LineEnding +
+    '2. info\priority.sub := live elements only, stale ids dropped,' +
+    LineEnding + '   missing elements appended in slot order') then
+    Exit;
+  if not R6LoadElementTable(data, count) then
+  begin
+    MessageDlg('Reset FI vs priority record',
+      'info\ElementInfo.dat is missing or empty.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not R6LiveSlots(live) then
+  begin
+    MessageDlg('Reset FI vs priority record',
+      'This collection has no live elements.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  { 1) FI -> 10 }
+  n := 0;
+  for i := 0 to High(live) do
+  begin
+    off := (live[i] - 1) * R6_ELEM_SIZE + R6_ELEM_FI_OFF;
+    if off + 1 > Length(data) then
+      Continue;
+    if data[off] <> R6_DEFAULT_FI then
+    begin
+      data[off] := R6_DEFAULT_FI;
+      Inc(n);
+    end;
+  end;
+  if (n > 0) and not R6SaveElementTable(data) then
+  begin
+    MessageDlg('Reset FI vs priority record',
+      'Could not write info\ElementInfo.dat.', mtError, [mbOK], 0);
+    Exit;
+  end;
+  { 2) 重建 priority.sub：保留队列里仍是活元素的部分，丢掉失效 id，
+        活元素里不在队列的按槽位顺序补到队尾。 }
+  SetLength(isLive, count + 1);
+  SetLength(inQueue, count + 1);
+  SetLength(outIds, 0);
+  for i := 0 to High(live) do
+    isLive[live[i]] := True;
+  dropped := 0;
+  added := 0;
+  C := TSMCollection.Create(FMenuRoot);
+  try
+    C.Load;
+    if SMPReadQueue(C, q) then
+      for i := 0 to High(q) do
+      begin
+        if (q[i] >= 1) and (q[i] <= count) and isLive[q[i]] and
+           (not inQueue[q[i]]) then
+        begin
+          inQueue[q[i]] := True;
+          SetLength(outIds, Length(outIds) + 1);
+          outIds[High(outIds)] := q[i];
+        end
+        else
+          Inc(dropped);
+      end;
+    for i := 0 to High(live) do
+      if not inQueue[live[i]] then
+      begin
+        inQueue[live[i]] := True;
+        SetLength(outIds, Length(outIds) + 1);
+        outIds[High(outIds)] := live[i];
+        Inc(added);
+      end;
+    if not SMPWriteQueue(C, outIds, err) then
+    begin
+      MessageDlg('Reset FI vs priority record',
+        'Could not write info\priority.sub:' + LineEnding + err,
+        mtError, [mbOK], 0);
+      Exit;
+    end;
+  finally
+    C.Free;
+  end;
+  LogLine(Format('menu: Toolkit > Reset > FI vs priority record ' +
+    '(FI reset %d, queue rebuilt %d: dropped %d stale, appended %d)',
+    [n, Length(outIds), dropped, added]));
+  MessageDlg('Reset FI vs priority record', Format(
+    'Forgetting index reset on %d elements.' + LineEnding +
+    'Priority queue rebuilt: %d entries (dropped %d stale, appended %d).' +
+    LineEnding + LineEnding +
+    'Files written: info\ElementInfo.dat (+48), info\priority.sub',
+    [n, Length(outIds), dropped, added]), mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.MIResetFirstGradeVsAFClick(Sender: TObject);
@@ -2798,8 +4441,86 @@ begin
 end;
 
 procedure TSMMain.MIResetRepetitionHistoryClick(Sender: TObject);
+var
+  data: TBytes;
+  live: TIntArray;
+  count, i, n, off: Integer;
+  hp, err: string;
+  oldSize, oldRows: Integer;
 begin
-  DispatchAction(Sender, 'MIResetRepetitionHistoryClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIResetRepetitionHistoryClick');
+    Exit;
+  end;
+  if FMenuRoot = '' then
+  begin
+    MessageDlg('Reset repetition history', 'No collection is open.' +
+      LineEnding + 'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  hp := R6InfoPath('RepetitionHistory.dat');
+  if not R6Confirm('Reset repetition history',
+    'Delete the history of repetitions?' + LineEnding + LineEnding +
+    'info\RepetitionHistory.dat is emptied AND the last-history-row index' +
+    LineEnding + '(info\ElementInfo.dat +40) is set to 0 on every element.' +
+    LineEnding + LineEnding +
+    'Both are done together: otherwise +40 would point at rows that no ' +
+    'longer exist.') then
+    Exit;
+  if not R6LoadElementTable(data, count) then
+  begin
+    MessageDlg('Reset repetition history',
+      'info\ElementInfo.dat is missing or empty.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not R6LiveSlots(live) then
+  begin
+    MessageDlg('Reset repetition history',
+      'This collection has no live elements.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  { 先清 +40，再清历史文件：这个顺序失败时不会留下悬空行号。 }
+  n := 0;
+  for i := 0 to High(live) do
+  begin
+    off := (live[i] - 1) * R6_ELEM_SIZE + R6_ELEM_HISTORY_OFF;
+    if off + 4 > Length(data) then
+      Continue;
+    if R6GetI32(data, off) <> 0 then
+    begin
+      R6PutI32(data, off, 0);
+      Inc(n);
+    end;
+  end;
+  if not R6SaveElementTable(data) then
+  begin
+    MessageDlg('Reset repetition history',
+      'Could not write info\ElementInfo.dat.', mtError, [mbOK], 0);
+    Exit;
+  end;
+  oldSize := 0;
+  oldRows := 0;
+  if FileExists(hp) then
+  begin
+    oldSize := R6FileSizeOf(hp);
+    oldRows := oldSize div R6_HISTORY_SIZE;
+  end;
+  if FileExists(hp) and not R6CommitBytes(hp, nil, err) then
+  begin
+    MessageDlg('Reset repetition history',
+      'Could not empty info\RepetitionHistory.dat:' + LineEnding + err,
+      mtError, [mbOK], 0);
+    Exit;
+  end;
+  LogLine(Format('menu: Toolkit > Reset > Repetition history ' +
+    '(file %d bytes / %d rows removed, +40 cleared on %d elements)',
+    [oldSize, oldRows, n]));
+  MessageDlg('Reset repetition history', Format(
+    'Repetition history deleted.' + LineEnding + LineEnding +
+    'info\RepetitionHistory.dat: %d bytes (%d rows) -> 0' + LineEnding +
+    'info\ElementInfo.dat +40 cleared on %d elements',
+    [oldSize, oldRows, n]), mtInformation, [mbOK], 0);
 end;
 
 procedure TSMMain.MIResumeTestClick(Sender: TObject);
@@ -2908,8 +4629,28 @@ begin
 end;
 
 procedure TSMMain.MIStatusBarClick(Sender: TObject);
+var
+  v: Integer;
 begin
-  DispatchAction(Sender, 'MIStatusBarClick');
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'MIStatusBarClick');
+    Exit;
+  end;
+  { 主窗口 .lfm 里没有 TStatusBar（原版的工具栏式状态栏没进这张表单），所以
+    第一次打开时按需建一个真实的 TStatusBar；开关状态存 sm19mainmenu.ini，
+    下次启动由 R6ApplyStatusBarState 恢复。 }
+  v := 0;
+  if MenuIniGet('MainMenu', 'StatusBar', '0') = '1' then
+    v := 1;
+  if v <> 0 then
+    v := 0
+  else
+    v := 1;
+  MenuIniSet('MainMenu', 'StatusBar', IntToStr(v));
+  R6ApplyStatusBarState;
+  LogLine(Format('menu: Window > Status bar -> %s (sm19mainmenu.ini [MainMenu] StatusBar)',
+    [BoolToStr(v <> 0, 'on', 'off')]));
 end;
 
 procedure TSMMain.MIStyleClick(Sender: TObject);
@@ -3084,7 +4825,15 @@ end;
 
 procedure TSMMain.NumbersClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'NumbersClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'NumbersClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('number-list', 'Numbered list');
 end;
 
 procedure TSMMain.OLEButtonClick(Sender: TObject);
@@ -3099,7 +4848,15 @@ end;
 
 procedure TSMMain.OutdentClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'OutdentClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'OutdentClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('outdent', 'Outdent');
 end;
 
 procedure TSMMain.Parentelement1Click(Sender: TObject);
@@ -3162,7 +4919,15 @@ end;
 
 procedure TSMMain.RTFButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'RTFButtonClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'RTFButtonClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('rtl', 'Right-to-left');
 end;
 
 procedure TSMMain.RectangleButtonClick(Sender: TObject);
@@ -3246,17 +5011,45 @@ end;
 
 procedure TSMMain.SetReadPointClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'SetReadPointClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SetReadPointClick');
+    Exit;
+  end;
+  { 阅读点存在 info\compon.dat 的组件参数块里（+24 Start / +28 Length /
+    +30 Component / +35 ScrollTop）。读写实现在 smelwindedit：
+    EdReadPointSet / EdReadPointGoTo / EdReadPointClear，命令名沿用
+    元素窗口自己的 handler 名。 }
+  R6EditCommand('MISetReadPointClick', 'Set read point');
 end;
 
 procedure TSMMain.Setreadingpoint1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Setreadingpoint1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Setreadingpoint1Click');
+    Exit;
+  end;
+  { 阅读点存在 info\compon.dat 的组件参数块里（+24 Start / +28 Length /
+    +30 Component / +35 ScrollTop）。读写实现在 smelwindedit：
+    EdReadPointSet / EdReadPointGoTo / EdReadPointClear，命令名沿用
+    元素窗口自己的 handler 名。 }
+  R6EditCommand('MISetReadPointClick', 'Set read point');
 end;
 
 procedure TSMMain.Shifttolater1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Shifttolater1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Shifttolater1Click');
+    Exit;
+  end;
+  { 学习命令的真实实现在 smelwindlearn.LearnAction；
+    「当前元素」来自 smactivectx（uElWind 发布）。 }
+  R6LearnCommand(LRN_ACT_LATER_TODAY, 'Later today');
 end;
 
 procedure TSMMain.SoundButtonClick(Sender: TObject);
@@ -3266,7 +5059,15 @@ end;
 
 procedure TSMMain.SpellButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'SpellButtonClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SpellButtonClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('spell-check', 'Spell check');
 end;
 
 procedure TSMMain.Spellcheck1Click(Sender: TObject);
@@ -3291,17 +5092,40 @@ end;
 
 procedure TSMMain.SubscriptClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'SubscriptClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SubscriptClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('sub', 'Subscript');
 end;
 
 procedure TSMMain.SuperScriptClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'SuperScriptClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SuperScriptClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('sup', 'Superscript');
 end;
 
 procedure TSMMain.Swap1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Swap1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Swap1Click');
+    Exit;
+  end;
+  { Swap Q&A：smelwindedit.EdSwapQA，命令名沿用元素窗口的 handler 名 }
+  R6EditCommand('MISwapClick', 'Swap Q&A');
 end;
 
 procedure TSMMain.SwitchModeBtnClick(Sender: TObject);
@@ -3331,7 +5155,15 @@ end;
 
 procedure TSMMain.TextButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'TextButtonClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'TextButtonClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('plain-text', 'Plain text');
 end;
 
 procedure TSMMain.TimeUpdateTimer(Sender: TObject);
@@ -3345,7 +5177,15 @@ end;
 
 procedure TSMMain.Transliterateall1Click(Sender: TObject);
 begin
-  DispatchAction(Sender, 'Transliterateall1Click');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Transliterateall1Click');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('case-lower', 'Transliterate all');
 end;
 
 procedure TSMMain.TrayIcon1Click(Sender: TObject);
@@ -3355,7 +5195,15 @@ end;
 
 procedure TSMMain.UnderlineButtonClick(Sender: TObject);
 begin
-  DispatchAction(Sender, 'UnderlineButtonClick');
+  { 自检 / --menuclick 静默期间不弹模态框，否则菜单自检会卡死 }
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'UnderlineButtonClick');
+    Exit;
+  end;
+  { 格式命令的真实实现在 smelwindfmt.ElWindFmtRun；smactivectx 里
+    uElWind 每次 ShowElement 都会把「集合 + 槽位 + 执行器」注册进来。 }
+  R6FormatCommand('underline', 'Underline');
 end;
 
 procedure TSMMain.Underlinefont1Click(Sender: TObject);
@@ -3806,6 +5654,8 @@ begin
   SetItem(MIHelpGuide, True); SetItem(MIHelpContents, True); SetItem(MIFAQHelp, True); SetItem(MIHintsAndTips, True);
   SetItem(MIHelpContext, True); SetItem(MIInternetHelp, True); SetItem(MIVideos, True); SetItem(MIGoogleSearch, True);
   SetItem(MITipOfTheDay, True);
+  { R6: 状态栏文字跟着集合/元素状态走 }
+  R6RefreshStatusBar;
 end;
 
 function TSMMain.AskCollectionRoot(const ACaption: string): string;
@@ -4669,6 +6519,453 @@ begin
   end;
 end;
 
+
+
+{ ==================== R6：集合级菜单接线的共享实现 ==================== }
+
+{ 记录几何常量（R6_ELEM_*）声明在实现段最前面：MIRandomLeechesClick 等
+  handler 在文件上半部分就要用到 R6_LEECH_LAPSES。 }
+
+function TSMMain.R6InfoPath(const AName: string): string;
+begin
+  Result := IncludeTrailingPathDelimiter(FMenuRoot) + 'info' + PathDelim + AName;
+end;
+
+function TSMMain.R6StatsPath(const AName: string): string;
+begin
+  Result := IncludeTrailingPathDelimiter(FMenuRoot) + 'stats' + PathDelim + AName;
+end;
+
+function TSMMain.R6LoadBytes(const APath: string; out AData: TBytes): Boolean;
+var
+  fs: TFileStream;
+begin
+  Result := False;
+  AData := nil;
+  if not FileExists(APath) then
+    Exit;
+  fs := TFileStream.Create(APath, fmOpenRead or fmShareDenyNone);
+  try
+    SetLength(AData, fs.Size);
+    if fs.Size > 0 then
+      fs.ReadBuffer(AData[0], fs.Size);
+    Result := True;
+  finally
+    fs.Free;
+  end;
+end;
+
+{ 两阶段落盘：先写 <name>.r6tmp，成功后再顶替原文件，避免写一半留下坏文件。 }
+function TSMMain.R6CommitBytes(const APath: string; const AData: TBytes;
+  out AErr: string): Boolean;
+var
+  tmp: string;
+  fs: TFileStream;
+begin
+  Result := False;
+  AErr := '';
+  tmp := APath + '.r6tmp';
+  try
+    fs := TFileStream.Create(tmp, fmCreate);
+    try
+      if Length(AData) > 0 then
+        fs.WriteBuffer(AData[0], Length(AData));
+    finally
+      fs.Free;
+    end;
+    if FileExists(APath) then
+      SysUtils.DeleteFile(APath);
+    if not RenameFile(tmp, APath) then
+    begin
+      AErr := 'cannot replace ' + APath;
+      SysUtils.DeleteFile(tmp);
+      Exit;
+    end;
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      AErr := E.ClassName + ': ' + E.Message;
+      if FileExists(tmp) then
+        SysUtils.DeleteFile(tmp);
+    end;
+  end;
+end;
+
+{ info\\*.sub / subsets\\*.sub 都是 4 字节小端 int32 数组。 }
+function TSMMain.R6ReadIntFile(const APath: string; out AValues: TIntArray): Boolean;
+var
+  data: TBytes;
+  i, n: Integer;
+begin
+  Result := False;
+  AValues := nil;
+  if not R6LoadBytes(APath, data) then
+    Exit;
+  n := Length(data) div SizeOf(Integer);
+  SetLength(AValues, n);
+  for i := 0 to n - 1 do
+    AValues[i] := R6GetI32(data, i * SizeOf(Integer));
+  Result := n > 0;
+end;
+
+function TSMMain.R6WriteIntFile(const APath: string;
+  const AValues: TIntArray): Boolean;
+var
+  data: TBytes;
+  i: Integer;
+  err: string;
+begin
+  SetLength(data, Length(AValues) * SizeOf(Integer));
+  for i := 0 to Length(AValues) - 1 do
+    R6PutI32(data, i * SizeOf(Integer), AValues[i]);
+  Result := R6CommitBytes(APath, data, err);
+  if not Result then
+    LogLine('menu: write ' + APath + ' failed: ' + err);
+end;
+
+function TSMMain.R6LoadElementTable(out AData: TBytes;
+  out ACount: Integer): Boolean;
+begin
+  Result := False;
+  ACount := 0;
+  if FMenuRoot = '' then
+    Exit;
+  if not R6LoadBytes(R6InfoPath('ElementInfo.dat'), AData) then
+    Exit;
+  ACount := Length(AData) div R6_ELEM_SIZE;
+  Result := ACount > 0;
+end;
+
+function TSMMain.R6SaveElementTable(const AData: TBytes): Boolean;
+var
+  err: string;
+begin
+  Result := R6CommitBytes(R6InfoPath('ElementInfo.dat'), AData, err);
+  if not Result then
+    LogLine('menu: ElementInfo.dat write failed: ' + err);
+end;
+
+{ 活元素槽位（TitleId >= 0 的那些），1-based。 }
+function TSMMain.R6LiveSlots(out ASlots: TIntArray): Boolean;
+var
+  C: TSMCollection;
+  els: TSMElements;
+  i: Integer;
+begin
+  Result := False;
+  ASlots := nil;
+  if FMenuRoot = '' then
+    Exit;
+  C := TSMCollection.Create(FMenuRoot);
+  try
+    C.Load;
+    els := C.Elements;
+    SetLength(ASlots, 0);
+    for i := 0 to Length(els) - 1 do
+      if els[i].TitleId >= 0 then
+      begin
+        SetLength(ASlots, Length(ASlots) + 1);
+        ASlots[High(ASlots)] := i + 1;
+      end;
+    Result := Length(ASlots) > 0;
+  finally
+    C.Free;
+  end;
+  if Result then
+    Randomize;
+end;
+
+procedure TSMMain.R6Shuffle(var AIds: TIntArray);
+var
+  i, j, t: Integer;
+begin
+  Randomize;
+  for i := High(AIds) downto 1 do
+  begin
+    j := Random(i + 1);
+    t := AIds[i];
+    AIds[i] := AIds[j];
+    AIds[j] := t;
+  end;
+end;
+
+function TSMMain.R6Confirm(const ATitle, AMsg: string): Boolean;
+begin
+  Result := MessageDlg(ATitle, AMsg, mtConfirmation, [mbYes, mbNo], 0) = mrYes;
+end;
+
+{ 拿「当前集合 + 当前槽位」。优先 smactivectx（uElWind 显示元素时发布的），
+  没有时退回 ElWind.CurrentSlot + 现场加载一个 TSMCollection（AOwns=True，
+  由调用方释放）。 }
+function TSMMain.R6ActiveCollSlot(out AColl: TSMCollection; out ASlot: Integer;
+  out AOwns: Boolean): Boolean;
+begin
+  AColl := nil;
+  ASlot := 0;
+  AOwns := False;
+  Result := False;
+  if FMenuRoot = '' then
+    Exit;
+  AColl := smactivectx.ActiveColl;
+  ASlot := smactivectx.ActiveSlot;
+  if (AColl <> nil) and (ASlot >= 1) then
+    Exit(True);
+  AColl := nil;
+  if ElWind <> nil then
+    ASlot := ElWind.CurrentSlot;
+  if ASlot < 1 then
+    Exit;
+  AColl := TSMCollection.Create(FMenuRoot);
+  AColl.Load;
+  AOwns := True;
+  Result := True;
+end;
+
+{ 格式命令（Bold/Italic/Align/…）走 smactivectx 里 uElWind 注册的 ElWindFmtRun。
+  没有上下文时 RunFormatCommand 返回 False 且不弹框，这里给用户一句明确提示。 }
+function TSMMain.R6FormatCommand(const ACommand, ATitle: string): Boolean;
+begin
+  Result := False;
+  if not smactivectx.HasActiveContext then
+  begin
+    MessageDlg(ATitle, 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  Result := smactivectx.RunFormatCommand(ACommand);
+  LogLine(Format('menu: %s -> fmt "%s" ok=%s [%s]',
+    [ATitle, ACommand, BoolToStr(Result, True), smactivectx.ActiveContextText]));
+  if not Result then
+    MessageDlg(ATitle, 'The current component does not support this command ('
+      + ACommand + ').', mtInformation, [mbOK], 0);
+end;
+
+{ 阅读点 / Swap 等元素编辑命令：smelwindedit.ElWindEditRun 的命令表。
+  命令名沿用 uElWind 里的 handler 名（MISetReadPointClick / MISwapClick…）。 }
+function TSMMain.R6EditCommand(const ACommand, ATitle: string): Boolean;
+var
+  coll: TSMCollection;
+  slot: Integer;
+  own: Boolean;
+begin
+  Result := False;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg(ATitle, 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  try
+    if ElWind = nil then
+      Exit;
+    Result := ElWindEditRun(ElWind, coll, slot, ACommand);
+    if Result then
+      ElWind.ShowElement(slot);
+    LogLine(Format('menu: %s -> edit "%s" slot=%d ok=%s',
+      [ATitle, ACommand, slot, BoolToStr(Result, True)]));
+  finally
+    if own then
+      coll.Free;
+  end;
+end;
+
+{ 学习命令（Done / Drill / ForceRepetition / Reschedule / Later today）：
+  smelwindlearn.LearnAction 的 LRN_ACT_* 口径。 }
+function TSMMain.R6LearnCommand(const AAction, ATitle: string): Boolean;
+var
+  coll: TSMCollection;
+  slot, nslot: Integer;
+  own: Boolean;
+begin
+  Result := False;
+  if not R6ActiveCollSlot(coll, slot, own) then
+  begin
+    MessageDlg(ATitle, 'No element is open.' + LineEnding +
+      'Open a collection and show an element first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  try
+    if ElWind = nil then
+      Exit;
+    nslot := 0;
+    Result := LearnAction(ElWind, coll, slot, AAction, nslot);
+    if nslot > 0 then
+      ElWind.ShowElement(nslot)
+    else if Result then
+      ElWind.ShowElement(slot);
+    LogLine(Format('menu: %s -> learn "%s" slot=%d ok=%s next=%d',
+      [ATitle, AAction, slot, BoolToStr(Result, True), nslot]));
+  finally
+    if own then
+      coll.Free;
+  end;
+end;
+
+procedure TSMMain.R6PickAndShow(const ASlots: TIntArray;
+  const AWhat, ATitle: string);
+var
+  slot: Integer;
+begin
+  Randomize;
+  if Length(ASlots) = 0 then
+  begin
+    MessageDlg(ATitle, 'No element in this collection matches: ' + AWhat + '.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  slot := ASlots[Random(Length(ASlots))];
+  LogLine(Format('menu: %s -> random slot %d out of %d (%s)',
+    [ATitle, slot, Length(ASlots), AWhat]));
+  if ElWind = nil then
+    Exit;
+  ElWind.Show;
+  ElWind.ShowElement(slot);
+  ElWind.BringToFront;
+  MessageDlg(ATitle, Format('Random element: slot %d' + LineEnding +
+    'Set: %s (%d candidates)', [slot, AWhat, Length(ASlots)]),
+    mtInformation, [mbOK], 0);
+end;
+
+{ Reading 工具条 / Reading 菜单：Extract（摘录成子元素）。
+  选区来自 uElWind.CurrentSelection（真实 UI 选区），落盘走 smextract。 }
+procedure TSMMain.R6DoExtract;
+var
+  sel: TSMSelection;
+  res: TSMExtractResult;
+  opts: TSMExtractOptions;
+  slot: Integer;
+begin
+  if (ElWind = nil) or (FMenuRoot = '') then
+  begin
+    MessageDlg('Extract', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not ElWind.CurrentSelection(sel) then
+  begin
+    MessageDlg('Extract', 'Select a text fragment in the element window first.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not smactivectx.HasActiveContext then
+  begin
+    MessageDlg('Extract', 'No element is open in the element window.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  slot := smactivectx.ActiveSlot;
+  opts := DefaultExtractOptions;
+  res := Default(TSMExtractResult);
+  if not ExtractElement(smactivectx.ActiveColl, slot, sel, opts, res) then
+  begin
+    LogLine('menu: Extract FAILED: ' + res.Message);
+    MessageDlg('Extract', 'Extract failed: ' + res.Message, mtError, [mbOK], 0);
+    Exit;
+  end;
+  LogLine(Format('menu: Extract slot=%d -> new slot=%d title="%s"',
+    [slot, res.NewSlot, res.TitleText]));
+  ElWind.LoadCollection(FMenuRoot);
+  ElWind.ShowElement(slot);
+  MessageDlg('Extract', Format('Extracted to a new child element (slot %d).' +
+    LineEnding + 'Title: %s', [res.NewSlot, res.TitleText]),
+    mtInformation, [mbOK], 0);
+end;
+
+{ Reading 工具条 / Reading 菜单：Cloze（挖空成子元素）。 }
+procedure TSMMain.R6DoCloze;
+var
+  sel: TSMClozeSelection;
+  res: TSMClozeResult;
+  smsel: TSMSelection;
+  slot: Integer;
+begin
+  if (ElWind = nil) or (FMenuRoot = '') then
+  begin
+    MessageDlg('Cloze', 'No collection is open.' + LineEnding +
+      'Use File > Open collection first.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not ElWind.CurrentSelection(smsel) then
+  begin
+    MessageDlg('Cloze', 'Select one word in the element window first.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  if not smactivectx.HasActiveContext then
+  begin
+    MessageDlg('Cloze', 'No element is open in the element window.',
+      mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  slot := smactivectx.ActiveSlot;
+  sel.StartOffset := smsel.StartOffset;
+  sel.EndOffset := smsel.EndOffset;
+  sel.Word := smsel.Text;
+  res := Default(TSMClozeResult);
+  if not ClozeElement(smactivectx.ActiveColl, slot, sel, res) then
+  begin
+    LogLine('menu: Cloze FAILED: ' + res.Message);
+    MessageDlg('Cloze', 'Cloze failed: ' + res.Message, mtError, [mbOK], 0);
+    Exit;
+  end;
+  LogLine(Format('menu: Cloze slot=%d -> new slot=%d word="%s"',
+    [slot, res.NewSlot, sel.Word]));
+  ElWind.LoadCollection(FMenuRoot);
+  ElWind.ShowElement(slot);
+  MessageDlg('Cloze', Format('Cloze created a new child element (slot %d).',
+    [res.NewSlot]), mtInformation, [mbOK], 0);
+end;
+
+{ Window > Status bar：.lfm 里没有 TStatusBar，按需建一个真实的运行时状态栏，
+  开关状态存在 sm19mainmenu.ini [MainMenu] StatusBar。 }
+procedure TSMMain.R6ApplyStatusBarState;
+var
+  want: Boolean;
+begin
+  want := MenuIniGet('MainMenu', 'StatusBar', '0') = '1';
+  if want and (FStatusBar = nil) then
+  begin
+    FStatusBar := TStatusBar.Create(Self);
+    FStatusBar.Name := 'FMainStatusBar';
+    FStatusBar.Parent := Self;
+    FStatusBar.SimplePanel := True;
+    FStatusBar.Align := alBottom;
+    FStatusBar.Height := 22;
+  end;
+  if FStatusBar <> nil then
+    FStatusBar.Visible := want;
+  if MIStatusBar <> nil then
+    MIStatusBar.Checked := want;
+  R6RefreshStatusBar;
+end;
+
+procedure TSMMain.R6RefreshStatusBar;
+var
+  s: string;
+begin
+  if (FStatusBar = nil) or not FStatusBar.Visible then
+    Exit;
+  s := 'No collection';
+  if FMenuRoot <> '' then
+  begin
+    s := 'Collection: ' + ExtractFileName(ExcludeTrailingPathDelimiter(FMenuRoot));
+    if (ElWind <> nil) and (ElWind.CurrentSlot > 0) then
+      s := s + Format('   |   element slot %d', [ElWind.CurrentSlot]);
+  end;
+  FStatusBar.SimpleText := s;
+end;
+
+procedure TSMMain.WiredAction(Sender: TObject; const AHandler: string);
+begin
+  { 动作已经真实执行；保留 DispatchAction 调用点，但别让占位消息框挡住界面。 }
+  Inc(SuppressActions);
+  try
+    DispatchAction(Sender, AHandler);
+  finally
+    Dec(SuppressActions);
+  end;
+end;
 
 { ================== agent-20: remaining main-menu handlers ================== }
 

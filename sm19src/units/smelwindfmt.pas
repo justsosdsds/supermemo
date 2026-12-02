@@ -2407,14 +2407,19 @@ end;
 
 function FmtIsBodyCommand(const ACommand: string): Boolean;
 const
-  CMDS: array[0..36] of string =
+  { 2026-12-02：补进 case-sentence / case-lower / case-upper。
+    FmtApplyToBody 里这三个命令本来就实现了，只是白名单漏了它们，
+    导致 MICapitalizeClick、Transliterateall1Click 和 uElWind 的同名项
+    全部返回 False（日志里显示「未知的格式化命令」）。 }
+  CMDS: array[0..39] of string =
     ('bold', 'italic', 'underline', 'strike', 'sup', 'sub', 'size-up', 'size-down',
      'font', 'font-default', 'font-color', 'font-bg',
      'align-left', 'align-center', 'align-right', 'align-justify', 'align-cycle',
      'align-default', 'rtl', 'indent', 'outdent', 'bullet-list', 'number-list',
      'hr', 'quote', 'code', 'heading', 'style-new', 'style-link', 'style-default',
      'clear-format', 'plain-text', 'clean-lead', 'parse-html',
-     'encode-utf8', 'decode-utf8', 'ansi-unicode');
+     'encode-utf8', 'decode-utf8', 'ansi-unicode',
+     'case-sentence', 'case-lower', 'case-upper');
 var
   i: Integer;
 begin

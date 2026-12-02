@@ -1166,7 +1166,9 @@ uses
   smelwindedit,
   { W4：Remember / Reschedule / Queue 三命令走 smcommands（R2 实测语义），
     间隔由原版那个 TGetIntervalDlg 问（Remember 1..1825 / Reschedule 1..43800）。 }
-  smcommands, smsched, uGetIntervalDlg;
+  smcommands, smsched, uGetIntervalDlg,
+  { 把活动元素上下文发布给 uSMMain（打破循环依赖，见 smactivectx 单元头） }
+  smactivectx;
 
 type
   { Q4：一个运行时绘制的媒体组件（image / shape）。
@@ -4565,6 +4567,15 @@ var
   visuals: Integer;
 begin
   FCurrentSlot := ASlot;
+  { 2026-12-02：把「当前集合 + 当前槽位 + 格式命令执行器」发布到 smactivectx，
+    让 uSMMain 的元素级菜单（格式工具栏 / 阅读点 / Extract / Cloze…）也能工作。
+    这是打破 uSMMain <-> uElWind 循环依赖的唯一接缝：
+    两边都 uses 叶子单元 smactivectx，uElWind 负责写、uSMMain 负责读。
+    @ElWindFmtRun 的签名与 TSMFmtRunner 一致，直接注册。 }
+  if (FCollection <> nil) and (ASlot >= 1) then
+    smactivectx.PublishActive(Self, FCollection, ASlot, @ElWindFmtRun)
+  else
+    smactivectx.ClearActive;
   if FHtml = nil then
     Exit;
   if FCollection = nil then

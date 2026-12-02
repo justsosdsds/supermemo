@@ -1096,7 +1096,12 @@ begin
   Detail := TStringList.Create;
   Chains := nil;
   try
-    if not VerifyContents(Conts, Detail) then
+    { SkipDeadRows = True：原版集合里**空槽的 contents 残留行**是正常的，
+       它们的 flags=1 但 parent 还写着原父节点（EXTEST 的 row 12/13 就是这样，
+        见 smwrite.MarkRowDead 的注释）。死行不在活树里，原版完全容忍。
+        以前这里用严格模式，导致 Extract / Cloze 在 EXTEST 上直接拒绝工作 —— 
+        那不是数据坏了，是我们的校验器比原版严。 }
+      if not VerifyContents(Conts, Detail, True) then
     begin
       Fail('contents self-check failed: ' + Detail.Text);
       Exit;
