@@ -79,3 +79,42 @@ class ExtractionTextBridge(
     fun renderedSlice(renderedStart: Int, renderedEnd: Int): String? =
         document.slice(renderedStart, renderedEnd)
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  反方向：协议偏移 → 渲染偏移（阅读点恢复用）
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * Extractor 协议偏移（`stripTags(html)` 的码点下标）→ 原 HTML 下标。
+ *
+ * 与 [Extractor.rawCharOffsetOfHtmlIndex] 严格互逆：只跳过 `<...>`，实体按**原文**
+ * 逐字符计数（不展开），因此 `"a&amp;b"` 里协议偏移 2 落在 `'m'` 上而不是解码后的 `&`。
+ */
+fun protocolOffsetToHtmlIndex(html: String, protocolOffset: Int): Int {
+    if (protocolOffset <= 0 || html.isEmpty()) return 0
+    var vis = 0
+    var i = 0
+    while (i < html.length) {
+        if (html[i] == '<') {
+            val te = com.supermemo.reader.findTagEnd(html, i)
+            if (te > 0) { i = te + 1; continue }
+        }
+        if (vis == protocolOffset) return i
+        i += Character.charCount(html.codePointAt(i))
+        vis++
+    }
+    return html.length
+}
+
+/**
+ * 协议偏移 → **渲染口径**偏移（[HtmlDocument.text] 的 UTF-16 下标）。
+ *
+ * 阅读点存的是协议偏移（`ReadPointStart`：正文纯文本码点，CRLF 参与计数）；
+ * 要在 Compose 里恢复光标/选区，需要渲染文本坐标 —— 这里经 HTML 下标中转，
+ * 与读取选区时（[ExtractionTextBridge.selection]）完全同一套映射的反方向。
+ * 越界返回渲染文本长度。
+ */
+fun protocolOffsetToRendered(html: String, document: HtmlDocument, protocolOffset: Int): Int {
+    val htmlIndex = protocolOffsetToHtmlIndex(html, protocolOffset)
+    return document.charIndexOfHtml(htmlIndex)
+}

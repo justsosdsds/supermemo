@@ -243,8 +243,8 @@ fun KnowledgeTabs(
     modifier: Modifier = Modifier,
     initialTab: Int = 0
 ) {
-    var tab by remember { mutableStateOf(initialTab.coerceIn(0, 2)) }
-    val titles = listOf("引用", "链接", "概念")
+    var tab by remember { mutableStateOf(initialTab.coerceIn(0, 3)) }
+    val titles = listOf("引用", "链接", "概念", "链接参数")
 
     Column(modifier.fillMaxHeight().background(AppTheme.colors.surface)) {
         TabRow(
@@ -270,7 +270,8 @@ fun KnowledgeTabs(
             when (tab) {
                 0 -> ReferencePanel(controller)
                 1 -> LinkPanel(controller)
-                else -> ConceptPanel(controller)
+                2 -> ConceptPanel(controller)
+                else -> LinkParamPanel(controller)
             }
         }
     }

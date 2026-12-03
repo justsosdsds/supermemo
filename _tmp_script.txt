@@ -1,0 +1,507 @@
+﻿egin
+    Result := ScriptAutoText;
+    ScriptAutoText := '';
+  end
+  else
+  begin
+    Result := Copy(ScriptAutoText, 1, p - 1);
+    ScriptAutoText := Copy(ScriptAutoText, p + 1, MaxInt);
+  end;
+end;
+
+procedure TScriptEditor.InsertAtCaret(const AText: RawByteString);
+var
+  s, line: string;
+  p, q: Integer;
+  needsLeadingBreak, needsTrailingBreak: Boolean;
+  insText: string;
+begin
+  s := Memo1.Lines.Text;
+  p := Memo1.SelStart;
+  if p > Length(s) then
+    p := Length(s);
+  line := string(AText);
+  { 光标不在行首就先把命令断到下一行 }
+  q := p;
+  while (q > 0) and (s[q] <> CR) and (s[q] <> LF) do
+    Dec(q);
+  needsLeadingBreak := (q <> p) and (p > 0);
+  needsTrailingBreak := True;
+  { 选中了文本就替换选区 }
+  if Memo1.SelLength > 0 then
+  begin
+    Memo1.SelText := line;
+  end
+  else
+  begin
+    if needsLeadingBreak then
+      insText := CR + LF + line
+    else
+      insText := line;
+    if needsTrailingBreak then
+      insText := insText + CR + LF;
+    Memo1.SelText := insText;
+  end;
+  FDirty := True;
+  UpdateCaption;
+  if Memo1.CanFocus then
+    if Self.Visible and Memo1.CanFocus then
+    Memo1.SetFocus;
+end;
+
+procedure TScriptEditor.InsertCommand(const ACommand, AArgHint,
+  AArgDefault: string; ANeedArg: Boolean);
+var
+  arg: string;
+  line: string;
+begin
+  arg := '';
+  if ANeedArg then
+  begin
+    if ScriptAutoText <> '' then
+      arg := NextAutoArg(AArgDefault)
+    else
+    begin
+      arg := AArgDefault;
+      if not InputQuery(ACommand, AArgHint, arg) then
+        Exit;
+    end;
+    arg := Trim(arg);
+    if arg = '' then
+      Exit;
+    line := ACommand + ' ' + arg;
+  end
+  else
+    line := ACommand;
+  InsertAtCaret(RawByteString(line));
+end;
+
+procedure TScriptEditor.CommandNoArg(Sender: TObject; const AHandler,
+  ACommand: string);
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, AHandler);
+    Exit;
+  end;
+  InsertCommand(ACommand, '', '', False);
+  WiredAction(Sender, AHandler);
+end;
+
+{ ------------------------------------------------------------------ 生命周期 }
+
+procedure TScriptEditor.FormCreate(Sender: TObject);
+begin
+  { 真正改编辑器控件属性：等宽字体、10 号、不自动换行 }
+  Memo1.Font.Name := 'Courier New';
+  Memo1.Font.Size := 10;
+  Memo1.Font.Style := [];
+  Memo1.WordWrap := False;
+  Memo1.ScrollBars := ssBoth;
+  Memo1.Color := clWhite;
+  FMember := 0;
+  FDirty := False;
+  FRoot := ResolveRoot;
+  LoadScript;
+  UpdateCaption;
+  WiredAction(Sender, 'FormCreate');
+end;
+
+procedure TScriptEditor.FormShow(Sender: TObject);
+begin
+  { 菜单路径会先经过 smactions.PopulateForm，它会往第一个 TMemo 里填
+    集合树。脚本编辑器里那是不对的，所以显示时（未修改过）重新从
+    registry\Script.* 读一遍，把填充内容顶掉。 }
+  if not FDirty then
+    LoadScript
+  else
+    UpdateCaption;
+  if Self.Visible and Memo1.CanFocus then
+    Memo1.SetFocus;
+  WiredAction(Sender, 'FormShow');
+end;
+
+procedure TScriptEditor.CancelKeyDown(Sender: TObject; var AKey: Word;
+  AShift: TShiftState);
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'CancelKeyDown');
+    Exit;
+  end;
+  if AKey = VK_ESCAPE then
+  begin
+    if FDirty then
+      if MessageDlg('Discard changes?',
+        'The script has unsaved changes. Discard them?',
+        mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
+      begin
+        AKey := 0;
+        WiredAction(Sender, 'CancelKeyDown');
+        Exit;
+      end;
+    ModalResult := mrCancel;
+    Close;
+    AKey := 0;
+  end;
+  WiredAction(Sender, 'CancelKeyDown');
+end;
+
+procedure TScriptEditor.Memo1Change(Sender: TObject);
+begin
+  if FLoading then
+    Exit;
+  { PopulateForm 填 memo 时 SuppressActions > 0，那不是用户修改 }
+  if SuppressActions > 0 then
+    Exit;
+  FDirty := True;
+  UpdateCaption;
+  WiredAction(Sender, 'Memo1Change');
+end;
+
+procedure TScriptEditor.Memo1KeyDown(Sender: TObject; var AKey: Word;
+  AShift: TShiftState);
+var
+  e: string;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'Memo1KeyDown');
+    Exit;
+  end;
+  if (AKey = Ord('S')) and (ssCtrl in AShift) then
+  begin
+    if SaveScript(e) then
+      UpdateInstructionsStatus
+    else
+      MessageDlg('Script Editor', 'Save failed:' + CR + LF + e, mtError, [mbOK], 0);
+    AKey := 0;
+  end
+  else if (AKey = VK_RETURN) and (ssCtrl in AShift) then
+  begin
+    OKClick(Sender);
+    AKey := 0;
+  end
+  else if AKey = VK_TAB then
+  begin
+    Memo1.SelText := '  ';
+    AKey := 0;
+  end
+  else if AKey = VK_F1 then
+  begin
+    ShowEditorHelp;
+    AKey := 0;
+  end;
+  WiredAction(Sender, 'Memo1KeyDown');
+end;
+
+procedure TScriptEditor.OKClick(Sender: TObject);
+var
+  e: string;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'OKClick');
+    Exit;
+  end;
+  if FDirty or (FMember = 0) then
+    if not SaveScript(e) then
+    begin
+      MessageDlg('Script Editor', 'Save failed:' + CR + LF + e, mtError, [mbOK], 0);
+      WiredAction(Sender, 'OKClick');
+      Exit;
+    end;
+  ModalResult := mrOk;
+  Close;
+  WiredAction(Sender, 'OKClick');
+end;
+
+procedure TScriptEditor.SaveBtnClick(Sender: TObject);
+var
+  e: string;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'SaveBtnClick');
+    Exit;
+  end;
+  if SaveScript(e) then
+    UpdateInstructionsStatus
+  else
+    MessageDlg('Script Editor', 'Save failed:' + CR + LF + e, mtError, [mbOK], 0);
+  WiredAction(Sender, 'SaveBtnClick');
+end;
+
+procedure TScriptEditor.CloneClick(Sender: TObject);
+var
+  e: string;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'CloneClick');
+    Exit;
+  end;
+  if CloneScript(e) then
+    UpdateInstructionsStatus
+  else
+    MessageDlg('Script Editor', 'Clone failed:' + CR + LF + e, mtError, [mbOK], 0);
+  WiredAction(Sender, 'CloneClick');
+end;
+
+{ ------------------------------------------------------------------ 状态 / 帮助 }
+
+procedure TScriptEditor.UpdateInstructionsStatus;
+begin
+  UpdateCaption;
+  Hint := Format('Saved to registry\Script.* as member #%d', [FMember]);
+end;
+
+procedure TScriptEditor.ShowEditorHelp;
+begin
+  MessageDlg('Script Editor',
+    'Scripts are stored as members of the registry family registry\Script.* ' +
+    '(.mem/.rtx/.lst/.ptr), the same 30-byte record layout as the Text family.' + CR + LF +
+    CR + LF +
+    'Save / OK  writes the current text into the registry (two-phase commit).' + CR + LF +
+    'Clone     creates a NEW member and switches the editor to it.' + CR + LF +
+    'Right-click inserts a script command template at the cursor; commands that ' +
+    'need a value ask for it first.' + CR + LF +
+    'Ctrl+S saves, Ctrl+Enter = OK, Tab inserts two spaces.' + CR + LF +
+    CR + LF +
+    'Limitations of this reconstruction:' + CR + LF +
+    '  - scripts are edited and stored, but NOT executed (no script interpreter);' + CR + LF +
+    '  - TMemo has no syntax highlighting, so only the font is set.',
+    mtInformation, [mbOK], 0);
+end;
+
+{ ------------------------------------------------------------------ 命令菜单 }
+
+procedure TScriptEditor.MIElementClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIElementClick'); Exit; end;
+  InsertCommand('Element', 'Element slot to jump to (1-based):', '1', True);
+  WiredAction(Sender, 'MIElementClick');
+end;
+
+procedure TScriptEditor.MIGotoClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIGotoClick'); Exit; end;
+  InsertCommand('Goto', 'Label to jump to:', 'label1', True);
+  WiredAction(Sender, 'MIGotoClick');
+end;
+
+procedure TScriptEditor.MILabelClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MILabelClick'); Exit; end;
+  InsertCommand('Label', 'Label name:', 'label1', True);
+  WiredAction(Sender, 'MILabelClick');
+end;
+
+procedure TScriptEditor.MIMessageClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIMessageClick'); Exit; end;
+  InsertCommand('Message', 'Message text:', 'hello', True);
+  WiredAction(Sender, 'MIMessageClick');
+end;
+
+procedure TScriptEditor.MIMailtoClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIMailtoClick'); Exit; end;
+  InsertCommand('Mailto', 'E-mail address:', 'user@example.com', True);
+  WiredAction(Sender, 'MIMailtoClick');
+end;
+
+procedure TScriptEditor.MIURLClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIURLClick'); Exit; end;
+  InsertCommand('URL', 'Web address:', 'https://', True);
+  WiredAction(Sender, 'MIURLClick');
+end;
+
+procedure TScriptEditor.MIDismissClick(Sender: TObject);
+begin
+  CommandNoArg(Sender, 'MIDismissClick', 'Dismiss');
+end;
+
+procedure TScriptEditor.MILearnClick(Sender: TObject);
+begin
+  CommandNoArg(Sender, 'MILearnClick', 'Learn');
+end;
+
+procedure TScriptEditor.MIFrameClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIFrameClick'); Exit; end;
+  InsertCommand('Frame', 'Animation frame number:', '1', True);
+  WiredAction(Sender, 'MIFrameClick');
+end;
+
+procedure TScriptEditor.MIPlayClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIPlayClick'); Exit; end;
+  InsertCommand('Play', 'Component number to play:', '1', True);
+  WiredAction(Sender, 'MIPlayClick');
+end;
+
+procedure TScriptEditor.MIStartClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIStartClick'); Exit; end;
+  InsertCommand('Start', 'Component number to start:', '1', True);
+  WiredAction(Sender, 'MIStartClick');
+end;
+
+procedure TScriptEditor.MIStopClick(Sender: TObject);
+begin
+  CommandNoArg(Sender, 'MIStopClick', 'Stop');
+end;
+
+procedure TScriptEditor.MIUPlayClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIUPlayClick'); Exit; end;
+  InsertCommand('UPlay', 'Component number for the user recording:', '1', True);
+  WiredAction(Sender, 'MIUPlayClick');
+end;
+
+procedure TScriptEditor.MIWaitClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIWaitClick'); Exit; end;
+  InsertCommand('Wait', 'Milliseconds to wait:', '1000', True);
+  WiredAction(Sender, 'MIWaitClick');
+end;
+
+procedure TScriptEditor.MIWaitFrameClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIWaitFrameClick'); Exit; end;
+  InsertCommand('WaitFrame', 'Frame/sample to wait for:', '1', True);
+  WiredAction(Sender, 'MIWaitFrameClick');
+end;
+
+procedure TScriptEditor.MIDisplayClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIDisplayClick'); Exit; end;
+  InsertCommand('Display', 'Component and image file (e.g. "1 pic.jpg"):',
+    '1', True);
+  WiredAction(Sender, 'MIDisplayClick');
+end;
+
+procedure TScriptEditor.MIFontClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIFontClick'); Exit; end;
+  InsertCommand('Font', 'Registry font member number:', '1', True);
+  WiredAction(Sender, 'MIFontClick');
+end;
+
+procedure TScriptEditor.MIHideClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIHideClick'); Exit; end;
+  InsertCommand('Hide', 'Component number to hide:', '1', True);
+  WiredAction(Sender, 'MIHideClick');
+end;
+
+procedure TScriptEditor.MIMoveClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIMoveClick'); Exit; end;
+  InsertCommand('Move', 'Component and geometry (comp left top width height):',
+    '1 0 0 100 100', True);
+  WiredAction(Sender, 'MIMoveClick');
+end;
+
+procedure TScriptEditor.MIShowClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIShowClick'); Exit; end;
+  InsertCommand('Show', 'Component number to show:', '1', True);
+  WiredAction(Sender, 'MIShowClick');
+end;
+
+procedure TScriptEditor.MITextOutClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MITextOutClick'); Exit; end;
+  InsertCommand('TextOut', 'Component and text (comp text):', '1 text', True);
+  WiredAction(Sender, 'MITextOutClick');
+end;
+
+procedure TScriptEditor.MIToggleClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIToggleClick'); Exit; end;
+  InsertCommand('Toggle', 'Component number to toggle:', '1', True);
+  WiredAction(Sender, 'MIToggleClick');
+end;
+
+procedure TScriptEditor.MITranslateClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MITranslateClick'); Exit; end;
+  InsertCommand('Translate', 'Text component number:', '1', True);
+  WiredAction(Sender, 'MITranslateClick');
+end;
+
+procedure TScriptEditor.MILevelClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MILevelClick'); Exit; end;
+  InsertCommand('Level', 'Program level (beginner/basic/middle/professional):',
+    'middle', True);
+  WiredAction(Sender, 'MILevelClick');
+end;
+
+procedure TScriptEditor.MIModeClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIModeClick'); Exit; end;
+  InsertCommand('Mode', 'Access mode (read-only/learn/full access):',
+    'full access', True);
+  WiredAction(Sender, 'MIModeClick');
+end;
+
+procedure TScriptEditor.MIStatusClick(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'MIStatusClick'); Exit; end;
+  InsertCommand('Status', 'Show status bar? (0/1):', '1', True);
+  WiredAction(Sender, 'MIStatusClick');
+end;
+
+procedure TScriptEditor.MITipsClick(Sender: TObject);
+begin
+  CommandNoArg(Sender, 'MITipsClick', 'Tips');
+end;
+
+procedure TScriptEditor.MIDragMatchMClick(Sender: TObject);
+begin
+  CommandNoArg(Sender, 'MIDragMatchMClick', 'DragMatchM');
+end;
+
+procedure TScriptEditor.MIDragMatchSClick(Sender: TObject);
+begin
+  CommandNoArg(Sender, 'MIDragMatchSClick', 'DragMatchS');
+end;
+
+procedure TScriptEditor.MIDragTextModeClick(Sender: TObject);
+begin
+  CommandNoArg(Sender, 'MIDragTextModeClick', 'DragTextMode');
+end;
+
+procedure TScriptEditor.MIHitTestClick(Sender: TObject);
+begin
+  CommandNoArg(Sender, 'MIHitTestClick', 'HitTest');
+end;
+
+procedure TScriptEditor.WaitGrade1Click(Sender: TObject);
+begin
+  CommandNoArg(Sender, 'WaitGrade1Click', 'WaitGrade');
+end;
+
+procedure TScriptEditor.Comment1Click(Sender: TObject);
+begin
+  if SuppressActions > 0 then begin WiredAction(Sender, 'Comment1Click'); Exit; end;
+  InsertCommand(';', 'Comment text:', 'comment', True);
+  WiredAction(Sender, 'Comment1Click');
+end;
+
+function TScriptEditor.InsertCommandLine(const ACommand: string): Boolean;
+begin
+  InsertAtCaret(RawByteString(ACommand));
+  Result := True;
+end;
+
+initialization
+  if GetClass('TScriptEditor') = nil then
+    RegisterClass(TScriptEditor);
+
+end.
+

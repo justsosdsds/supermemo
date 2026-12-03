@@ -77,10 +77,12 @@ fun BrowserScreen(
     val revision = controller.revision
     val dueSlots = controller.dueSlots
 
-    var filter by remember { mutableStateOf(BrowserFilter.ALL) }
-    var sort by remember { mutableStateOf(BrowserSort.SLOT) }
-    var descending by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    // 筛选/排序状态放在 [BrowserState]（查找/可视化浏览器共用同一份，
+    // 见 BrowserState.kt 的说明）。这里只是把这几个字段绑到共享状态上。
+    var filter by BrowserState.filterState
+    var sort by BrowserState.sortState
+    var descending by BrowserState.descendingState
+    var query by BrowserState.queryState
     var sortMenuOpen by remember { mutableStateOf(false) }
 
     val allRows: List<ElementView> = remember(revision, reader) {

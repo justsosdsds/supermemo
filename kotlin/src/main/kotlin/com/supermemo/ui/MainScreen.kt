@@ -207,7 +207,12 @@ fun MainScreen(controller: AppController, window: Component? = null) {
                                         ReaderHost(
                                             html = controller.bodyHtml,
                                             modifier = Modifier.fillMaxSize(),
-                                            callbacks = rememberReaderCallbacks(controller)
+                                            callbacks = rememberReaderCallbacks(controller),
+                                            slot = controller.currentSlot,
+                                            collectionRoot = controller.collectionPath,
+                                            writer = controller.writer,
+                                            title = controller.element?.title.orEmpty(),
+                                            subtitle = controller.collectionName
                                         )
                                         SelectionToolbar(
                                             controller = controller,

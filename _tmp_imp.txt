@@ -1,0 +1,251 @@
+﻿============================== uImportTXTDlg :: function ParseRecords (idx 1775 )
+function ParseRecords(const AText: string; AList: TStringList): Integer;
+    function ImportRecords(AList: TStringList; out AMessage: string): Boolean;
+    function ApplyRegistryTemplate(const ARoot: string;
+      const ASlots: array of Integer): string;
+  private
+    FLoaded: Boolean;
+    FLastCreated: Integer;
+    FLastMessage: string;
+  public
+    { 验证脚手架：最近一次导入建了几个元素、以及对话框拿到的文件 }
+    function LastCreated: Integer;
+    function LastMessage: string;
+    function CurrentFile: string;
+  end;
+
+var
+  ImportTXTDlg: TImportTXTDlg;
+
+implementation
+
+uses
+  IniFiles, smsettings, smcollection, smbatchimp, smelwindtmpl;
+
+{$R *.lfm}
+
+const
+  IMP_SECTION = 'ImportTXT';
+
+{ UTF-8 合法性检查（自己实现，避免依赖 LazUTF8 的版本差异）。 }
+function IsValidUtf8(const S: RawByteString): Boolean;
+var
+  i, n, follow, cp: Integer;
+  b: Byte;
+begin
+  Result := False;
+  i := 1;
+  n := Length(S);
+  while i <= n do
+  begin
+    b := Byte(S[i]);
+    if b < $80 then
+    begin
+      Inc(i);
+      Continue;
+    end;
+    if (b and $E0) = $C0 then
+    begin
+      follow := 1;
+      cp := b and $1F;
+    end
+    else if (b and $F0) = $E0 then
+    begin
+      follow := 2;
+      cp := b and $0F;
+    end
+    else if (b and $F8) = $F0 then
+    begin
+      follow := 3;
+      cp := b and $07;
+    end
+    else
+      Exit;
+    if i + follow > n then
+      Exit;
+    while follow > 0 do
+    begin
+      Inc(i);
+      b := Byte(S[i]);
+      if (b and $C0) <> $80 then
+        Exit;
+      cp := (cp shl 6) or (b and $3F);
+      Dec(follow);
+    end;
+    { 过长编码 / 代理区 都不算合法 UTF-8 }
+    if (cp > $10FFFF) or ((cp >= $D800) and (cp <= $DFFF)) then
+      Exit;
+    Inc(i);
+  end;
+  Result := True;
+end;
+
+function FileSizeOfPath(const AFile: string): Int64;
+var
+  fs: TFileStream;
+begin
+  Result := 0;
+  if not FileExists(AFile) then
+    Exit;
+  try
+    fs := TFileStream.Create(AFile, fmOpenRead or fmShareDenyWrite);
+    try
+      Result := fs.Size;
+    finally
+      fs.Free;
+    end;
+  except
+    Result := 0;
+  end;
+end;
+
+procedure TImportTXTDlg.WiredAction(Sender: TObject; const AHandler: string);
+begin
+  Inc(SuppressActions);
+  try
+    DispatchAction(Sender, AHandler);
+  finally
+    Dec(SuppressActions);
+  end;
+end;
+
+procedure TImportTXTDlg.LoadChoices;
+var
+  ini: TIniFile;
+begin
+  FLoaded := True;
+  try
+    ini := TIniFile.Create(SettingsFilePath);
+    try
+      QAChoiceGroup.ItemIndex := ini.ReadInteger(IMP_SECTION, 'QATemplate',
+        QAChoiceGroup.ItemIndex);
+      MCTChoiceGroup.ItemIndex := ini.ReadInteger(IMP_SECTION, 'MCTTemplate',
+        MCTChoiceGroup.ItemIndex);
+      DecodeUTFBox.Checked := ini.ReadBool(IMP_SECTION, 'DecodeUTF8',
+        DecodeUTFBox.Checked);
+    finally
+      ini.Free;
+    end;
+  except
+    on E: Exception do
+      LogLine('importtxt: ini read failed: ' + E.Message);
+  end;
+  if (QAChoiceGroup.ItemIndex < 0) or (QAChoiceGroup.ItemIndex >= QAChoiceGroup.Items.Count) then
+    QAChoiceGroup.ItemIndex := 0;
+  if (MCTChoiceGroup.ItemIndex < 0) or (MCTChoiceGroup.ItemIndex >= MCTChoiceGroup.Items.Count) then
+    MCTChoiceGroup.ItemIndex := 0;
+end;
+
+procedure TImportTXTDlg.SaveChoices;
+var
+  ini: TIniFile;
+begin
+  try
+    ini := TIniFile.Create(SettingsFilePath);
+    try
+      ini.WriteInteger(I
+
+============================== uImportTXTDlg :: procedure TImportTXTDlg.OKBtnClick (idx 14586 )
+procedure TImportTXTDlg.OKBtnClick(Sender: TObject);
+var
+  fn: string;
+  raw: TBytes;
+  content: string;
+  recs: TStringList;
+  msg: string;
+  fs: TFileStream;
+begin
+  if SuppressActions > 0 then
+  begin
+    WiredAction(Sender, 'OKBtnClick');
+    Exit;
+  end;
+  fn := Trim(Edit1.Text);
+  if (fn = '') or (not FileExists(fn)) then
+  begin
+    MessageDlg('Import Text', 'Choose an existing file first.', mtWarning, [mbOK], 0);
+    WiredAction(Sender, 'OKBtnClick');
+    Exit;
+  end;
+  try
+    fs := TFileStream.Create(fn, fmOpenRead or fmShareDenyWrite);
+    try
+      SetLength(raw, fs.Size);
+      if fs.Size > 0 then
+        fs.ReadBuffer(raw[0], fs.Size);
+    finally
+      fs.Free;
+    end;
+  except
+    on E: Exception do
+    begin
+      MessageDlg('Import Text', 'Cannot read the file:' + LineEnding + fn +
+        LineEnding + E.Message, mtError, [mbOK], 0);
+      WiredAction(Sender, 'OKBtnClick');
+      Exit;
+    end;
+  end;
+
+  content := '';
+  if Length(raw) > 0 then
+    SetString(content, PAnsiChar(@raw[0]), Length(raw));
+  if content = '' then
+  begin
+    MessageDlg('Import Text', 'The file is empty.', mtWarning, [mbOK], 0);
+    WiredAction(Sender, 'OKBtnClick');
+    Exit;
+  end;
+  if DecodeUTFBox.Checked and not IsValidUtf8(content) then
+  begin
+    MessageDlg('Import Text', 'Decode UTF-8 is checked but the file is not valid UTF-8.'
+      + LineEnding + 'Uncheck it, or convert the file first.', mtError, [mbOK], 0);
+    WiredAction(Sender, 'OKBtnClick');
+    Exit;
+  end;
+
+  recs := TStringList.Create;
+  try
+    ParseRecords(content, recs);
+    if ImportRecords(recs, msg) then
+    begin
+      FLastMessage := msg;
+      SaveChoices;
+      MessageDlg('Import Text', msg, mtInformation, [mbOK], 0);
+      ModalResult := mrOk;
+    end
+    else
+    begin
+      FLastMessage := msg;
+      MessageDlg('Import Text', 'Nothing was imported:' + LineEnding + msg,
+        mtError, [mbOK], 0);
+    end;
+  finally
+    recs.Free;
+  end;
+  SyncState;
+  WiredAction(Sender, 'OKBtnClick');
+end;
+
+function TImportTXTDlg.LastCreated: Integer;
+begin
+  Result := FLastCreated;
+end;
+
+function TImportTXTDlg.LastMessage: string;
+begin
+  Result := FLastMessage;
+end;
+
+function TImportTXTDlg.CurrentFile: string;
+begin
+  Result := Trim(Edit1.Text);
+end;
+
+initialization
+  if GetClass('TImportTXTDlg') = nil then
+    RegisterClass(TImportTXTDlg);
+
+end.
+
+============================== uImportMailDlg :: function ParseMailFile (idx -1 )
+============================== uImportMailDlg :: procedure TImportMailDlg.ImportOne (idx -1 )
