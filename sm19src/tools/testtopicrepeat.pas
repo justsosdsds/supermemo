@@ -222,6 +222,27 @@ begin
     Result := IntToStr(AValue);
 end;
 
+{ 该记录的 `+20`（TDateTime）落在集合的第几天（日号从 1 起，
+  第 0 天 = ElementInfo.dat 第 0 条记录的 +20）。
+  与元素记录 `+18` 应当相等 —— 那是「上次重复的日序号」。 }
+function DayIndexOf(const ARoot: string; const ARec: TBytes): Integer;
+var
+  data: TBytes;
+  d0, last: Double;
+begin
+  Result := 0;
+  data := ReadAll(ElementInfoPath(ARoot));
+  if Length(data) < 28 then
+    Exit;
+  Move(data[20], d0, 8);
+  if Length(ARec) < 28 then
+    Exit;
+  Move(ARec[20], last, 8);
+  if (d0 <= 0) or (last <= 0) then
+    Exit;
+  Result := Trunc(last) - Trunc(d0) + 1;
+end;
+
 function WordAt(const R: TBytes; AOff: Integer): Word;
 begin
   Move(R[AOff], Result, 2);
@@ -827,7 +848,14 @@ begin
       DONE_DIFFS, why));
   Rep.Check('Done: +1 status byte = 2 (retired, original Done marker)',
     IntToStr(after[1]), after[1] = 2);
-  Rep.Check('Done: +18 action byte = 10', IntToStr(after[18]), after[18] = 10);
+  { 2026-12-03 纠正：`+18` **不是动作码 10**，而是「上次重复的日序号」。
+    复核：EXTEST 的 10 个活元素上 `+18 == dayIndex(+20)` 逐一相等
+    （根 slot1 没重复过，所以是 0）。
+    原版那次 Done 实验看到 1 -> 10，最可能是那天正好是第 10 天。
+    所以这里改成断言不变量，而不是钉死数字 10。 }
+  Rep.Check('Done: +18 == day index of +20 (last repetition day)',
+    Format('+18=%d dayIndex=%d', [after[18], DayIndexOf(Root, after)]),
+    after[18] = DayIndexOf(Root, after));
 
   Rep.Check('Done: history grew by one record',
     Format('%d -> %d', [histBefore, histAfter]), histAfter = histBefore + 1);

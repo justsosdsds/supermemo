@@ -122,7 +122,22 @@ const
   LRN_EI_STATUS      = 1;
   LRN_EI_ACTION      = 18;
   LRN_STATUS_RETIRED = 2;
-  LRN_TOPIC_ACTION   = 10;
+  { ★ 2026-12-03 纠正（另一个 agent 的独立发现 + 我的复核）：
+    `+18` **不是「动作码」，而是「上次重复的日序号」**（日号从 1 起，
+    第 0 天 = ElementInfo.dat 第 0 条记录的 +20）。
+
+    复核证据：EXTEST 的 10 个活元素上 `+18 == dayIndex(+20)` **逐一相等**
+    （slot1 是根、没有重复过，所以是 0）。
+
+    之前 P9 把它当成动作码、Done 时硬写 10 —— 那会让
+    我们自己 Done 过的元素出现 `+18 = 10` 而日号是 1 或 7 的**矛盾状态**
+    （在 C:\sm19probe\P0A_* / P0B_* 的副本里能直接看到，28 个）。
+
+    原版那次 Done 实验里看到 `+18: 1 -> 10`，最可能的解释是
+    **Done 那天正好是第 10 天**、且 Done 同时更新了 +18（与 +20 一致）。
+    在拿到反向证据之前，这里按不变量实现：`+18 := dayIndex(+20)`。 }
+  LRN_TOPIC_ACTION   = 10;   { 旧名保留，只用于「历史里的 Topic 重复码」，
+                               不要再拿它去写元素记录的 +18 }
 
   { 学习菜单动作名（LearnAction 的 AAction 参数） }
   LRN_ACT_REPEAT       = 'repeat';        { MIForceRepetition / ForceRepetitionBtn }
@@ -1722,6 +1737,7 @@ var
   info: TSMSchedInfo;
   err, rp: string;
   oldReps, oldIv, npos, pos, total, histIndex: Integer;
+  dIdx: Integer;
   afBytes: TBytes;
 begin
   Result := False;
@@ -1748,12 +1764,23 @@ begin
     rec := WriteSchedInfo(rec, info);
     LrnClearRatio(rec);
     LrnPut6(rec, SM_AF_OFFSET, afBytes);
-    { P9：原版 Done 的退役标记。2026-12-03 用原版两轮 Done（I1/E6）的
-      118 字节逐字节 diff 定死：+1 = 1 -> 2、+18 = 1 -> 10。
-      这就是「重建队列时 Done 过的文章不再出现」的判据（另一重是
-      repetitions.dat[slot-1] = 0，由 LrnCommitWithHistory 同事务写入）。 }
+    { P9：Done 的退役标记（2026-12-03 实测：原版 Done 后 `+1` 从 1 变 2）。
+      这是「重建队列时 Done 过的文章不再出现」的判据
+      （另一重是 repetitions.dat[slot-1] = 0，由 LrnCommitWithHistory 同事务写入）。
+
+      `+18` 是**上次重复的日序号**，不是动作码 —— 见 LRN_TOPIC_ACTION 旁的说明。
+      这里按不变量写 `dayIndex(+20)`；Done 不改 +20，所以它通常保持原值。 }
     rec[LRN_EI_STATUS] := LRN_STATUS_RETIRED;
-    rec[LRN_EI_ACTION] := LRN_TOPIC_ACTION;
+    { 注意两套约定不同：
+      · smderived.DerivedDayIndexOf 与 workload.dat 是 **0 基**（第 0 天 = 首日）
+      · 元素记录 `+18` 是 **1 基**（首日 = 1；EXTEST 的 10 个活元素上逐一对上）
+      所以这里要 +1。 }
+    dIdx := smderived.DerivedDayIndexOf(AColl, info.Created) + 1;
+    if dIdx > 0 then
+    begin
+      rec[LRN_EI_ACTION] := Byte(dIdx and $FF);
+      rec[LRN_EI_ACTION + 1] := Byte((dIdx shr 8) and $FF);
+    end;
   except
     on E: Exception do
     begin

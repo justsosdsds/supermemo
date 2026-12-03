@@ -300,6 +300,13 @@ function AutoPostpone(ACollection: TSMCollection; out Affected: Integer;
 
 implementation
 
+{ B3（研究任务）：新的 Auto-postpone 入口在 smautopostpone 单元
+  （apmOriginal = 原版公式对照，apmFsrs = FSRS 负载调平）。
+  这里只**引用**它，让主工程（sm19.lpi）也编译并链接该单元；
+  本单元 AutoPostpone 的行为一个字都没动（72 + 57 项回归仍锁着它）。 }
+uses
+  smautopostpone;
+
 { ────────────────────────────── 小工具 ─────────────────────────────────── }
 
 function ReadWholeFile(const APath: string; out Data: TBytes): Boolean;
