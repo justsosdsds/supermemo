@@ -429,8 +429,9 @@ begin
   Result := Round(raw);
   if Result < 1 then
     Result := 1;
-  if Result > 36500 then
-    Result := 36500;
+  { 与 smrealfactor.SM_TOPIC_INTERVAL_MAX 保持一致（实测最大 44603，取 44600） }
+  if Result > 44600 then
+    Result := 44600;
 end;
 
 { ═══════════════════════════════════════════ §1 连续 6 次重复 ═══════════ }

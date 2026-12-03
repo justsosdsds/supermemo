@@ -86,7 +86,7 @@ function NextAF(AAF: Double; AGrade: Integer): Double;
 
 { 名次间间隔（整数天）。
   AGrade = Bad 时恒为 1；
-  否则 ceil(AOldInterval * AAfBefore)，并夹到 [1, 36500]。
+  否则 ceil(AOldInterval * AAfBefore)，并夹到 [1, SM_TOPIC_INTERVAL_MAX]。
   AAfBefore 是这次复习之前的 AF（不是更新后的）。 }
 function NominalInterval(AOldInterval: Integer; AAfBefore: Double;
   AGrade: Integer): Integer;
@@ -109,7 +109,49 @@ const
     我们之前没有上界，AF=200 会算出 227 再被 EncodeAF 夹到 6.0 附近但路径不同。 }
   SM_TOPIC_AF_MAX = 6.0;
 
-{ Topic 间隔：Round(AOldInterval * AAfBefore) + 扰动，夹到 [1, 36500]。
+  { ★ 2026-12-03 实测题：Topic interval 的上界
+
+    原来的 `36500` 是**我们自己编的**，没有任何实测依据；
+    原版镜像里根本没有这个常量。
+
+    研究任务 A3（17 个样本，用运行时补丁把日号推到 32767 让大 interval 进队列）
+    实测结果【实测】：
+        old=10000 AF=1.5 -> 14982 / 15012 / 15040   线性，正常
+        old=15000 AF=1.5 -> 22488
+        old=20000 AF=1.5 -> 30026
+        old=25000 AF=1.5 -> 37478
+        old=30000 AF=1.5 -> 44521   <- 开始夹取
+        old=32766 AF=1.5/1.8/2.0/2.05/2.2/4.0/6.0
+             预期 49149/58979/65532/67170/72085/131064/196596
+             实测 44528/44542/44533/44503/44544/44551/44500
+    17 个样本 min 44437 / max 44603，与 AF(1.5~6)、old(30000 vs 32766)、
+    日号(20012 vs 32767) 几乎无关
+    ⇒ 这是对**结果**的静默夹取，不是 u16 的 65535（根本到不了），
+      不是回绕，也不是报错。
+
+    ⚠ 未解：夹取点的精确值。
+      静态侧在 `float32 @0x943f64` 找到一个 43800 常量，`FUN_00943c5c @0x943ec1`
+      用它做上限 clamp；另有 `int32 0xAB18`(=43800) 在 0x9d49f7 写进对象 +0x3fc
+      当 Max 用（那是输入范围对象）。
+      但实测夹取点 ≈44,500，与 43,800 差约 700 天，两者关系**尚未定死**。
+      这里取**实测最大值 44603 略上取整 = 44600**：
+      · 取 44500 会把原版允许的 44521 / 44603 削掉，偏小
+      · 取 43800 与实测差 700 天，偏小更多
+      · 但必须说明：17 个样本的观测跨度是 **44437..44603（166 天）**，
+        如果真是「固定常量 + J（−2..+3）」，跨度只该有 5 天。
+        **166 天的跨度说明我们的夹取模型并不完整** ——
+        可能夹取作用在中间量（如 elapsed 或 raw）而不是最终结果，
+        也可能还有别的分支。所以这个 44600 只是「不要把合法值削掉」的上界，
+        不是对机制的定论。真要定死需要静态侧把 0x943f64 那个 float32 的
+        确值和 FUN_00943c5c 的完整数据流解出来。
+
+    另一个独立上限【实测】：**日号本身是 signed-16**
+      day=32767 能提交；day=32768 立刻失败（Range check error）
+      ⇒ 能重复到的 old ≤ 32766。这限制的是日号，**不是 interval** ——
+      所以别给 interval 加 32767 上限（原版确实能存 44.5k 的间隔）。 }
+  SM_TOPIC_INTERVAL_MAX = 44600;
+
+{ Topic 间隔：Round(AOldInterval * AAfBefore) + 扰动，夹到 [1, SM_TOPIC_INTERVAL_MAX]。
   AAfBefore 是本次重复**之前**的 AF。AJitter 带回实际加的扰动天数。 }
 function TopicNominalInterval(AOldInterval: Integer; AAfBefore: Double;
   out AJitter: Integer): Integer;
@@ -242,8 +284,8 @@ begin
 
   if Result < 1 then
     Result := 1;
-  if Result > 36500 then
-    Result := 36500;
+  if Result > SM_TOPIC_INTERVAL_MAX then
+    Result := SM_TOPIC_INTERVAL_MAX;
 end;
 
 { ======================= Topic 实现 ======================= }
@@ -284,8 +326,8 @@ begin
 
   if Result < 1 then
     Result := 1;
-  if Result > 36500 then
-    Result := 36500;
+  if Result > SM_TOPIC_INTERVAL_MAX then
+    Result := SM_TOPIC_INTERVAL_MAX;
 end;
 
 function TopicNextAF(AAF: Double; ARatio: Double): Double;
