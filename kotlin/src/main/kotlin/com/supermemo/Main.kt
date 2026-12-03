@@ -179,6 +179,14 @@ fun main(args: Array<String>) = application {
                     }
                 }
                 Separator()
+                Item("显示 FSRS 面板（右栏）") {
+                    if (controller.rightTab == com.supermemo.ui.RightTab.FSRS) {
+                        controller.rightTab = com.supermemo.ui.RightTab.PROPERTIES
+                    } else {
+                        controller.rightTab = com.supermemo.ui.RightTab.FSRS
+                    }
+                }
+                Separator()
                 Item("主题：跟随系统") { controller.setTheme(ThemeMode.SYSTEM) }
                 Item("主题：浅色") { controller.setTheme(ThemeMode.LIGHT) }
                 Item("主题：深色") { controller.setTheme(ThemeMode.DARK) }
@@ -228,6 +236,10 @@ fun main(args: Array<String>) = application {
                 }
                 Item("本地化…", enabled = controller.hasCollection) {
                     controller.localizationVisible = true
+                }
+                Separator()
+                Item("FSRS 记忆算法…", enabled = controller.hasCollection) {
+                    controller.fsrsPanelVisible = true
                 }
             }
 

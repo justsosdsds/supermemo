@@ -34,7 +34,7 @@ $g = "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.13-bin\5xuhj0ry160q40clula
 & powershell -NoProfile -ExecutionPolicy Bypass -File run-tests.ps1
 ```
 
-结果：**见 §8（测试结果）**。435 项基线未退化，`TreeOpsTest` 9 项全绿。
+结果：**474 passed / 0 failed**（基线 465 = 435 + fsrs-core 19 + fsrs-fit 11；`TreeOpsTest` 新增 9 项）。
 
 ---
 
@@ -214,13 +214,45 @@ object TreeClipboard {
 
 ## 7. 截图
 
-见 `C:\sm19probe\shots_kotlin\`（至少 `k_tree_menu.png`：右键菜单展开；另有子菜单/对话框截图）。
+目录：`C:\sm19probe\shots_kotlin\`
+
+| 文件 | 内容 |
+|---|---|
+| `k_tree_menu.png` | **右键菜单展开**（New / View / Rename / Copy / Paste / Delete / Move / Learn / Dismiss / Search / Concept / Export / Tools / Font / Process branch / Close） |
+| `k_tree_menu_new.png` | New ▶ 子菜单展开（Item / Topic / Add child / Insert sibling / Duplicate / Folder） |
+| `k_tree_new_topic.png` | 真点 New → Topic 后的结果：树里多出 `New topic`，状态栏 `New → Topic：槽位 13`，活元素 12→13 |
+| `k_tree_copy_raw.png` | Copy 真的执行：状态栏 `已复制 11 个元素` |
+| `k_tree_base.png` | 未开菜单的基线 |
+
+截图过程：用 `C:\sm19probe\capture_tree_menu.ps1` 启动 `com.supermemo.MainKt`（`SM_COLLECTION=C:\sm19probe\KT_MENU_SHOT_1`），
+`SetCursorPos + mouse_event` 在树行上发右键，再 `CopyFromScreen` 截主窗口。**不写 `C:\supermemo\systems\`**。
 
 ---
 
 ## 8. 测试结果
 
-（运行后回填）
+命令（同 §2）执行结果：
+
+```
+  PASS  data.Real48Test                                   10
+  ...
+  PASS  engine.FsrsTest                                   19
+  PASS  engine.FsrsFitTest                                11
+  PASS  engine.TreeOpsTest                                 9
+  ===== TOTAL: 474 passed / 0 failed =====
+```
+
+- 基线（lead 口径）：435 + fsrs-core 19 + fsrs-fit 11 = **465**
+- 本任务新增：**TreeOpsTest 9 项，全绿**
+- 合计 **474 passed / 0 failed**；`compileKotlin`、`compileTestKotlin` 均 BUILD SUCCESSFUL。
+- 运行日志：`C:\sm19probe\tree_tests.log`；编译日志：`C:\sm19probe\tree_compile5.log`、`tree_test_compile.log`。
+
+UI 运行时烟测（截图 `k_tree_new_topic.png` / `k_tree_copy_raw.png`）：
+- 右键 → New → Topic：新元素落盘，槽位 13，活元素 13，树刷新；
+- 右键 → Copy：状态栏 `已复制 11 个元素`（子树快照进 `TreeClipboard`）。
+
+> 注：截图时窗口四周的 8px 不可见边框/背景已裁掉。  
+> 子菜单第一版用 `localToRoot` 量行位置，Popup 在独立图层里拿到的是主窗口坐标，导致子菜单下漂一行；已改为**确定值**（卡片 4dp + 每行 25dp + 分隔线 7dp）+ `Modifier.offset`，截图与点击命中一致（`k_tree_new_topic.png` 就是点 New→Topic 的实拍）。
 
 ---
 

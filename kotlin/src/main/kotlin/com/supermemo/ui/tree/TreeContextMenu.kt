@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -109,8 +111,7 @@ fun TreeContextMenu(
     onDismiss: () -> Unit
 ) {
     var openIndex by remember { mutableStateOf(-1) }
-    var openTopPx by remember { mutableStateOf(0) }
-    val density = LocalDensity.current
+    var openTop by remember { mutableStateOf(4.dp) }
 
     Popup(
         popupPositionProvider = FixedPopupPosition(IntOffset(x, y)),
@@ -121,10 +122,18 @@ fun TreeContextMenu(
             MenuColumn(
                 items = items,
                 modifier = Modifier.width(238.dp).menuCard(),
-                onHoverItem = { index, top ->
+                onHoverItem = { index ->
                     if (index >= 0 && items.getOrNull(index)?.hasSubmenu == true) {
                         openIndex = index
-                        openTopPx = top
+                        // 行高固定 25dp；分隔线 + 7dp；卡片上下 padding 各 4dp。
+                        // 用确定值，不测量 localToRoot —— Popup 内容根在独立图层里，
+                        // localToRoot 会拿到主窗口坐标，导致子菜单往下漂一整行。
+                        var top = 4.dp
+                        for (i in 0 until index) {
+                            top += 25.dp
+                            if (items[i].separatorBefore) top += 7.dp
+                        }
+                        openTop = top
                     } else if (index >= 0) {
                         openIndex = -1
                     }
@@ -144,10 +153,10 @@ fun TreeContextMenu(
                 MenuColumn(
                     items = sub.children,
                     modifier = Modifier
-                        .padding(top = with(density) { openTopPx.toDp() })
+                        .offset(y = openTop)
                         .width(224.dp)
                         .menuCard(),
-                    onHoverItem = { _, _ -> },
+                    onHoverItem = { _ -> },
                     onActivate = { item ->
                         item.onClick?.invoke()
                         onDismiss()
@@ -168,7 +177,7 @@ private fun Modifier.menuCard(): Modifier = this
 private fun MenuColumn(
     items: List<ContextMenuItem>,
     modifier: Modifier,
-    onHoverItem: (index: Int, topPx: Int) -> Unit,
+    onHoverItem: (index: Int) -> Unit,
     onActivate: (ContextMenuItem) -> Unit
 ) {
     Column(modifier) {
@@ -186,7 +195,7 @@ private fun MenuColumn(
             if (item.label.isEmpty() && item.separatorBefore) return@forEachIndexed
             MenuRow(
                 item = item,
-                onHover = { top -> onHoverItem(index, top) },
+                onHover = { onHoverItem(index) },
                 onActivate = { onActivate(item) }
             )
         }
@@ -196,12 +205,11 @@ private fun MenuColumn(
 @Composable
 private fun MenuRow(
     item: ContextMenuItem,
-    onHover: (topPx: Int) -> Unit,
+    onHover: () -> Unit,
     onActivate: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    var topPx by remember { mutableStateOf(0) }
     val enabled = item.enabled
     val bg = when {
         hovered && enabled -> AppTheme.colors.hover
@@ -211,7 +219,6 @@ private fun MenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(25.dp)
-            .onGloballyPositioned { topPx = it.localToRoot(Offset.Zero).y.toInt() }
             .background(bg, RoundedCornerShape(4.dp))
             .hoverable(interaction)
             .clickable(enabled = enabled) { onActivate() }
@@ -242,8 +249,8 @@ private fun MenuRow(
             )
         }
     }
-    // 悬停时通知父级打开 / 关闭子菜单（行位置用于对齐）
-    androidx.compose.runtime.LaunchedEffect(hovered, topPx) {
-        if (hovered && enabled) onHover(topPx)
+    // 悬停时通知父级打开 / 关闭子菜单
+    androidx.compose.runtime.LaunchedEffect(hovered) {
+        if (hovered && enabled) onHover()
     }
 }
