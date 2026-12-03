@@ -184,6 +184,53 @@ fun main(args: Array<String>) = application {
                 Item("主题：深色") { controller.setTheme(ThemeMode.DARK) }
             }
 
+            Menu("工具") {
+                Item("返回上一个元素", enabled = controller.hasCollection) { controller.goBack() }
+                Item("前进", enabled = controller.hasCollection) { controller.goForward() }
+                Separator()
+                Item("仁慈重排…", enabled = controller.writer != null) {
+                    controller.mercyVisible = true
+                }
+                Item("学习模拟…", enabled = controller.hasCollection) {
+                    controller.learnSimVisible = true
+                }
+                Item("任务列表编辑…", enabled = controller.hasCollection) {
+                    controller.tasklistVisible = true
+                }
+                Item("计划参数…", enabled = controller.planner != null) {
+                    controller.planParamVisible = true
+                }
+                Separator()
+                Item("样式表编辑…", enabled = controller.hasCollection) {
+                    controller.stylesheetVisible = true
+                }
+                Item("命中区编辑…", enabled = controller.currentSlot > 0) {
+                    controller.hitEditorVisible = true
+                }
+                Item("拼写检查…", enabled = controller.currentSlot > 0) {
+                    controller.spellTargetText = controller.bodyHtml
+                    controller.spellVisible = true
+                }
+                Separator()
+                Item("知识库分析…", enabled = controller.hasCollection) {
+                    controller.analysisVisible = true
+                }
+                Item("脚本编辑器…", enabled = controller.hasCollection) {
+                    controller.scriptVisible = true
+                }
+                Item("文件浏览器…") { controller.fileBrowserVisible = true }
+                Item("邮件导入（.eml）…", enabled = controller.writer != null) {
+                    controller.mailImportVisible = true
+                }
+                Separator()
+                Item("布局管理…", enabled = controller.hasCollection) {
+                    controller.layoutVisible = true
+                }
+                Item("本地化…", enabled = controller.hasCollection) {
+                    controller.localizationVisible = true
+                }
+            }
+
             Menu("帮助") {
                 Item("关于 SuperMemo") { controller.aboutVisible = true }
                 Item("快捷键说明") { controller.settingsVisible = true }

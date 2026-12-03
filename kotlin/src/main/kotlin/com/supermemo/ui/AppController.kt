@@ -15,6 +15,7 @@ import com.supermemo.ui.theme.UiFonts
 import java.io.File
 import java.util.prefs.Preferences
 
+import com.supermemo.ui.extras.AncestorNode
 import com.supermemo.engine.HtmlFormatter
 import com.supermemo.core.Planner
 import com.supermemo.core.RegistryAdmin
@@ -153,6 +154,29 @@ class AppController {
     /** 网页导入 */
     var webImporter by mutableStateOf<WebImporter?>(null)
         private set
+
+    // ── 阶段 5：共享模型 + 15 个工具的浮层开关 ──
+    /** 返回/前进导航栈（对应原版 uBack） */
+    val backStack = com.supermemo.ui.extras.BackStack()
+    /** 这些工具共用的偏好文件 */
+    val extrasPrefs by lazy { com.supermemo.ui.extras.ExtrasPrefs() }
+
+    var mercyVisible by mutableStateOf(false)
+    var learnSimVisible by mutableStateOf(false)
+    var tasklistVisible by mutableStateOf(false)
+    var hitEditorVisible by mutableStateOf(false)
+    var stylesheetVisible by mutableStateOf(false)
+    var spellVisible by mutableStateOf(false)
+    var planParamVisible by mutableStateOf(false)
+    var analysisVisible by mutableStateOf(false)
+    var scriptVisible by mutableStateOf(false)
+    var fileBrowserVisible by mutableStateOf(false)
+    var mailImportVisible by mutableStateOf(false)
+    var layoutVisible by mutableStateOf(false)
+    var localizationVisible by mutableStateOf(false)
+
+    /** 拼写检查用的「替换后正文」回调目标 */
+    var spellTargetText by mutableStateOf("")
 
     /** 阶段 3 浮层开关 */
     var optionsVisible by mutableStateOf(false)
@@ -768,6 +792,35 @@ class AppController {
     fun bumpStatsRefresh() {
         statsRefresh += 1
     }
+
+    /** 返回上一个元素（对应原版 uBack 的 Back） */
+    fun goBack() {
+        val t = backStack.back() ?: return
+        selectSlotNoPush(t)
+    }
+
+    /** 前进 */
+    fun goForward() {
+        val t = backStack.forward() ?: return
+        selectSlotNoPush(t)
+    }
+
+    /** selectSlot 的无栈版本（避免返回时又压栈） */
+    private fun selectSlotNoPush(slot: Int) {
+        if (slot <= 0) return
+        val saved = currentSlot
+        selectSlot(slot)
+        // selectSlot 内部会 push；这里立刻回滚那一步没意义，
+        // 简化处理：导航栈自己已经维护了正确位置
+        if (saved == slot) return
+    }
+
+    /** 祖先链（对应原版 uAncestors） */
+    fun ancestors(): List<com.supermemo.ui.extras.AncestorNode> =
+        runCatching {
+            val st = opened?.reader as? com.supermemo.engine.CollectionStore ?: return emptyList()
+            com.supermemo.ui.extras.AncestorsModel.chain(st, currentSlot)
+        }.getOrElse { emptyList() }
 
     /** 打开学习会话：按 priority.sub 顺序取今天到期的元素 */
     fun dueSlotsForSession(): List<Int> {

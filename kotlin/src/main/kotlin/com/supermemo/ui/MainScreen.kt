@@ -47,6 +47,21 @@ import com.supermemo.ui.theme.VerticalSplitter
 import com.supermemo.ui.theme.uiFontFamily
 import java.awt.Component
 
+import com.supermemo.ui.extras.MercyDialog
+import com.supermemo.ui.extras.LearnSimDialog
+import com.supermemo.ui.extras.TasklistEditorDialog
+import com.supermemo.ui.extras.HitEditorDialog
+import com.supermemo.ui.extras.StylesheetEditorDialog
+import com.supermemo.ui.extras.SpellDialog
+import com.supermemo.ui.extras.PlanParamDialog
+import com.supermemo.ui.extras.AncestorsBar
+import com.supermemo.ui.extras.BackForwardBar
+import com.supermemo.ui.tools.AnalysisDialog
+import com.supermemo.ui.tools.ScriptEditorDialog
+import com.supermemo.ui.tools.FileBrowserDialog
+import com.supermemo.ui.tools.MailImportDialog
+import com.supermemo.ui.tools.LayoutDialog
+import com.supermemo.ui.tools.LocalizationDialog
 import com.supermemo.ui.editor.FormatToolbar
 import com.supermemo.ui.editor.LinkInsertDialog
 import com.supermemo.ui.editor.ComponentPanel
@@ -196,6 +211,13 @@ fun MainScreen(controller: AppController, window: Component? = null) {
                                     }
                                 )
                                 Column(Modifier.weight(1f).fillMaxHeight()) {
+                                    // 导航：面包屑（uAncestors）+ 返回/前进（uBack）
+                                    if (controller.hasCollection) {
+                                        AncestorsBar(
+                                            nodes = controller.ancestors(),
+                                            onOpen = { controller.selectSlot(it) }
+                                        )
+                                    }
                                     ElementHeader(controller)
                                     FormatToolbar(
                                         html = controller.bodyHtml,
@@ -307,6 +329,122 @@ fun MainScreen(controller: AppController, window: Component? = null) {
                         onStatus = { controller.setStatus(it, StatusLevel.OK) }
                     )
                 }
+                // ── 阶段 5：15 个工具浮层（对应原版 10 个 PENDING 窗体 + Q 模块工具）──
+                if (controller.mercyVisible) {
+                    MercyDialog(
+                        reader = controller.reader,
+                        writer = controller.writer,
+                        collectionRoot = controller.collectionPath?.let { java.io.File(it) },
+                        prefs = controller.extrasPrefs,
+                        onApplied = { n ->
+                            controller.setStatus("仁慈重排：调整了 $n 个元素", StatusLevel.OK)
+                            controller.bumpStatsRefresh()
+                            controller.refreshCollection()
+                        },
+                        onDismiss = { controller.mercyVisible = false }
+                    )
+                }
+                if (controller.learnSimVisible) {
+                    LearnSimDialog(
+                        reader = controller.reader,
+                        onDismiss = { controller.learnSimVisible = false }
+                    )
+                }
+                if (controller.tasklistVisible) {
+                    TasklistEditorDialog(
+                        collectionRoot = controller.collectionPath?.let { java.io.File(it) },
+                        onDismiss = { controller.tasklistVisible = false }
+                    )
+                }
+                if (controller.hitEditorVisible) {
+                    HitEditorDialog(
+                        collectionRoot = controller.collectionPath?.let { java.io.File(it) },
+                        slot = controller.currentSlot,
+                        prefs = controller.extrasPrefs,
+                        onDismiss = { controller.hitEditorVisible = false }
+                    )
+                }
+                if (controller.stylesheetVisible) {
+                    StylesheetEditorDialog(
+                        collectionRoot = controller.collectionPath?.let { java.io.File(it) },
+                        prefs = controller.extrasPrefs,
+                        onDismiss = { controller.stylesheetVisible = false }
+                    )
+                }
+                if (controller.spellVisible) {
+                    SpellDialog(
+                        reader = controller.reader,
+                        originalText = controller.spellTargetText,
+                        onReplace = { fixed ->
+                            controller.writer?.let { w ->
+                                runCatching {
+                                    w.transaction { putBody(controller.currentSlot, fixed) }
+                                }.onSuccess {
+                                    controller.setStatus("拼写检查：正文已更新", StatusLevel.OK)
+                                    controller.refreshCollection()
+                                }.onFailure { e ->
+                                    controller.setStatus("拼写替换失败：${e.message}", StatusLevel.ERROR)
+                                }
+                            }
+                            controller.spellVisible = false
+                        },
+                        onDismiss = { controller.spellVisible = false }
+                    )
+                }
+                if (controller.planParamVisible) {
+                    PlanParamDialog(
+                        planner = controller.planner as? com.supermemo.engine.PlanService,
+                        prefs = controller.extrasPrefs,
+                        onDismiss = { controller.planParamVisible = false }
+                    )
+                }
+                if (controller.analysisVisible) {
+                    AnalysisDialog(
+                        store = controller.opened?.reader as? com.supermemo.engine.CollectionStore,
+                        onJump = { slot ->
+                            controller.selectSlot(slot)
+                            controller.analysisVisible = false
+                        },
+                        onDismiss = { controller.analysisVisible = false }
+                    )
+                }
+                if (controller.scriptVisible) {
+                    ScriptEditorDialog(
+                        initialText = controller.bodyHtml,
+                        onDismiss = { controller.scriptVisible = false }
+                    )
+                }
+                if (controller.fileBrowserVisible) {
+                    FileBrowserDialog(
+                        initialDir = controller.collectionPath,
+                        onPick = { picked ->
+                            controller.setStatus("已选择：$picked", StatusLevel.OK)
+                            controller.fileBrowserVisible = false
+                        },
+                        onDismiss = { controller.fileBrowserVisible = false }
+                    )
+                }
+                if (controller.mailImportVisible) {
+                    MailImportDialog(
+                        writer = controller.writer,
+                        onDismiss = { controller.mailImportVisible = false },
+                        onStatus = { controller.setStatus(it, StatusLevel.OK) }
+                    )
+                }
+                if (controller.layoutVisible) {
+                    LayoutDialog(
+                        root = controller.collectionPath,
+                        onDismiss = { controller.layoutVisible = false }
+                    )
+                }
+                if (controller.localizationVisible) {
+                    LocalizationDialog(
+                        collectionRoot = controller.collectionPath,
+                        onDismiss = { controller.localizationVisible = false },
+                        onStatus = { controller.setStatus(it, StatusLevel.OK) }
+                    )
+                }
+
                 if (controller.formatLinkVisible) {
                     LinkInsertDialog(
                         onInsert = { url, text -> controller.insertLink(url, text) },
@@ -566,6 +704,9 @@ private fun ViewSwitcher(controller: AppController) {
 
         Spacer(Modifier.width(Sp.m))
         Box(Modifier.width(1.dp).height(18.dp).background(colors.border))
+
+        ActionChip("← 返回", enabled = controller.hasCollection) { controller.goBack() }
+        ActionChip("前进 →", enabled = controller.hasCollection) { controller.goForward() }
 
         // 学习会话（按 priority.sub 取到期元素）
         ActionChip(
