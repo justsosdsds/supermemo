@@ -134,22 +134,46 @@ const
       用它做上限 clamp；另有 `int32 0xAB18`(=43800) 在 0x9d49f7 写进对象 +0x3fc
       当 Max 用（那是输入范围对象）。
       但实测夹取点 ≈44,500，与 43,800 差约 700 天，两者关系**尚未定死**。
-      这里取**实测最大值 44603 略上取整 = 44600**：
+      **静态侧已定死：真值是 44530.0**（f32 @0xa8e9a8，`FUN_00a8e788` 0xa8e84d 处
+      `if v > 44530.0 then v := 44530.0`），且夹在**加抖动之前**，
+      所以观测到的峰值会比 44530 高（抖动 ±几十天）——
+      这正好解释了 17 个样本 44437..44603 那个看似「跨度太大」的分布。
+      另有 int 形式 0xADF2(=44530) 在 FUN_00924a34 再夹一次，
+      提交层还有一道 50000(0xC350) 的夹取（Topic 路径上到不了）。
+
+      取值：
       · 取 44500 会把原版允许的 44521 / 44603 削掉，偏小
       · 取 43800 与实测差 700 天，偏小更多
       · 但必须说明：17 个样本的观测跨度是 **44437..44603（166 天）**，
         如果真是「固定常量 + J（−2..+3）」，跨度只该有 5 天。
         **166 天的跨度说明我们的夹取模型并不完整** ——
         可能夹取作用在中间量（如 elapsed 或 raw）而不是最终结果，
-        也可能还有别的分支。所以这个 44600 只是「不要把合法值削掉」的上界，
-        不是对机制的定论。真要定死需要静态侧把 0x943f64 那个 float32 的
-        确值和 FUN_00943c5c 的完整数据流解出来。
+        也可能还有别的分支。
+      —— 这一段是**实测阶段**的怀疑，**后来被静态侧解决了**：
+        44530 夹在抖动之前，抖动又有一二十天的幅度，所以观测峰值自然高于 44530。
+        0x943f64 的 43800 也查清了：那是 **Item / SM-17 调度器**
+        （FUN_00943c5c，只走 CommitElement 的 Item 分支）和 Reschedule 对话框，
+        **不在 Topic 路径上**。
 
     另一个独立上限【实测】：**日号本身是 signed-16**
       day=32767 能提交；day=32768 立刻失败（Range check error）
       ⇒ 能重复到的 old ≤ 32766。这限制的是日号，**不是 interval** ——
       所以别给 interval 加 32767 上限（原版确实能存 44.5k 的间隔）。 }
-  SM_TOPIC_INTERVAL_MAX = 44600;
+  SM_TOPIC_INTERVAL_MAX = 44530;
+
+  { ★ 2026-12-03 静态定死（研究任务 A3 的静态侧，逐指令核对）：
+
+    计算 interval 时用的 AF **上界是 3.0，不是 6.0**。
+      `FUN_00a8e788`(0xa8e7e3) 先把 AF 夹到 [1.01, 3.0]，再算 new = old × AF。
+    写回 `+28` 时的上界才是 6.0（那是另一处）。
+
+    这两件事不矛盾，实测也能分开：
+      A2 的 55 样本观察到「把 AF 写成 200/14000，原版写回 6.0」 -> 写回上界 6.0
+      agent-58 的 `old=10922, AF=6.0 -> 32781`
+        10922 × 3.0 = 32766（+抖动）✓     10922 × 6.0 = 65532 ✗
+        -> 计算时确实只用了 3.0
+    所以我们以前允许计算用到 6.0 是错的（会算出 65532 这种原版没有的值）。 }
+  SM_TOPIC_AF_COMPUTE_MAX = 3.0;
 
 { Topic 间隔：Round(AOldInterval * AAfBefore) + 扰动，夹到 [1, SM_TOPIC_INTERVAL_MAX]。
   AAfBefore 是本次重复**之前**的 AF。AJitter 带回实际加的扰动天数。 }
@@ -284,8 +308,12 @@ begin
 
   if Result < 1 then
     Result := 1;
-  if Result > SM_TOPIC_INTERVAL_MAX then
-    Result := SM_TOPIC_INTERVAL_MAX;
+
+  { ★ 保增长：原版有 `new >= old + 1` 的保证（静态 FUN_00a8e788 末尾）。
+    这让「AF 接近锚点、Round 后没涨」的情形仍然前进一天，
+    正好解释了 Topic 首重复那条 1 -> 2 -> 3 -> 5 的链。 }
+  if (AOldInterval >= 1) and (Result <= AOldInterval) then
+    Result := AOldInterval + 1;
 end;
 
 { ======================= Topic 实现 ======================= }
@@ -301,6 +329,9 @@ begin
     AAfBefore := SM_TOPIC_AF_ANCHOR;
   if AAfBefore < SM_TOPIC_AF_ANCHOR then
     AAfBefore := SM_TOPIC_AF_ANCHOR;
+  { 计算时用的 AF 上界是 3.0（静态 0xa8e7e3）。写回 `+28` 的上界才是 6.0。 }
+  if AAfBefore > SM_TOPIC_AF_COMPUTE_MAX then
+    AAfBefore := SM_TOPIC_AF_COMPUTE_MAX;
 
   if AOldInterval < 1 then
     raw := 1.0 * AAfBefore
@@ -309,6 +340,12 @@ begin
 
   { 注意是 Round 不是 Ceil —— 实测 old=10 / AF=1.647422 得 16（Ceil 会得 17） }
   Result := Round(raw);
+
+  { ★ 名义值（加抖动**之前**）先夹到 44530 —— 静态 0xa8e84d 的顺序就是这样：
+      317 行附近 if v > 44530.0 then v := 44530.0 -> Round -> 加抖动 -> Round
+    所以上界夹在抖动前面，抖动仍然可以把它推到 44530 以上（实测峰值到 44603）。 }
+  if Result > SM_TOPIC_INTERVAL_MAX then
+    Result := SM_TOPIC_INTERVAL_MAX;
 
   { 2026-12-03 修 Bug（研究任务 C2 的 P5）：
     原来是 `if TopicJitterMax > TopicJitterMin`，而默认值是 Min=Max=1，

@@ -90,22 +90,30 @@ begin
   { ── 上界 44600（研究任务 A3 的实测结果） ──
     原版实测：old=30000 AF=1.5 开始被夹，old=32766 AF=6.0 仍然是 ~44500；
     17 个样本 44437..44603。原来的 36500 是我们自己编的，没有依据。 }
-  Ok('library interval max is the measured 44600',
-    Format('%d', [SM_TOPIC_INTERVAL_MAX]), SM_TOPIC_INTERVAL_MAX = 44600);
+  Ok('library interval max is the static 44530 (f32 @0xa8e9a8)',
+    Format('%d', [SM_TOPIC_INTERVAL_MAX]), SM_TOPIC_INTERVAL_MAX = 44530);
+  Ok('compute-time AF cap is 3.0 (af write-back cap is still 6.0)',
+    Format('computeMax=%.4g writeMax=%.4g', [SM_TOPIC_AF_COMPUTE_MAX, SM_TOPIC_AF_MAX]),
+    (SM_TOPIC_AF_COMPUTE_MAX = 3.0) and (SM_TOPIC_AF_MAX = 6.0));
 
   newIv := TopicNominalInterval(10000, 1.5, iv);
   Ok('old=10000 AF=1.5 is NOT clamped (~15000)',
     Format('got %d', [newIv]), (newIv > 14990) and (newIv < 15010));
 
-  { 32766 x 6.0 = 196596 -> 必须夹到 44600 + J(1) = 44601 }
+  { 32766 x 3.0(AF 计算上限) = 98298 -> 名义值夹 44530，再 +J(1) = 44531 }
   newIv := TopicNominalInterval(32766, 6.0, iv);
-  Ok('old=32766 AF=6.0 clamps to <= 44600 + jitter',
-    Format('got %d', [newIv]), (newIv >= 44600) and (newIv <= 44603));
+  Ok('old=32766 AF=6.0 -> AF capped at 3.0, nominal clamped to 44530, +jitter',
+    Format('got %d', [newIv]), (newIv >= 44530) and (newIv <= 44533));
 
   { 32766 x 1.5 = 49149 -> 同样夹 }
   newIv := TopicNominalInterval(32766, 1.5, iv);
-  Ok('old=32766 AF=1.5 clamps too (49149 > 44600)',
-    Format('got %d', [newIv]), (newIv >= 44600) and (newIv <= 44603));
+  Ok('old=32766 AF=1.5 clamps too (49149 > 44530)',
+    Format('got %d', [newIv]), (newIv >= 44530) and (newIv <= 44533));
+
+  { 保增长：AF 极小时 nominal <= old，也必须至少 +1 }
+  newIv := TopicNominalInterval(10, 1.01, iv);
+  Ok('growth guarantee: new >= old+1 even at AF=anchor',
+    Format('old=10 AF=1.01 -> %d', [newIv]), newIv >= 11);
 
   WriteLn;
   WriteLn(Format('checks=%d failures=%d', [Checks, Fails]));

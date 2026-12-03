@@ -429,9 +429,11 @@ begin
   Result := Round(raw);
   if Result < 1 then
     Result := 1;
-  { 与 smrealfactor.SM_TOPIC_INTERVAL_MAX 保持一致（实测最大 44603，取 44600） }
-  if Result > 44600 then
-    Result := 44600;
+  { 与 smrealfactor 保持一致：AF 夹 3.0、名义值夹 44530（都在抖动之前） }
+  if AAF > 3.0 then
+    AAF := 3.0;
+  if Result > 44530 then
+    Result := 44530;
 end;
 
 { ═══════════════════════════════════════════ §1 连续 6 次重复 ═══════════ }

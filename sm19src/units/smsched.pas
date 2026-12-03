@@ -75,7 +75,23 @@ const
   SM_REPS_OFFSET         = 12;   { u16 reps }
   SM_INTERVAL_INT_OFFSET = 16;   { u16 interval（天） }
   SM_RATIO_OFFSET        = 34;   { 6B Real48：new/old }
-  SM_CREATED_OFFSET      = 20;   { Double TDateTime：元素建立/最近重复时刻 }
+  SM_CREATED_OFFSET      = 20;
+
+{ ★ 2026-12-03：上界从 36500 改成 50000（研究任务 A3 静态 + 实测）
+
+  原来的 36500 是**我们自己编的**，原版镜像里根本不存在这个常量。
+
+  原版真实的两道关（静态 FUN_00a7993c 的提交路径）：
+    · 各类型自己的**计算函数**先夹名义值：
+        Topic：FUN_00a8e788 夹到 **44530**（f32 @0xa8e9a8），且夹在加抖动之前
+        Item ：FUN_00943c5c 夹到 **43800**（f32 @0x943f64）
+    · **提交层**统一再夹到 **50000**（0xa79d2d `cmp …,0xC350`）
+    · 之后才写 `+16`（0xa79d4c），紧接着那个 `cmp eax,0xffff` 检查是死代码
+      （50000 < 65535，永远走不到），所以既不会回绕也不会抛异常。
+
+  这个函数是 Topic / Item / 三命令共用的写回口，不知道元素类型，
+  所以按**提交层**的 50000 夹；类型各自的更紧上界由调用方的计算函数负责。 }
+  SM_SCHED_INTERVAL_MAX  = 50000;   { Double TDateTime：元素建立/最近重复时刻 }
   SM_FI_OFFSET           = 48;   { **u8** Forgetting index，原版默认 10。
                                    2026-12-02 纠正：不是 u32。
                                    依据 REMEMBER_SCHEDULE_QUEUE.md §4.2/§4.6：
@@ -165,7 +181,7 @@ function ReadSchedInfo(const Rec: TBytes): TSMSchedInfo;
 
 { 写回调度字段，返回新的 118 字节记录。
   只动 +16 / +28 / +34 这 10 个字节，其余原样复制。
-  Interval 会被 clamp 到 [0, 36500]，AF 到 [1.2, 6.0]，Reps 到 [0, 65535]。 }
+  Interval 会被 clamp 到 [0, SM_SCHED_INTERVAL_MAX]，AF 到 [1.2, 6.0]，Reps 到 [0, 65535]。 }
 function WriteSchedInfo(const Rec: TBytes; const Info: TSMSchedInfo): TBytes;
 
 { 只改 +48 的单字节 Forgetting index，其余字节原样保留。
@@ -325,8 +341,8 @@ begin
     iv := 0.0;
   if iv < 0.0 then
     iv := 0.0;
-  if iv > 36500.0 then
-    iv := 36500.0;
+  if iv > SM_SCHED_INTERVAL_MAX then
+    iv := SM_SCHED_INTERVAL_MAX;
 
   af := Info.AF;
   if af <> af then
