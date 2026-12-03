@@ -187,7 +187,8 @@ class CommandsEngineTest {
         assertEquals(firstDay, f.lastRep, 1e-9, "上次重复 → now")
         assertEquals(1, f.lastHistoryRow)
         assertEquals(10, fake.historyRows[0].grade, "Topic Next repetition 的动作码 = 10")
-        assertEquals(2, fake.repetitions[slot], "今天日号(1) + 2")
+        // smderived.DerivedApplyRepetition: v := dayBase(1) + interval(2) = 3
+        assertEquals(3, fake.repetitions[slot], "今天日号(1) + interval(2) = 3")
         assertEquals(0 to 0, fake.workloadOf(1), "旧到期日 −1")
         assertEquals(0 to 1, fake.workloadOf(2), "新到期日 +1")
 

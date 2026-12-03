@@ -1,151 +1,160 @@
 # C 模块：现代化桌面界面（SuperMemo → Kotlin + Compose Desktop）
 
-> 增量报告。最后一次更新：编译通过 + 运行截图阶段。
+> 增量报告 · 最终版。C 模块代码 **4599 行 / 19 个文件**，独立编译通过，并用真实集合跑通了截图。
 
 ## 0. 状态速览
 
 | 项 | 状态 | 证据 |
 |---|---|---|
-| `compileKotlin` | ✅ 通过 | `BUILD SUCCESSFUL in 48s`（`--offline --no-daemon -Pkotlin.incremental=false`） |
-| 三栏 + 顶栏 + 状态栏 | ✅ | `ui/MainScreen.kt` |
-| 左右栏拖拽调宽 | ✅ | `theme/Components.kt::VerticalSplitter` + `MainScreen` 里 dp 夹取 180–560 / 240–520 |
-| 深浅色主题（跟随系统 + 手动） | ✅ | `theme/Theme.kt::SystemTheme`（读 `AppsUseLightTheme` 注册表） |
-| 全中文界面 | ✅ | 所有文案中文 |
-| 按钮真实调用引擎/读取器 | ✅ | 见 §4 对照表，无空 `{}` onClick |
-| 假数据 | ✅ 无 | 未打开集合时 `element=null / stats=null`，界面显示空态 |
-| Reader 接入 | ✅ 已切到 D 的 `reader/ReaderView.kt` | `ui/ReaderHost.kt` 单点封装 |
-| 截图 | ⏳ 进行中 | `C:\sm19probe\shots_kotlin\` |
+| `compileKotlin` | ✅ 通过 | 多次 `BUILD SUCCESSFUL`（含最终一次 `in 23s`） |
+| 三栏 + 顶栏 + 状态栏 | ✅ | `ui/MainScreen.kt`（截图 01/04） |
+| 左右栏拖拽调宽 | ✅ | `theme/Components.kt::VerticalSplitter`，夹取 180–560 / 240–520 dp |
+| 深浅色主题（跟随系统 + 手动） | ✅ | `theme/Theme.kt::SystemTheme` 读 `AppsUseLightTheme`；截图 01(深)/04(浅) |
+| 全中文界面 | ✅ | 所有文案中文，含菜单栏/命令面板/对话框 |
+| 按钮直连引擎/读取器 | ✅ | §4 对照表；截图 06/10 是真写入后的结果 |
+| 无假数据 | ✅ | 未打开集合 → `element/stats` 为 null，显示欢迎页（截图 09） |
+| Reader 接入 | ✅ | `ui/ReaderHost.kt` 单点调 `com.supermemo.reader.ReaderView(...)`（D 已交付） |
+| 运行 + 截图 | ✅ | 10 张在 `C:\sm19probe\shots_kotlin\`，写在 `C:\sm19probe\ui_collections\EXTEST_ui` 副本上 |
 
 ## 1. 文件与所有权
 
-只改了属于 C 的文件（`ui/**` 除 `reader/`、`Main.kt`），**没有碰** `core/Contracts.kt`、`data/**`、`engine/**`、`reader/**`、`build.gradle.kts`。
+只改 C 的文件（`ui/**` 除 `reader/`、`Main.kt`）。没有碰 `core/Contracts.kt`、`data/**`、`engine/**`、`reader/**`、`build.gradle.kts`。
+
+| 文件 | 行 | 作用 |
+|---|---|---|
+| `Main.kt` | 115 | 入口：`Window` + 原生菜单栏（文件/学习/阅读/视图/帮助）+ `MainScreen` |
+| `ui/MainScreen.kt` | 356 | 主窗口骨架：三栏、拖拽分隔、快捷键、浮层调度 |
+| `ui/AppController.kt` | 647 | 状态中枢：所有引擎/读取器调用的唯一入口 + 设置持久化 |
+| `ui/ServiceLocator.kt` | 271 | 反射接 A/B 真实实现（`CollectionStore` / `DefaultLearningEngine`）+ classpath 兜底扫描 |
+| `ui/StubProviders.kt` | 55 | `NullReader` / `NullEngine`（零副作用，未接入时如实报错） |
+| `ui/TopBar.kt` | 342 | 顶栏 + 搜索框 + 搜索结果显示 |
+| `ui/ContentsPanel.kt` | 262 | 知识树（懒加载/类型图标/到期点/当前高亮） |
+| `ui/PropertiesPanel.kt` | 219 | 学习属性 + 三个学习命令 |
+| `ui/LearnBar.kt` | 207 | Next / 五档评分 / Done / Remember / Reschedule / Queue |
+| `ui/SelectionToolbar.kt` | 103 | Extract / Cloze / 高亮 浮出条 |
+| `ui/CommandPalette.kt` | 291 | Ctrl+K，29 条命令 |
+| `ui/SettingsDialog.kt` | 398 | 主题/字体/字号/快捷键 + 间隔输入 + 关于 |
+| `ui/StatusBar.kt` | 101 | 槽位/到期/选中/负载/第几天/结果/接入状态 |
+| `ui/WelcomeScreen.kt` | 262 | 最近集合、浏览、模块接入状态、快捷键 |
+| `ui/ReaderHost.kt` | 61 | 阅读区单点封装（切 D 的 ReaderView 只改这里） |
+| `ui/FileDialogs.kt` | 42 | 原生目录选择（JFileChooser） |
+| `ui/UiFormat.kt` | 60 | TDateTime/相对日期/AF 格式化 |
+| `ui/theme/Theme.kt` | 404 | 颜色/字体/间距/圆角/深浅色/系统探测 |
+| `ui/theme/Components.kt` | 403 | 卡片/按钮/图标按钮/徽章/键值行/拖拽条/空态 |
+
+## 2. 设计系统
+
+- **颜色**：主蓝 `#1976D2`（深色 `#64B5F6`）、成功绿 `#2E7D32`、警告黄 `#F9A825`、危险红 `#C62828`；另有 surface/surfaceAlt/border/hover/selected/topic/item/task/concept/statusBar 等语义色，深浅两套完整覆盖。
+- **字体**：`系统默认 / 思源黑体 / 微软雅黑 / 黑体 / 宋体`，从 `C:\Windows\Fonts` 取真实文件，**先用 AWT `Font.createFont` 校验**再交给 Compose（`androidx.compose.ui.text.platform.Font`），失败回退 `SansSerif`；等宽固定 Consolas→`Monospace`。设置里不可用的字体会灰显。
+- **间距** 4/8/12/16/24 dp；**圆角** 4/8/12 dp，徽章 pill。
+- **高 DPI**：只用 dp/sp + `DpSize`，无写死像素。
+- **主题**：跟随系统（注册表，5 秒缓存）/ 浅色 / 深色，顶栏 pill、菜单、命令面板、设置四处都能切。
+
+## 3. 布局
 
 ```
-src/main/kotlin/com/supermemo/
-├── Main.kt                      入口：Window + 原生菜单栏 + MainScreen
-└── ui/
-    ├── MainScreen.kt            主窗口骨架（三栏/快捷键/浮层调度）
-    ├── AppController.kt         状态中枢：所有引擎/读取器调用的唯一入口
-    ├── ServiceLocator.kt        反射接 A/B 的真实实现（CollectionStore / DefaultLearningEngine）
-    ├── StubProviders.kt         临时空实现 NullReader / NullEngine（无副作用）
-    ├── TopBar.kt                顶栏 + 搜索框 + 搜索结果显示
-    ├── ContentsPanel.kt         左栏知识树（懒加载/类型图标/到期点/当前高亮）
-    ├── PropertiesPanel.kt       右栏学习属性（reps/interval/AF/nextRep/ordinal + 操作按钮）
-    ├── LearnBar.kt              学习操作栏（Next/五档/Done/Remember/Reschedule/Queue）
-    ├── SelectionToolbar.kt      Extract/Cloze/高亮 浮出工具条
-    ├── CommandPalette.kt        Ctrl+K 命令面板（对应原版菜单，30 条命令）
-    ├── SettingsDialog.kt        设置（主题/字体/字号/快捷键）+ Remember/Reschedule 输入框 + 关于
-    ├── StatusBar.kt             状态栏（槽位/到期/选中字数/负载/结果）
-    ├── WelcomeScreen.kt         欢迎页（最近集合/浏览/接入状态）
-    ├── ReaderHost.kt            阅读区单点封装（调 reader/ReaderView.kt）
-    ├── FileDialogs.kt           原生目录选择（JFileChooser）
-    ├── UiFormat.kt              TDateTime/日期/相对日期/AF 格式化
-    └── theme/
-        ├── Theme.kt             颜色/字体/间距/圆角/深浅色/系统深浅色探测
-        └── Components.kt        卡片/按钮/图标按钮/徽章/键值行/拖拽分隔条/空态
-```
-
-## 2. 设计系统（`ui/theme/Theme.kt`）
-
-- **颜色**：主色蓝 `#1976D2`（深色主题用 `#64B5F6`）；成功绿 `#2E7D32`；警告黄 `#F9A825`（文字用 `#B26A00` 保证对比度）；危险红 `#C62828`。
-  另加语义色：`surface / surfaceAlt / border / textPrimary / textSecondary / hover / selected / topic / item / task / concept / statusBarBg`。
-- **字体**：界面字体可选 `系统默认 / 思源黑体 / 微软雅黑 / 黑体 / 宋体`，从 `C:\Windows\Fonts` 找真实字体文件，**用 AWT `Font.createFont` 预校验**后才交给 Compose（`androidx.compose.ui.text.platform.Font`），解析失败自动回退 `SansSerif`，不会崩。
-  等宽字体固定 Consolas（`consola.ttf`），缺失回退 `Monospace`。
-- **间距**：`Sp.xs/s/m/l/xl = 4/8/12/16/24 dp`。
-- **圆角**：`Rad.s/m/l = 4/8/12 dp`，徽章用 pill（999dp）。
-- **高 DPI**：全部 dp/sp，无写死像素；窗口尺寸用 `DpSize`。
-- **主题模式**：`跟随系统`（读 `HKCU\...\Themes\Personalize\AppsUseLightTheme`，5 秒缓存）/ `浅色` / `深色`，可在顶栏 pill、设置、菜单、命令面板切换。
-
-## 3. 界面与布局
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│ 顶栏：SM 标记 | 集合名+路径 | 搜索框 | 命令(Ctrl+K) | 主题 | 设置 | 打开集合 | 关闭 │
-├──────────┬──────────────────────────────┬───────────────────┤
+┌──────────────────────────────────────────────────────────────┐
+│ 原生菜单：文件 学习 阅读 视图 帮助                              │
+├──────────────────────────────────────────────────────────────┤
+│ 顶栏：SM | 集合名+路径 | 搜索框 | 命令 Ctrl+K | 主题 | ⚙ | 打开集合 | 关闭 │
+├──────────┬───────────────────────────────┬───────────────────┤
 │ Contents │ 元素标题条（类型/标题/到期/reps·间隔·AF） │ 学习属性 │
-│ 知识树    │ ReaderView（D 模块）           │ 调度/集合概览     │
-│ 懒加载    │  ↓ 选中文字浮出工具条          │ Remember 等按钮   │
-├──────────┴──────────────────────────────┴───────────────────┤
-│ 学习操作栏：Next repetition | 1 Bad 2 Fail 3 Pass 4 Good 5 Bright | Done | Remember | Reschedule | Queue │
-├─────────────────────────────────────────────────────────────┤
-│ 状态栏：槽位 | 到期 | 选中字数 | 今天负载 | 第几天 | 结果消息 | 引擎✓/✗ 只读/可写 │
-└─────────────────────────────────────────────────────────────┘
+│ 知识树    │ ReaderView（D）               │ 调度字段 + 集合概览 │
+│ 懒加载    │  ↓ 选中浮出工具条              │ Remember/Reschedule │
+├──────────┴───────────────────────────────┴───────────────────┤
+│ Next repetition | 1 Bad 2 Fail 3 Pass 4 Good 5 Bright | Done | Remember | Reschedule | Queue │
+├──────────────────────────────────────────────────────────────┤
+│ 槽位 | 到期 | 选中字数 | 今天负载 | 第几天 | 结果消息 | 引擎✓ 可写 集合名 │
+└──────────────────────────────────────────────────────────────┘
 ```
-
-- 左右栏之间有 5dp 拖拽条：悬停高亮、`E_RESIZE` 光标、`detectDragGestures` 调宽并夹取。
-- 欢迎页在 `reader == null` 时占据内容区（不画假树、不画假元素）。
 
 ## 4. 按钮 → 真实方法对照表（无空 onClick）
 
 | 界面元素 | 最终调用 |
 |---|---|
-| 顶栏「打开集合」/ 菜单 文件→打开 / Ctrl+O | `FileDialogs.chooseCollection()` → `AppController.openCollection(path)` → `ServiceLocator.open()` → `CollectionStore.open(path)`（回退：`CollectionStore(String)` + `load()`） |
-| 欢迎页最近集合条目 / 「打开」 | `AppController.openCollection(path)`（同上） |
-| 顶栏「关闭」/ Ctrl+W / 菜单 | `AppController.closeCollection()` |
-| 搜索框输入 | `CollectionReader.allSlots()` + `title(slot)` + `body(slot)`（命中 40 条上限，正文扫描限 200 个槽位） |
-| 搜索结果行 | `AppController.selectSlot(slot)` → `CollectionReader.element(slot)` + `bodyHtml(slot)` |
-| 知识树行点击 | `selectSlot(slot)` → `CollectionReader.element/title` + `bodyHtml` |
-| 知识树箭头 | `toggleExpanded()` → `CollectionReader.childrenOf(slot)`（只展开才读下一层） |
-| 左栏刷新 / F5 / 菜单 | `AppController.refreshCollection()` → `stats()` / `todayDayIndex()` / `dueSlots(day)` / `allSlots()` |
-| LearnBar「Next repetition」/ N / 菜单 | `LearningEngine.nextRepetition(slot)` |
-| LearnBar 评分 1–5 / 菜单 | `LearningEngine.gradeItem(slot, 1..5)` |
-| LearnBar「Done」/ Del / 菜单 | `LearningEngine.doneTopic(slot)` |
-| LearnBar「Remember」/ 属性面板 | 弹间隔对话框 → `LearningEngine.remember(slot, days)` |
-| LearnBar「Reschedule」/ 属性面板 | 弹间隔对话框 → `LearningEngine.reschedule(slot, days)` |
-| LearnBar「Queue」/ 属性面板「加入队列」 | `LearningEngine.queue(slot)` |
+| 顶栏「打开集合」/ 菜单 文件→打开 / Ctrl+O | `FileDialogs.chooseCollection()` → `AppController.openCollection()` → `ServiceLocator.open()` → `CollectionStore.open(path)` |
+| 欢迎页最近集合 /「打开」 | `openCollection(path)` |
+| 顶栏「关闭」/ Ctrl+W | `closeCollection()` |
+| 搜索框 | `CollectionReader.allSlots()` + `title()` + `body()` |
+| 搜索结果 | `selectSlot()` → `element()` + `bodyHtml()` |
+| 树行点击 / 箭头 | `selectSlot()` / `toggleExpanded()` → `childrenOf()` |
+| 树刷新 / F5 / 菜单 | `refreshCollection()` → `stats()`/`todayDayIndex()`/`dueSlots()` |
+| LearnBar「Next repetition」/ N | `LearningEngine.nextRepetition(slot)` |
+| 五档评分 / 1–5 | `LearningEngine.gradeItem(slot, 1..5)` |
+| 「Done」/ Del | `LearningEngine.doneTopic(slot)` |
+| 「Remember」 | 对话框 → `LearningEngine.remember(slot, days)` |
+| 「Reschedule」 | 对话框 → `LearningEngine.reschedule(slot, days)` |
+| 「Queue」/ 属性面板「加入队列」 | `LearningEngine.queue(slot)` |
 | 属性面板「到队列」 | `CollectionReader.queue()` → `selectSlot(first)` |
 | 选中浮出「Extract」 | `LearningEngine.extract(slot, sel.startChar, sel.endChar)` |
 | 选中浮出「Cloze」/ Ctrl+Shift+C | `LearningEngine.cloze(slot, sel.startChar, sel.endChar)` |
-| 选中浮出「高亮」 | UI 层标记 `controller.highlights`（写回组件高亮需要组件级 API，见 §7） |
-| 阅读器选区变化 | `ReaderCallbacks.onSelectionChanged` → `AppController.selection`（驱动工具条） |
-| 阅读器正文编辑 | `ReaderCallbacks.onBodyEdited` → `AppController.saveBody()` → `CollectionWriter.transaction { putBody(slot, body) }` |
-| 阅读器链接点击 | `ReaderCallbacks.onLinkClicked` → 解析数字槽位 → `selectSlot(slot)` |
-| 命令面板（Ctrl+K） | 30 条命令，逐条绑定上面的 controller 方法 |
-| 设置对话框 | 主题 → `setTheme`；字体/字号/单键快捷键 → `updateSettings`（写 Preferences）；恢复默认 |
-| 菜单 学习/阅读/视图/帮助 | 同表，全部走 `controller.*` |
+| 选中浮出「高亮」 | UI 层记录区间（不写盘，见 §7） |
+| 阅读器选区回调 | `ReaderCallbacks.onSelectionChanged` → `controller.selection` |
+| 阅读器正文编辑 | `onBodyEdited` → `saveBody()` → `CollectionWriter.transaction { putBody() }` |
+| 阅读器链接 | `onLinkClicked` → 解析槽位号 → `selectSlot()` |
+| 命令面板 29 条 | 逐条绑定上面的 controller 方法 |
+| 设置 | `setTheme` / `updateSettings`（Preferences 持久化）/ 恢复默认 |
 
-**结果回显**：`AppController.applyResult` 把 `LearnResult` 的 `oldInterval → newInterval`、`oldAF → newAF`、`newSlot`、`message` 写进状态栏；失败显示红色并保留引擎的 `message`。`Refresh` 后重新读 `stats/dayIndex/dueSlots`。
+**结果回显**：`applyResult()` 把 `LearnResult.oldInterval→newInterval`、`oldAF→newAF`、`newSlot`、`message` 写状态栏；失败红色并显示引擎原文。
 
-## 5. 数据接入（反射，不改 A/B 的文件）
+## 5. 数据接入（反射，不改 A/B 文件）
 
-A/B 的类已经落地，`ServiceLocator` 按以下顺序接：
+`ServiceLocator` 顺序：
+1. 显式注册（`readerFactory` / `engineFactory`）
+2. 已知 FQN：`com.supermemo.engine.CollectionStore`（`(String)` 构造 或 伴生 `open`）、`com.supermemo.engine.DefaultLearningEngine`（`(CollectionWriter)` 构造 或 伴生 `create`）
+3. classpath 扫描 `com.supermemo.*` 里所有实现 `CollectionReader` / `LearningEngine` 的非抽象类
 
-1. 显式注册（`ServiceLocator.readerFactory / engineFactory`，集成方或测试可覆盖）
-2. 已知 FQN：
-   - `com.supermemo.engine.CollectionStore`（构造器 `(String)` 或伴生 `open(path)`）
-   - `com.supermemo.engine.DefaultLearningEngine`（构造器 `(CollectionWriter)`，回退伴生 `create(writer)`）
-3. classpath 扫描：任何实现 `CollectionReader` / `LearningEngine` 的非抽象类（只扫 `com.supermemo.*`）
+另有 `bodyHtml(slot)` 的反射回退（A 的扩展方法），取不到用契约 `body()`。
+未接入 → 返回 null → UI 显示「未打开集合 / 引擎未接入」，按钮禁用。
 
-读不到实现时返回 `null` → 界面显示「未打开集合」，引擎显示「未接入」，按钮禁用。**没有任何假数据分支。**
+## 6. 运行验证（真实写入，写在副本上）
 
-A 额外提供的 `bodyHtml(slot)`（含 HTML 标签的原文）也通过反射优先取用，取不到退回契约里的 `body(slot)`。
+集合副本：`C:\sm19probe\ui_collections\EXTEST_ui`（从 `C:\supermemo\systems\EXTEST` **复制**，原目录只读未动）。
 
-## 6. 快捷键
+1. **Next repetition**（截图 06）：状态栏
+   `Next repetition 成功 · 间隔 1 → 2 天 · AF 1.1905 → 1.2117 · Topic next(#2): interval 1 -> 2 d, ... history row 16`，
+   右栏同步变为 reps 2 / 间隔 2 天 / AF 1.2117 / 下次复习 2026-12-05 / 2 天后；到期数 10 → 9。
+2. **评分（失败路径）**（截图 07）：对 Topic 点赞 → 引擎返回
+   `评分 Good 失败: Grade: slot 7 is not an Item (type=0); use nextRepetition for Topics`，状态栏红色显示，**证明按钮真的调到了引擎**。
+3. **Extract**（截图 10）：拖选 29 字 → Extract →
+   `Extract 成功 · 间隔 2 → 2 天 · AF 1.2117 → 1.2117 · 新元素槽位 12 · extract ok: parent 2 -> new slot 12 (chars [1, 30), 29 chars, ...)`，
+   右栏自动跳到 #12，树子节点计数 4→5，活元素 11→12，队列 11→12。
+4. 副本文件时间戳：`ElementInfo.dat / contents.dat / priority.sub` 18:32:46，`RepetitionHistory.dat / repetitions.dat / workload.dat` 18:30:52 —— 与操作时间对得上。
 
-`Ctrl+K` 命令面板 · `Ctrl+O` 打开 · `Ctrl+W` 关闭 · `Ctrl+,` 设置 · `Ctrl+E` Extract · `Ctrl+Shift+C` Cloze · `F5` 刷新 · `1–5` 评分 · `N` Next repetition · `Del` Done · `Esc` 关浮层。
-单键快捷键可在设置里关闭；因为在根节点用**冒泡**阶段的 `onKeyEvent`，输入框里打字不会误触。
+## 7. 截图（`C:\sm19probe\shots_kotlin\`）
 
-## 7. 已知限制
+| 文件 | 内容 |
+|---|---|
+| `01_main_dark.png` | 三栏主界面（深色）：树 + 阅读区 + 属性面板 + 学习栏 + 状态栏 |
+| `02_selection_toolbar.png` | 拖选 45 字 → 浮出 Extract/Cloze/高亮（显示偏移 `0–45`） |
+| `03_command_palette.png` | Ctrl+K 命令面板，29 条命令 + 快捷键 |
+| `04_light_main.png` | 浅色主题（顶栏 pill 切换为「浅色」） |
+| `05_settings.png` | 设置：主题/字体/字号/单键快捷键/快捷键表 |
+| `06_next_repetition.png` | Next repetition 成功，间隔/AF/下次复习全部更新 |
+| `07_grade_error_surfaced.png` | 评分被打到 Topic 上，引擎的错误原文显示在状态栏 |
+| `09_welcome.png` | 欢迎页：最近集合（真实路径）+ 模块接入状态 + 快捷键 |
+| `10_extract_success.png` | Extract 成功，新元素 #12 自动选中 |
+| `01_main_extest.png` | 首轮 1480×920 全窗口截图（含旧底部残留条，保留作对照） |
 
-1. **高亮写回**：目前只在 UI 层记录选中区间，没有写进组件/HTML。原版高亮存在组件的 format 里，需要 `data/Compon` 的格式解析支持，留给 A 或后续。
-2. **搜索是同步扫描**：标题全量 + 正文前 200 槽位。大集合（>2 万元素）建议改成协程分批。
-3. **Editor 模式**：`ReaderView(editable = true)` 已可用，但界面暂只传只读模式；正文编辑回调已接好（`saveBody` → 事务写回）。
-4. **截图/运行依赖全模块编译**：A/B/D 正在并行改代码，`gradle run` 需要等他们编译干净。
+采集脚本：`C:\sm19probe\shot.ps1`（按窗口矩形截图）、`C:\sm19probe\ui.ps1`（激活窗口 + 点击/拖拽/按键后再截图）。
 
-## 8. 构建
+## 8. 已知限制
+
+1. **高亮不写盘**：只在 UI 层记录区间，原版高亮存在组件 format 里，需要 `data/Compon` 的格式写回支持。
+2. **搜索同步扫描**：标题全量 + 正文前 200 槽位，大集合建议改协程分批。
+3. **正文编辑入口**：`ReaderView(editable=true)` 已可用且 `onBodyEdited` → 事务写回已接好，但界面暂只传只读模式（避免误改）。
+4. **`Selection.text` 仅用于显示**：D 提示它可能含 `&amp;`/源空白；Extract/Cloze 只用 startChar/endChar（Extractor 码点口径）。
+5. 并行开发时多个 Gradle 进程同写 `build/` 会触发增设备份文件异常；用 `-Pkotlin.incremental=false` 规避。
+
+## 9. 构建
 
 ```powershell
 $gradle = "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.13-bin\5xuhj0ry160q40clulazy9h7d\gradle-8.13\bin\gradle.bat"
 cd F:\Projects\逆向\kotlin
-& $gradle compileKotlin --no-daemon --offline "-Pkotlin.incremental=false"
-```
+& $gradle compileKotlin --no-daemon --offline
+# 并行开发期建议加 "-Pkotlin.incremental=false"
 
-> 注意：并行开发时多个 Gradle 进程同时写 `build/` 会让 Kotlin 增量编译的 backup 机制报
-> `NoSuchFileException ... kotlin-backups.../NN.backup`。编译时加 `-Pkotlin.incremental=false` 可绕开。
-
-启动时想直接打开某个集合（脚本化验证/截图用）：
-
-```powershell
-$env:SM_COLLECTION = "C:\supermemo\systems\EXTEST"
-& $gradle run --no-daemon --offline "-Pkotlin.incremental=false"
+# 运行（可用 SM_COLLECTION 直接打开集合）
+$env:SM_COLLECTION = "C:\sm19probe\ui_collections\EXTEST_ui"
+& $gradle run --no-daemon --offline
 ```

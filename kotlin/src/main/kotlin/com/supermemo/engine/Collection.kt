@@ -6,13 +6,11 @@ import com.supermemo.core.ElementView
 import com.supermemo.core.QueueStats
 import com.supermemo.core.TreeNode
 import com.supermemo.core.TxScope
-import com.supermemo.data.ByteIO
 import com.supermemo.data.ComponCodec
-import com.supermemo.data.ContentItem
 import com.supermemo.data.ContentsBuffer
-import com.supermemo.data.EI
 import com.supermemo.data.ElementInfo
 import com.supermemo.data.ElementTable
+import com.supermemo.data.ElementTypeValues
 import com.supermemo.data.Int32ArrayFile
 import com.supermemo.data.TDateTime
 import com.supermemo.data.WorkloadFile
@@ -61,7 +59,6 @@ class CollectionStore(override val root: String) : CollectionWriter {
     private var historyCache: ByteArray? = null
     private var repetitionsCache: ByteArray? = null
     private var dayZeroCache: Double? = null
-    private var loadedAtLeastOnce = false
 
     // ══════════════════════════════════════════════════════════════════
     //  加载
@@ -76,7 +73,6 @@ class CollectionStore(override val root: String) : CollectionWriter {
         return try {
             reloadFromDisk()
             loaded = true
-            loadedAtLeastOnce = true
             true
         } catch (e: Exception) {
             loaded = false
@@ -343,8 +339,8 @@ class CollectionStore(override val root: String) : CollectionWriter {
         var items = 0
         for (slot in due) {
             when (table.info(slot)?.elementType) {
-                com.supermemo.data.ElementTypeValues.ITEM -> items++
-                com.supermemo.data.ElementTypeValues.TOPIC -> topics++
+                ElementTypeValues.ITEM -> items++
+                ElementTypeValues.TOPIC -> topics++
             }
         }
         val wl = workload()

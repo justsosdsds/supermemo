@@ -68,7 +68,9 @@ fun SelectionToolbar(controller: AppController, modifier: Modifier = Modifier) {
                     modifier = Modifier.width(76.dp)
                 )
                 Text(
-                    "「${current.text.replace(Regex("\\s+"), " ").take(28)}」",
+                    // 只用于显示：D 提醒 Selection.text 可能含 &amp; 等实体/源空白，
+                    // 统一过一遍 stripTags（Extract/Cloze 只用偏移，不用这段文本）。
+                    "「${com.supermemo.reader.stripTags(current.text).replace(Regex("\\s+"), " ").take(28)}」",
                     fontSize = 11.sp,
                     color = AppTheme.colors.textPrimary,
                     maxLines = 1,

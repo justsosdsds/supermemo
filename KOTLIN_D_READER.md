@@ -352,7 +352,37 @@ cd F:\Projects\逆向\kotlin
 已做：
 - 主工程 `compileKotlin --offline` 绿（全模块）；
 - 30 个单测绿（等价 ASCII 工程 + 主工程 JUnitCore 两种方式）；
-- C 已把 `ReaderHost` 切到 `ReaderView`（其消息确认，全量编译通过）。
+- C 已把 `ReaderHost` 切到 `ReaderView`（全量编译通过），并在**真实集合副本（EXTEST）**上端到端跑通，见 §7.4。
+
+### 7.4 端到端实测（C 侧，2026-12-03）
+
+C 模块（desktop-ui）用 `ReaderHost` 接 `com.supermemo.reader.ReaderView` 后，在 EXTEST 副本上实测：
+
+| 用例 | 结果 |
+|---|---|
+| 拖选 → `onSelectionChanged` | 回调到 C 的 SelectionToolbar，显示「选中 45 字 … 0–45」，偏移直接喂引擎 |
+| Extract | `extract ok: parent 2 -> new slot 12 (chars [1, 30), 29 chars)`；右栏跳到新元素 #12、树子节点计数 4→5 |
+| 双击选词 / 链接点击 / 深色浅色主题 | 均正常，自绘选区高亮正常 |
+| 字号实时调整（设置里改） | `ReaderView` 重排正常，无闪烁 |
+
+截图：`C:\sm19probe\shots_kotlin\`（01 深色主界面 / 02 选区工具条 / 10 Extract 成功）。
+C 的报告：`F:\Projects\逆向\KOTLIN_C_UI.md`。
+
+C 的接入参数（供后续参考，全部走公开可选参数，无需改 D 代码）：
+
+```kotlin
+ReaderView(
+    html = body,
+    modifier = Modifier.fillMaxSize(),
+    callbacks = callbacks,
+    fontSize = (15.5f * readingScale).sp,
+    lineHeight = 1.8 * (15.5f * readingScale).sp,
+    fontFamily = settingsUiFont,
+    contentPadding = PaddingValues(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 24.dp)
+)
+```
+
+这同时验证了 §6.3 的关键论断：**屏幕高亮与回调偏移同源**，Extract 切片（`[1, 30)`，29 字符）与用户看到的选区一致。
 
 未做（需要 GUI 手动）：
 - 真实鼠标拖选/双击/Ctrl+C 的交互体验（无 GUI 自动化；`ReaderDemo` 给了验收路径）；

@@ -1,4 +1,4 @@
-package com.supermemo.engine
+﻿package com.supermemo.engine
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,9 +110,9 @@ class ClozerTest {
         assertEquals(Clozer.markClozeQuestion(body, 25, 31), Clozer.questionViewOf(itemBody))
         // 答案视图 = 去掉挖空占位
         assertEquals(Clozer.markClozeAnswer(body, 25, 31), Clozer.answerViewOf(itemBody))
-        // 两个视图都能还原成原正文
+        // 答案视图能还原成原正文（问题视图里词被 [...] 顶替，还原不回原词）
         assertEquals(body, Extractor.stripTags(Clozer.answerViewOf(itemBody)))
-        assertEquals(body, Extractor.stripTags(Clozer.questionViewOf(itemBody)))
+        assertTrue(Extractor.stripTags(Clozer.questionViewOf(itemBody)).contains("[...]"))
     }
 
     @Test

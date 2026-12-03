@@ -41,7 +41,7 @@ class ExtractorTest {
     fun visibleLengthCountsCharactersNotBytes() {
         assertEquals(62, Extractor.visibleLength(body))
         assertEquals(0, Extractor.visibleLength(""))
-        assertEquals(5, Extractor.visibleLength("<p>abc</p>"))
+        assertEquals(3, Extractor.visibleLength("<p>abc</p>"), "去标签后是 abc = 3 个字符")
         // 中文按字符（码点）算，不按 UTF-8 字节算
         assertEquals(4, Extractor.visibleLength("你好世界"))
         assertEquals(62, Extractor.visibleLength("<p>$body</p>"), "标签不计入可见长度")

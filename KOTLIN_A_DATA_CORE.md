@@ -20,8 +20,8 @@
 | 事务文件层 + 注册表存储 | `engine/Registry.kt` | ✅ 完成 | 只写内容变了的文件 |
 | 集合读取（CollectionReader） | `engine/Collection.kt` | ✅ 完成 | EXTEST 全量读测（§5） |
 | 集合写入（CollectionWriter/TxScope） | `engine/CollectionWriter.kt` | ✅ 完成 | 11 个写单测 + 回滚单测（§6） |
-| 单元测试 | `src/test/kotlin/com/supermemo/data/*.kt` | ✅ **50 tests / 0 failures** | §7 |
-| `compileKotlin`（A 子集） | — | ✅ 通过 | §8 |
+| 单元测试 | `src/test/kotlin/com/supermemo/data/*.kt` | ✅ **50 tests / 0 failures** | §7（真实工程 `gradle test` 里跑的） |
+| `compileKotlin`（真实工程） | — | ✅ BUILD SUCCESSFUL | §8 |
 
 **一句话结论**：`CollectionReader` / `CollectionWriter` 两个契约接口全部实现，`transaction {}` 内 12 个写方法全可用；
 两阶段提交的失败回滚有单测钉住（原文件字节不变）；Real48 的 4 个实测锚点逐字节相等；
@@ -284,51 +284,83 @@ member 9 = 带 CRLF 的正文。
 
 ## 7. 单元测试结果
 
+**真实工程的 `gradle test` 里 A 的 50 个测试全绿**（161 个测试里只有 4 个红，且都在 B 的
+`engine/*Test`，与 A 无关）：
+
 ```
-$ (C:\sm19probe\kt_a) gradle -p work\acheck test --no-daemon --offline
-BUILD SUCCESSFUL
-com.supermemo.data.CollectionStoreWriteTest  tests 18  skipped 0  failures 0
-com.supermemo.data.ExtestReadTest            tests  9  skipped 0  failures 0
-com.supermemo.data.Real48Test                tests 10  skipped 0  failures 0
-com.supermemo.data.RegistryComponTest        tests  8  skipped 0  failures 0
-com.supermemo.data.TwoPhaseCommitTest        tests  5  skipped 0  failures 0
-TOTAL 50 tests / 0 failures / 0 skipped
+$ cd F:\Projects\逆向\kotlin
+$ gradle test --no-daemon --offline -Dorg.gradle.jvmargs="-Dfile.encoding=GBK -Xmx768m"
+BUILD FAILED（4 个失败，全是 B 的）
+
+com.supermemo.data.CollectionStoreWriteTest  tests 18  skipped 0  failures 0   ← A
+com.supermemo.data.ExtestReadTest            tests  9  skipped 0  failures 0   ← A
+com.supermemo.data.Real48Test                tests 10  skipped 0  failures 0   ← A
+com.supermemo.data.RegistryComponTest        tests  8  skipped 0  failures 0   ← A
+com.supermemo.data.TwoPhaseCommitTest        tests  5  skipped 0  failures 0   ← A
+com.supermemo.engine.ClozerTest              tests 11  failures 1              ← B
+com.supermemo.engine.CommandsEngineTest      tests 16  failures 1              ← B
+com.supermemo.engine.ExtractorTest           tests 14  failures 1              ← B
+com.supermemo.engine.SchedulerTest           tests 18  failures 0              ← B
+com.supermemo.engine.WorkloadPriorityTest    tests 22  failures 1              ← B
+com.supermemo.reader.*                       tests 30  failures 0              ← D
+TOTAL 161 tests / 4 failures（A: 50/50 绿）
 ```
 
-测试文件（`src/test/kotlin/com/supermemo/data/`）：
+> B 的 4 个失败与本模块无关（不 import 任何 `com.supermemo.data.*` / `CollectionStore`，
+> 已用 grep 核对）：`ClozerTest` 的正文标记、`CommandsEngineTest` 的 Topic 链、
+> `ExtractorTest` 的字符计数、`WorkloadPriorityTest` 的 workload 记录。
+
+### ⚠ 本机环境坑（`gradle test` 直接跑会全红，不是代码问题）
+
+工作目录路径含中文（`F:\Projects\逆向\kotlin`）。Gradle 把 test worker 的 classpath 写进
+`@argfile` 时用 **UTF-8**，而 worker（JDK 17 toolchain）按 **平台编码 GBK** 读 →
+测试类名被解码乱掉，表现为：
+
+```
+CollectionStoreWriteTest > initializationError FAILED
+    java.lang.ClassNotFoundException: com.supermemo.data.CollectionStoreWriteTest
+（15 个测试类全部 initializationError，一个都没真正跑）
+```
+
+两种已验证的规避（都不需要改 `build.gradle.kts`）：
+
+1. **给 daemon 换编码（推荐，命令还是一行）**：
+   ```
+   gradle test --no-daemon --offline -Dorg.gradle.jvmargs="-Dfile.encoding=GBK -Xmx768m"
+   ```
+   （PowerShell 里要用 `cmd /c "... -Dorg.gradle.jvmargs=`"-Dfile.encoding=GBK`" ..."` 包一层，
+   否则 `-D...` 会被当成 task 名。实测这样 161 个测试全部真正执行。）
+2. **走 ASCII 路径的 junction**：
+   ```
+   cmd /c mklink /J C:\sm19probe\kt_a F:\Projects\逆向\kotlin
+   cd C:\sm19probe\kt_a ; gradle test --no-daemon --offline
+   ```
+   （同一份文件、同一个 build 目录，只是路径不含中文。）
+
+给 lead 的建议：如果希望 `gradle test` **不加参数**就能跑，需要在
+`F:\Projects\逆向\kotlin\gradle.properties` 里加 `org.gradle.jvmargs=-Dfile.encoding=GBK -Xmx768m`
+（该文件不属于 A 的所有权，我没有创建）。
+
+另注：并发跑构建也会互相踩（我实测到另一个 agent 同时构建时
+`build/test-results/test/binary/output.bin` 被锁、以及 `copyRecursively` 撞车）。
+测试夹具已改成**每次用唯一副本目录** `C:\sm19probe\kt_runs\KT_<name>_<pid>_<seq>_<nano>`，
+避免多进程同时复制同一个 `KT_DATA_CORE`。
+
+### 测试文件（`src/test/kotlin/com/supermemo/data/`）
 
 | 文件 | 覆盖 |
 |---|---|
-| `TestFx.kt` | 夹具：只读 EXTEST、复制 `C:\sm19probe\KT_*`、SHA-256 快照、.tmp/.bak 残留检测 |
+| `TestFx.kt` | 夹具：只读 EXTEST、每次唯一副本、SHA-256 快照、.tmp/.bak 残留检测 |
 | `Real48Test.kt` | 4 个锚点 + 重编码稳定 + 负 AF 符号位 + 负 ordinal 拒绝 + 往返精度 |
 | `TwoPhaseCommitTest.kt` | 阶段 1/2 中途失败回滚 + 成功路径 + 跳过未变文件 + 新文件 |
 | `ExtestReadTest.kt` | 13 记录/11 活元素、树形、标题正文、队列、dueSlots、dayZero/stats、字段实测值、**读完 EXTEST 哈希不变** |
 | `RegistryComponTest.kt` | Text 16 成员 + ptr 顺序、0x02 过滤、AddTextLinked 四文件、排序键、墓碑、Link 族判活、BuildBlock 往返 |
 | `CollectionStoreWriteTest.kt` | 写事务 18 个用例（§6 列表）+ 回滚/空事务 |
 
-测试为什么放在 `work/acheck` 这个侧工程里跑（**不是**偷懒，是当前工程状态所限）：
-
-1. `ui/**` 由 C 模块（desktop-ui）正在重写，`gradle compileKotlin` 会把 `ui/**` 一起编译，
-   现在 C 的代码还没全部编译通过 → 整个 `compileKotlin` 红。A 的代码本身没问题（§8）。
-2. **本机环境坑**：工作目录路径含中文（`F:\Projects\逆向\...`）。Gradle 把 test worker 的
-   classpath 写进 `@argfile` 时用 UTF-8，而 worker（JDK 17）按平台编码（GBK）读，
-   于是 **测试类名被解码乱掉 → `ClassNotFoundException: com.supermemo.data.XxxTest`**，
-   5 个测试类全部 `initializationError`。ASCII 路径下同样的 build 一切正常（已用
-   `C:\sm19probe\ktcheck` 的最小工程对照验证）。
-   规避：`cmd /c mklink /J C:\sm19probe\kt_a F:\Projects\逆向\kotlin`，从 ASCII 路径跑。
-   → **真实工程的 `gradle test` 也会踩这个坑**，见 §9 的建议。
-
-`work/acheck/build.gradle.kts` 只是**编译/测试用的侧工程**（`kotlin("jvm") 2.0.0`，srcDirs 指到
-`../../src/main/kotlin/com/supermemo/{core,data,engine}` 与 `../../src/test/kotlin/com/supermemo/data`），
-不修改真实 `build.gradle.kts`。`work/compile_a.ps1` 是更轻的替代（直接用 kotlinc 编 A 子集）。
-
----
-
-## 8. 编译验证
-
-真实工程（`gradle compileKotlin --no-daemon --offline`）的 A 部分：
-`core/** + data/** + engine/**` 在侧工程里按同一份源文件编译通过（`compileKotlin` 绿）。
-真实工程整体编译状态取决于 C 模块的 `ui/**`（不在我的所有权内，见 §9）。
+另外 `work/acheck/` 是一个**只编译/测试 A 子集**的侧工程（`kotlin("jvm") 2.0.0`，
+srcDirs 指到 `../../src/main/kotlin/com/supermemo/{core,data,engine}`），
+在 `ui/**` 还没编译通过、或想快速只跑 A 的测试时用：
+`gradle -p work/acheck test --no-daemon --offline`。它不修改真实 `build.gradle.kts`。
 
 ---
 

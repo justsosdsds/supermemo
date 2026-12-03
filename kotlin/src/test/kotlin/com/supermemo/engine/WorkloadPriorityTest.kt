@@ -34,10 +34,14 @@ class WorkloadPriorityTest {
         val bytes = Workload.encode(days)
         assertEquals(24, bytes.size, "8 字节/天，无文件头")
         assertEquals(days, Workload.parse(bytes))
-        // +0 u16 items, +2 u16 topics, +4 u32 unused
-        assertEquals(3, bytes[0].toInt() and 0xFF)
+        // 每条 8 字节：+0 u16 items, +2 u16 topics, +4 u32 unused
+        assertEquals(3, bytes[0].toInt() and 0xFF)          // day0 items 低字节
+        assertEquals(0, bytes[1].toInt() and 0xFF)          // day0 items 高字节
+        assertEquals(4, bytes[2].toInt() and 0xFF)          // day0 topics
         assertEquals(0, bytes[3].toInt() and 0xFF)
-        assertEquals(7, bytes[6].toInt() and 0xFF)
+        assertEquals(0, bytes[4].toInt() and 0xFF)          // +4 unused 恒 0
+        assertEquals(7, bytes[10].toInt() and 0xFF)         // day1 topics（8+2）
+        assertEquals(255, bytes[16 + 1].toInt() and 0xFF)   // day2 items 高字节 0xFF
     }
 
     @Test

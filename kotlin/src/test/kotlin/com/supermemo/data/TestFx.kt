@@ -20,21 +20,39 @@ object TestFx {
         extest.isDirectory && File(extest, "info${File.separator}ElementInfo.dat").isFile
 
     /**
-     * 把 EXTEST 整个复制到 `C:\sm19probe\<name>`（先删旧的），返回副本根目录。
+     * 把 EXTEST 整个复制到 `C:\sm19probe\KT_<name>_<pid>_<seq>`，返回副本根目录。
      * `.Kno` 索引文件一起复制（原版打开集合需要它）。
+     *
+     * ⚠ 目录名必须**每次唯一**：同一个工作目录里可能有别的 agent / 另一个 Gradle 构建
+     * 同时在跑测试，共用一个 `KT_DATA_CORE` 会在 copyRecursively 中途撞车
+     * （实测错误：`Source file wasn't copied completely` / `FileAlreadyExistsException`）。
      */
     fun freshProbe(name: String): File {
         probeRoot.mkdirs()
-        val dest = File(probeRoot, name)
-        if (dest.exists()) {
-            dest.deleteRecursively()
-        }
+        val runRoot = File(probeRoot, "kt_runs")
+        runRoot.mkdirs()
+        cleanStaleProbes(runRoot)
+        val dest = File(runRoot, "KT_${name}_${ProcessHandle.current().pid()}_${seq.incrementAndGet()}_${System.nanoTime()}")
         extest.copyRecursively(dest, overwrite = true)
         val kno = File(extest.parentFile, extest.name + ".Kno")
         if (kno.isFile) {
             kno.copyTo(File(dest.parentFile, dest.name + ".Kno"), overwrite = true)
         }
         return dest
+    }
+
+    private val seq = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** 删掉 30 分钟前的旧副本（尽力而为，失败忽略）。 */
+    private fun cleanStaleProbes(runRoot: File) {
+        val cutoff = System.currentTimeMillis() - 30 * 60 * 1000L
+        runRoot.listFiles()?.forEach { f ->
+            try {
+                if (f.lastModified() < cutoff) f.deleteRecursively()
+            } catch (e: Exception) {
+                // 另一个进程可能正在用，忽略
+            }
+        }
     }
 
     fun sha256(file: File): String {
