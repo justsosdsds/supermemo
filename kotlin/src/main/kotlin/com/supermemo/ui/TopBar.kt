@@ -98,13 +98,11 @@ fun TopBar(
             Spacer(Modifier.width(Sp.xs))
             ThemePill(controller)
             Spacer(Modifier.width(2.dp))
-            TooltipWrap("设置（Ctrl+,）") {
-                IconAction(
-                    icon = Icons.Default.Settings,
-                    tooltip = "设置",
-                    onClick = onOpenSettings
-                )
-            }
+            IconAction(
+                icon = Icons.Default.Settings,
+                tooltip = "设置（Ctrl+,）",
+                onClick = onOpenSettings
+            )
             Spacer(Modifier.width(Sp.xs))
             PrimaryButton(text = "打开集合", onClick = onBrowse)
             if (controller.hasCollection) {
