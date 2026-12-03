@@ -5402,20 +5402,40 @@ end;
 
 procedure TElWind.UpdateCaption;
 var
-  t: string;
+  t, titleText: string;
+  els: TSMElements;
 begin
   if FCollection = nil then
   begin
-    Caption := 'Element Window - no collection';
+    Caption := 'SuperMemo';
     Exit;
   end;
-  t := SlotTypeName(FCurrentSlot);
-  if t <> '' then
-    Caption := Format('Element Window - %s - slot %d/%d - %s',
-      [FCollName, FCurrentSlot, SlotCount, t])
-  else
-    Caption := Format('Element Window - %s - slot %d/%d',
-      [FCollName, FCurrentSlot, SlotCount]);
+  { ★ 2026-12-03 与原版一致：标题栏显示**元素标题**，不是 "Element Window - ..."。
+    原版截图：标题栏 = "AAA first paragraph BBB second paragraph CCC third paragraph"
+    集合名/槽位信息放在工具栏右侧（Root: EXTEST / tu_mxj）。 }
+  titleText := '';
+  try
+    if (FCollection <> nil) and (FCurrentSlot >= 1) then
+    begin
+      els := FCollection.Elements;
+      if (FCurrentSlot <= Length(els)) and
+         (els[FCurrentSlot - 1].TitleId <> SM_FREE_TITLE_ID) then
+        titleText := FCollection.ElementText(els[FCurrentSlot - 1].TitleId);
+    end;
+  except
+    titleText := '';
+  end;
+  if titleText = '' then
+  begin
+    t := SlotTypeName(FCurrentSlot);
+    if t <> '' then
+      titleText := Format('%s - slot %d/%d - %s',
+        [FCollName, FCurrentSlot, SlotCount, t])
+    else
+      titleText := Format('%s - slot %d/%d',
+        [FCollName, FCurrentSlot, SlotCount]);
+  end;
+  Caption := titleText;
 end;
 
 procedure TElWind.LogNav(const S: string);

@@ -1,0 +1,91 @@
+{
+ "list": "ImageList_32",
+ "description": "Secondary 32x32 ImageList",
+ "count": 10,
+ "icon_width": 32,
+ "icon_height": 32,
+ "cols": 4,
+ "rows": 3,
+ "items": [
+  {
+   "index": 0,
+   "width": 32,
+   "height": 32,
+   "png": "icons/ImageList_32/png/000.png",
+   "bmp": "icons/ImageList_32/bmp/000.bmp",
+   "opaque_pixels": 870
+  },
+  {
+   "index": 1,
+   "width": 32,
+   "height": 32,
+   "png": "icons/ImageList_32/png/001.png",
+   "bmp": "icons/ImageList_32/bmp/001.bmp",
+   "opaque_pixels": 562
+  },
+  {
+   "index": 2,
+   "width": 32,
+   "height": 32,
+   "png": "icons/ImageList_32/png/002.png",
+   "bmp": "icons/ImageList_32/bmp/002.bmp",
+   "opaque_pixels": 472
+  },
+  {
+   "index": 3,
+   "width": 32,
+   "height": 32,
+   "png": "icons/ImageList_32/png/003.png",
+   "bmp": "icons/ImageList_32/bmp/003.bmp",
+   "opaque_pixels": 716
+  },
+  {
+   "index": 4,
+   "width": 32,
+   "height": 32,
+   "png": "icons/ImageList_32/png/004.png",
+   "bmp": "icons/ImageList_32/bmp/004.bmp",
+   "opaque_pixels": 612
+  },
+  {
+   "index": 5,
+   "width": 32,
+   "height": 32,
+   "png": "icons/ImageList_32/png/005.png",
+   "bmp": "icons/ImageList_32/bmp/005.bmp",
+   "opaque_pixels": 679
+  },
+  {
+   "index": 6,
+   "width": 32,
+   "height": 32,
+   "png": "icons/ImageList_32/png/006.png",
+   "bmp": "icons/ImageList_32/bmp/006.bmp",
+   "opaque_pixels": 532
+  },
+  {
+   "index": 7,
+   "width": 32,
+   "height": 32,
+   "png": "icons/ImageList_32/png/007.png",
+   "bmp": "icons/ImageList_32/bmp/007.bmp",
+   "opaque_pixels": 534
+  },
+  {
+   "index": 8,
+   "width": 32,
+   "height": 32,
+   "png": "icons/ImageList_32/png/008.png",
+   "bmp": "icons/ImageList_32/bmp/008.bmp",
+   "opaque_pixels": 628
+  },
+  {
+   "index": 9,
+   "width": 32,
+   "height": 32,
+   "png": "icons/ImageList_32/png/009.png",
+   "bmp": "icons/ImageList_32/bmp/009.bmp",
+   "opaque_pixels": 563
+  }
+ ]
+}

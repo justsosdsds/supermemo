@@ -1,0 +1,6069 @@
+{
+ "0": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "ElParamDlg",
+    "form_file": "022_0.json",
+    "control": "ToolButton1",
+    "cls": "TToolButton",
+    "hint": "Accept changes to element parameters"
+   },
+   {
+    "form": "MemForm",
+    "form_file": "038_0.json",
+    "control": "ToolButton1",
+    "cls": "TToolButton",
+    "hint": "ToolButton1"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIRecover",
+    "cls": "TMenuItem",
+    "hint": "Reindex registry or recover linked registries (e.g. transcription registry)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIRecover",
+    "cls": "TMenuItem",
+    "hint": "Save the current position of windows for later use"
+   }
+  ]
+ },
+ "1": {
+  "count": 10,
+  "used_in": [
+   {
+    "form": "ElParamDlg",
+    "form_file": "022_0.json",
+    "control": "TaskTab",
+    "cls": "TTabSheet",
+    "hint": "Task"
+   },
+   {
+    "form": "ElParamDlg",
+    "form_file": "022_0.json",
+    "control": "CancelBtn",
+    "cls": "TToolButton",
+    "hint": "Close the dialog and discard the changes"
+   },
+   {
+    "form": "MemForm",
+    "form_file": "038_0.json",
+    "control": "ToolButton2",
+    "cls": "TToolButton",
+    "hint": "ToolButton2"
+   },
+   {
+    "form": "Options",
+    "form_file": "044_0.json",
+    "control": "DataAccessTab",
+    "cls": "TTabSheet",
+    "hint": "A&ccess"
+   },
+   {
+    "form": "PostponeDlg",
+    "form_file": "052_0.json",
+    "control": "Parameters",
+    "cls": "TTabSheet",
+    "hint": "Parameters"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "PhaseShiftTab",
+    "cls": "TTabSheet",
+    "hint": "Phase shift"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "Numbers",
+    "cls": "TToolButton",
+    "hint": "Convert text to a numbered list in rich text components (HTML or RTF)"
+   },
+   {
+    "form": "WebDlg",
+    "form_file": "086_0.json",
+    "control": "PicturesTab",
+    "cls": "TTabSheet",
+    "hint": "Picture parameters"
+   },
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "MonthlyTab",
+    "cls": "TTabSheet",
+    "hint": "&Monthly"
+   },
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "View1",
+    "cls": "TMenuItem",
+    "hint": "Inspect the elements processed/scheduled on a selected date"
+   }
+  ]
+ },
+ "2": {
+  "count": 9,
+  "used_in": [
+   {
+    "form": "ElParamDlg",
+    "form_file": "022_0.json",
+    "control": "HelpButton",
+    "cls": "TToolButton",
+    "hint": "Get help on element parameters dialog"
+   },
+   {
+    "form": "MemForm",
+    "form_file": "038_0.json",
+    "control": "ToolButton3",
+    "cls": "TToolButton",
+    "hint": "ToolButton3"
+   },
+   {
+    "form": "Options",
+    "form_file": "044_0.json",
+    "control": "LanguageTab",
+    "cls": "TTabSheet",
+    "hint": "Lan&guage"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MIOpen",
+    "cls": "TMenuItem",
+    "hint": "Load an existing schedule from a file"
+   },
+   {
+    "form": "PostponeDlg",
+    "form_file": "052_0.json",
+    "control": "Adjust",
+    "cls": "TTabSheet",
+    "hint": "Adjust"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "OpenDataBtn",
+    "cls": "TToolButton",
+    "hint": "Open a new timeline file"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "OpenCollectionBtn",
+    "cls": "TToolButton",
+    "hint": "Open an existing collection"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIOpen",
+    "cls": "TMenuItem",
+    "hint": "Open an existing collection"
+   },
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "GraphTab",
+    "cls": "TTabSheet",
+    "hint": "&Graph"
+   }
+  ]
+ },
+ "3": {
+  "count": 6,
+  "used_in": [
+   {
+    "form": "ElParamDlg",
+    "form_file": "022_0.json",
+    "control": "HistoryButton",
+    "cls": "TToolButton",
+    "hint": "View the history of repetitions for this element"
+   },
+   {
+    "form": "ElParamDlg",
+    "form_file": "022_0.json",
+    "control": "Difficulty",
+    "cls": "TToolButton",
+    "hint": "Display estimation fo element's difficulty"
+   },
+   {
+    "form": "Options",
+    "form_file": "044_0.json",
+    "control": "SuperMemoTab",
+    "cls": "TTabSheet",
+    "hint": "&SuperMemo"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "BlockDistribution",
+    "cls": "TTabSheet",
+    "hint": "Distribution"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIClassicLayout",
+    "cls": "TMenuItem",
+    "hint": "Arrange windows in the classic style known from SuperMemo 6"
+   },
+   {
+    "form": "Stats",
+    "form_file": "075_0.json",
+    "control": "WarriorLayoutBtn",
+    "cls": "TToolButton",
+    "hint": "Apply warrior layout"
+   }
+  ]
+ },
+ "4": {
+  "count": 10,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MenuButton",
+    "cls": "TToolButton",
+    "hint": "Open browser context menu (Alt+F10)"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "ToolButton2",
+    "cls": "TToolButton",
+    "hint": "Open the contents menu (Alt+F10)"
+   },
+   {
+    "form": "ElParamDlg",
+    "form_file": "022_0.json",
+    "control": "FutureButton",
+    "cls": "TToolButton",
+    "hint": "Expected future repetitions"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIElementMenu",
+    "cls": "TMenuItem",
+    "hint": "Display the menu of options for the current element"
+   },
+   {
+    "form": "PlayerForm",
+    "form_file": "050_0.json",
+    "control": "MenuBtn",
+    "cls": "TToolButton",
+    "hint": "Open the extractor menu"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MenuBtn",
+    "cls": "TToolButton",
+    "hint": "Open registry context menu (Alt+F10)"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "CircadianTab",
+    "cls": "TTabSheet",
+    "hint": "Circadian"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "AlertnessH",
+    "cls": "TTabSheet",
+    "hint": "Changes in mental performance with waking time"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ElMenu1",
+    "cls": "TToolButton",
+    "hint": "Open element menu (Alt+F10)(same as right click over the element toolbar)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ElMenu2",
+    "cls": "TToolButton",
+    "hint": "Open element menu (Alt+F10)(same as right click over the element toolbar)"
+   }
+  ]
+ },
+ "5": {
+  "count": 18,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "FindBtn",
+    "cls": "TToolButton",
+    "hint": "Find text in element titles in the browser (Alt+F and F3)"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "Search1",
+    "cls": "TMenuItem",
+    "hint": "Search"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MISearchBrowser",
+    "cls": "TMenuItem",
+    "hint": "Search for texts in elements included in the browser"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "FindButton",
+    "cls": "TToolButton",
+    "hint": "Search for a string in a selected branch (Ctrl+F)"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "Search1",
+    "cls": "TMenuItem",
+    "hint": "&Search"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MISearchBranch",
+    "cls": "TMenuItem",
+    "hint": "Search for a string in the selected branch"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "SearchBtn",
+    "cls": "TToolButton",
+    "hint": "Search for texts in the current collection (Ctrl+F)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISearchSubstring",
+    "cls": "TMenuItem",
+    "hint": "Find a text substring in the current collection"
+   },
+   {
+    "form": "Options",
+    "form_file": "044_0.json",
+    "control": "MouseTab",
+    "cls": "TTabSheet",
+    "hint": "&Mouse"
+   },
+   {
+    "form": "Options",
+    "form_file": "044_0.json",
+    "control": "Leeches",
+    "cls": "TTabSheet",
+    "hint": "Leeches"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "FindButton",
+    "cls": "TToolButton",
+    "hint": "Find substrings among registry members (Ctrl+S)"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MISearch",
+    "cls": "TMenuItem",
+    "hint": "Options for search registry for substrings (and replacing strings)"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIFindAll",
+    "cls": "TMenuItem",
+    "hint": "Find registry members containing a given substring"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "AlertnessC",
+    "cls": "TTabSheet",
+    "hint": "Changes in mental performance with circadian time"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton8",
+    "cls": "TToolButton",
+    "hint": "Find a text substring in the current collection"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIFindElements",
+    "cls": "TMenuItem",
+    "hint": "Find elements containing a given text"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIBrowseSearched",
+    "cls": "TMenuItem",
+    "hint": "Browse elements collected in the last text string search"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "Findall1",
+    "cls": "TMenuItem",
+    "hint": "Find all tasks with a given text in the description"
+   }
+  ]
+ },
+ "6": {
+  "count": 10,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "SetTextMode",
+    "cls": "TToolButton",
+    "hint": "Set the import mode to Text in selected tabs"
+   },
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "MIText",
+    "cls": "TMenuItem",
+    "hint": "Turn on the plain text import mode for the tab"
+   },
+   {
+    "form": "ConceptMapForm",
+    "form_file": "016_0.json",
+    "control": "CaptionsBtn",
+    "cls": "TToolButton",
+    "hint": "Display concept map captions"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MITextRegistry",
+    "cls": "TMenuItem",
+    "hint": "Review texts in the text registry"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIAddTextComponent",
+    "cls": "TMenuItem",
+    "hint": "Add a plain text component"
+   },
+   {
+    "form": "Options",
+    "form_file": "044_0.json",
+    "control": "Fonts",
+    "cls": "TTabSheet",
+    "hint": "Fonts"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "REMTab",
+    "cls": "TTabSheet",
+    "hint": "REM"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "TextButton",
+    "cls": "TToolButton",
+    "hint": "Create an unformatted text component (as in Notepad)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAddText",
+    "cls": "TMenuItem",
+    "hint": "Create a new text component"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIText",
+    "cls": "TMenuItem",
+    "hint": "Review texts in the text registry"
+   }
+  ]
+ },
+ "7": {
+  "count": 8,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "NextRepDate",
+    "cls": "TToolButton",
+    "hint": "View the calendar of repetitions (Ctrl+W)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIWorkload",
+    "cls": "TMenuItem",
+    "hint": "Open the calendar of repetitions"
+   },
+   {
+    "form": "Options",
+    "form_file": "044_0.json",
+    "control": "TabSheet1",
+    "cls": "TTabSheet",
+    "hint": "E-mail"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "GoToBtn",
+    "cls": "TToolButton",
+    "hint": "Go to a given day in the log"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "PeriodogramTab",
+    "cls": "TTabSheet",
+    "hint": "Periodogram"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "WorkloadBtn",
+    "cls": "TToolButton",
+    "hint": "Inspect the calendar of repetitions"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIWorkload",
+    "cls": "TMenuItem",
+    "hint": "Inspect the calendar of repetitions"
+   },
+   {
+    "form": "Stats",
+    "form_file": "075_0.json",
+    "control": "WorkloadBtn",
+    "cls": "TToolButton",
+    "hint": "Inspect the calendar of repetitions"
+   }
+  ]
+ },
+ "8": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "NapLength",
+    "cls": "TTabSheet",
+    "hint": "Napping"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "AddButton",
+    "cls": "TToolButton",
+    "hint": "Add a new task to the current tasklist"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "MIAddTask",
+    "cls": "TMenuItem",
+    "hint": "Add a new task"
+   }
+  ]
+ },
+ "9": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "LearningVsSleep",
+    "cls": "TTabSheet",
+    "hint": "Learning"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "NumberButton",
+    "cls": "TToolButton",
+    "hint": "Display component number tags"
+   }
+  ]
+ },
+ "10": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "MemoryTab",
+    "cls": "TTabSheet",
+    "hint": "Consolidation"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton37",
+    "cls": "TToolButton",
+    "hint": "Create a text input component (Spell-Pad)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAddSpell",
+    "cls": "TMenuItem",
+    "hint": "Add a new spell-pad component"
+   }
+  ]
+ },
+ "11": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "BoldButton",
+    "cls": "TToolButton",
+    "hint": "Change the bold attribute of the font"
+   }
+  ]
+ },
+ "12": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "Sources",
+    "cls": "TToolButton",
+    "hint": "List sources of the elements in the browser"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIChildSources",
+    "cls": "TMenuItem",
+    "hint": "Open a browser with sources of all extracts and clozes in the present browser"
+   }
+  ]
+ },
+ "14": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "ChangeType",
+    "cls": "TToolButton",
+    "hint": "Change to the next display mode"
+   }
+  ]
+ },
+ "15": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "OffendersBtn",
+    "cls": "TToolButton",
+    "hint": "Export activities that delay the schedule"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MIDelays",
+    "cls": "TMenuItem",
+    "hint": "List the activities that have contributed to schedule delays"
+   }
+  ]
+ },
+ "16": {
+  "count": 20,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "CloseAllBtn",
+    "cls": "TToolButton",
+    "hint": "Set all selected import tabs to \"to be closed\""
+   },
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "MICloseBrowser",
+    "cls": "TMenuItem",
+    "hint": "Close the browser with the selected document at the end of imports"
+   },
+   {
+    "form": "ConceptSelectBox",
+    "form_file": "017_0.json",
+    "control": "CloseBtn",
+    "cls": "TToolButton",
+    "hint": "Close the concept selection list (Esc)"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "Delete",
+    "cls": "TToolButton",
+    "hint": "Delete the selected branch including all descendants (Del)"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIDelete",
+    "cls": "TMenuItem",
+    "hint": "Delete the currently selected element or branch"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Done",
+    "cls": "TToolButton",
+    "hint": "Delete processed texts, or all texts, or the entire element (depending on the context)(Ctrl+Shift+Enter)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDone",
+    "cls": "TMenuItem",
+    "hint": "Terminate the life of the element in incremental reading"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDeleteElement",
+    "cls": "TMenuItem",
+    "hint": "Delete the current element and all its children"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDeleteContent",
+    "cls": "TMenuItem",
+    "hint": "Delete text or image"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDeleteComponent",
+    "cls": "TMenuItem",
+    "hint": "Delete the selected component"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDeleteFile",
+    "cls": "TMenuItem",
+    "hint": "Delete the first existing file from primary or secondary storage (acts also as edit undo)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDone2",
+    "cls": "TMenuItem",
+    "hint": "Delete the element from the learning process without affecting its descendants"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDelete",
+    "cls": "TMenuItem",
+    "hint": "Delete the selected text or the current image"
+   },
+   {
+    "form": "InputDlg",
+    "form_file": "033_0.json",
+    "control": "Cancel",
+    "cls": "TToolButton",
+    "hint": "Cancel changes (Esc)"
+   },
+   {
+    "form": "MsgDialog",
+    "form_file": "041_0.json",
+    "control": "Cancel",
+    "cls": "TToolButton",
+    "hint": "&Cancel"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MIDelete",
+    "cls": "TMenuItem",
+    "hint": "Delete the currently selected actvity"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIDeleteMember",
+    "cls": "TMenuItem",
+    "hint": "Delete the currently selected registry member"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "DeleteButton",
+    "cls": "TToolButton",
+    "hint": "Delete the displayed element"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIDeleteElement",
+    "cls": "TMenuItem",
+    "hint": "Delete the element currently displayed in the element window"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "Delete",
+    "cls": "TToolButton",
+    "hint": "Delete the currently selected task"
+   }
+  ]
+ },
+ "17": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIElColor",
+    "cls": "TMenuItem",
+    "hint": "Change the color of topic or item background"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICompColor",
+    "cls": "TMenuItem",
+    "hint": "Choose the color for a shape component"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton4",
+    "cls": "TToolButton",
+    "hint": "Change the color of the current component, its background or of the entire element"
+   }
+  ]
+ },
+ "19": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "PDFBtn",
+    "cls": "TToolButton",
+    "hint": "Check for import all tabs that contain PDF documents"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "BinaryBtn",
+    "cls": "TToolButton",
+    "hint": "Import any file that cannot be used with other components (e.g. PDF, DOC, HLP, CHM, etc.)"
+   }
+  ]
+ },
+ "21": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICut",
+    "cls": "TMenuItem",
+    "hint": "Cut to clipboard"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICut2",
+    "cls": "TMenuItem",
+    "hint": "Cut to clipboard"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MISplit",
+    "cls": "TMenuItem",
+    "hint": "Split the selected activity in two"
+   }
+  ]
+ },
+ "22": {
+  "count": 6,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "IgnoreAllBtn",
+    "cls": "TToolButton",
+    "hint": "Mark all selected import tabs as \"ignore\" "
+   },
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "Ignore1",
+    "cls": "TMenuItem",
+    "hint": "Do not import the tab to SuperMemo"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Stop",
+    "cls": "TToolButton",
+    "hint": "Stop learning (Esc)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Cancelalarm1",
+    "cls": "TMenuItem",
+    "hint": "Cancel the alarm"
+   },
+   {
+    "form": "MsgDialog",
+    "form_file": "041_0.json",
+    "control": "No",
+    "cls": "TToolButton",
+    "hint": "&No"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "StopAlarmBtn",
+    "cls": "TToolButton",
+    "hint": "Stop the current alarm and hide the Alarm toolbar"
+   }
+  ]
+ },
+ "23": {
+  "count": 24,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "MIViewInBrowser",
+    "cls": "TMenuItem",
+    "hint": "View the current tab in the web browser (same as double click)"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "GoToBtn",
+    "cls": "TToolButton",
+    "hint": "Go to the currently selected element (Enter or double-click)"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIGoTo",
+    "cls": "TMenuItem",
+    "hint": "Display the selected element in the element window (double-click)"
+   },
+   {
+    "form": "ConceptMapForm",
+    "form_file": "016_0.json",
+    "control": "ViewBtn",
+    "cls": "TToolButton",
+    "hint": "View the center element of the map"
+   },
+   {
+    "form": "ConceptSelectBox",
+    "form_file": "017_0.json",
+    "control": "ViewBtn",
+    "cls": "TToolButton",
+    "hint": "View the root element of the concept"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "View",
+    "cls": "TToolButton",
+    "hint": "View the currently selected element in the element window"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "ViewBtn",
+    "cls": "TToolButton",
+    "hint": "View the currently selected element in the element window"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIViewMenu",
+    "cls": "TMenuItem",
+    "hint": "&View"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIViewElement",
+    "cls": "TMenuItem",
+    "hint": "View the currently selected element in the element window"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIPresentationmode",
+    "cls": "TMenuItem",
+    "hint": "Set all components in presentation mode (Alt+click)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDisplayAt",
+    "cls": "TMenuItem",
+    "hint": "Determine when a component should be visible"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIViewFile",
+    "cls": "TMenuItem",
+    "hint": "View the file in the default viewer (e.g. web browser for HTML files, MS Paint for Images, etc.)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDisplay",
+    "cls": "TMenuItem",
+    "hint": "Set component in presentation mode"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIViewFile2",
+    "cls": "TMenuItem",
+    "hint": "View the file in the default viewer (e.g. web browser for HTML files, MS Paint for Images, etc.)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIPresentationmode3",
+    "cls": "TMenuItem",
+    "hint": "Set all components in presentation mode (Alt+click)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIPresentationMode2",
+    "cls": "TMenuItem",
+    "hint": "Display components in the presentation mode"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "ViewButton",
+    "cls": "TToolButton",
+    "hint": "View the currently selected element using the selected registry member (or first element on the list if none selected)"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIViewMenu",
+    "cls": "TMenuItem",
+    "hint": "Options for viewing elements and lists of elements "
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "DisplayModeBtn",
+    "cls": "TToolButton",
+    "hint": "Switch to presentation mode (Esc)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "PresentationModeBtn",
+    "cls": "TToolButton",
+    "hint": "Switch to presentation mode (Esc)"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "ToolButton4",
+    "cls": "TToolButton",
+    "hint": "&View"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "MIView",
+    "cls": "TMenuItem",
+    "hint": "View the task element in the element window"
+   },
+   {
+    "form": "WebDlg",
+    "form_file": "086_0.json",
+    "control": "View",
+    "cls": "TToolButton",
+    "hint": "View the duplicate copy of the article (if any) or the article itself"
+   },
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "ToolButton2",
+    "cls": "TToolButton",
+    "hint": "View the selected entry"
+   }
+  ]
+ },
+ "24": {
+  "count": 8,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIFont",
+    "cls": "TMenuItem",
+    "hint": "Change the font used in the Contents window"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "FontBtn",
+    "cls": "TToolButton",
+    "hint": "Choose a font for the selected text or the entire component"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Font1",
+    "cls": "TMenuItem",
+    "hint": "&Font"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIEditFont",
+    "cls": "TMenuItem",
+    "hint": "Change the currently used font"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIFontLink",
+    "cls": "TMenuItem",
+    "hint": "Link a font from the font registry"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "FontButton",
+    "cls": "TToolButton",
+    "hint": "Change font in the font registry"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "FontButton",
+    "cls": "TToolButton",
+    "hint": "Set the font of the current component"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIFont",
+    "cls": "TMenuItem",
+    "hint": "Open a registry with fonts used in the collection"
+   }
+  ]
+ },
+ "25": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIFontColor",
+    "cls": "TMenuItem",
+    "hint": "Change the font color"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "FontColorButton",
+    "cls": "TToolButton",
+    "hint": "Change the color of the current font"
+   }
+  ]
+ },
+ "26": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "FontDownButton",
+    "cls": "TToolButton",
+    "hint": "Decrease font size (Ctrl+[)"
+   }
+  ]
+ },
+ "27": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "FontUpButton",
+    "cls": "TToolButton",
+    "hint": "Increase font size (Ctrl+])"
+   }
+  ]
+ },
+ "28": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "CommanderBtn",
+    "cls": "TToolButton",
+    "hint": "Open SuperMemo Commander for a list of quick mnemonic commands (Ctrl+Enter)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICommander",
+    "cls": "TMenuItem",
+    "hint": "Choose a SuperMemo command to execute"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MICommander",
+    "cls": "TMenuItem",
+    "hint": "Choose a SuperMemo command to execute"
+   }
+  ]
+ },
+ "29": {
+  "count": 5,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "ParseBtn",
+    "cls": "TToolButton",
+    "hint": "Set the import mode to Parsed HTML in selected tabs"
+   },
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "Parse1",
+    "cls": "TMenuItem",
+    "hint": "Turn on the parsed import mode for the tab (text filtered by Zander Parser)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIAddHTMLComponent",
+    "cls": "TMenuItem",
+    "hint": "Add a rich text component (HTML format)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "HTMLBtn",
+    "cls": "TToolButton",
+    "hint": "Create a formatted text component (HTML format interpreted as in Internet Explorer)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAddHTML",
+    "cls": "TMenuItem",
+    "hint": "Add a new HTML component"
+   }
+  ]
+ },
+ "30": {
+  "count": 6,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIImageMenu",
+    "cls": "TMenuItem",
+    "hint": "Image options and properties"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIAddImage",
+    "cls": "TMenuItem",
+    "hint": "Add an image component for importing images"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton46",
+    "cls": "TToolButton",
+    "hint": "Create an image component"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ImageRegistryBtn",
+    "cls": "TToolButton",
+    "hint": "Review images used in the collection (open the image registry)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAddImage",
+    "cls": "TMenuItem",
+    "hint": "Add a new image component"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIImage",
+    "cls": "TMenuItem",
+    "hint": "Review images used in the collection"
+   }
+  ]
+ },
+ "31": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "InfoButton",
+    "cls": "TToolButton",
+    "hint": "Display information about the currently selected node"
+   },
+   {
+    "form": "MsgDialog",
+    "form_file": "041_0.json",
+    "control": "Info",
+    "cls": "TToolButton",
+    "hint": "Look for more information at SuperMemo Website"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "InfoButton",
+    "cls": "TToolButton",
+    "hint": "Show time block data"
+   }
+  ]
+ },
+ "32": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ItalicButton",
+    "cls": "TToolButton",
+    "hint": "Change the italic attribute of the font"
+   }
+  ]
+ },
+ "33": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "New1",
+    "cls": "TMenuItem",
+    "hint": "&New"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MISelectPlan",
+    "cls": "TMenuItem",
+    "hint": "Select a new schedule"
+   }
+  ]
+ },
+ "34": {
+  "count": 17,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "ReviewButton",
+    "cls": "TToolButton",
+    "hint": "Review all the material in the browser in the presently displayed sequence (Ctrl+Shift+L)"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MILearn",
+    "cls": "TMenuItem",
+    "hint": "&Learn"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIChildItem",
+    "cls": "TMenuItem",
+    "hint": "Open a child browser with all topics included in the current browser"
+   },
+   {
+    "form": "ConceptSelectBox",
+    "form_file": "017_0.json",
+    "control": "ReviewConceptGroupBtn",
+    "cls": "TToolButton",
+    "hint": "Learn the elements in the concept group"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "Learn",
+    "cls": "TToolButton",
+    "hint": "Start repetitions on elements belonging to the selected branch (Ctrl+L)"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIAddItem",
+    "cls": "TMenuItem",
+    "hint": "Add a new item as a child of the selected element"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MILearn",
+    "cls": "TMenuItem",
+    "hint": "Make repetitions in the current branch"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "Changestatus1",
+    "cls": "TMenuItem",
+    "hint": "Learning options"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MILearn2",
+    "cls": "TMenuItem",
+    "hint": "Repeat and review outstanding elements"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MILearnBranch",
+    "cls": "TMenuItem",
+    "hint": "Make repetitions only in the current branch"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIItem",
+    "cls": "TMenuItem",
+    "hint": "Set element's type: item (for active review)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIOutstanding",
+    "cls": "TMenuItem",
+    "hint": "Show the list of elements due for review in the browser"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton65",
+    "cls": "TToolButton",
+    "hint": "Test the repetition cycle (Shift+Alt+L)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "OutstandingBtn",
+    "cls": "TToolButton",
+    "hint": "Display all elements scheduled for repetition for today"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MILearnAll",
+    "cls": "TMenuItem",
+    "hint": "Go through all learning stages: outstanding material, new material and final drill"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MILearnOutstanding",
+    "cls": "TMenuItem",
+    "hint": "Repeat items that are scheduled for today's repetitions"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIBrowseOutstanding",
+    "cls": "TMenuItem",
+    "hint": "Browse all outstanding elements"
+   }
+  ]
+ },
+ "36": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "GenerateTitleBtn",
+    "cls": "TToolButton",
+    "hint": "Generate the title of the node from the titles of documents to be imported"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISearchLexicon",
+    "cls": "TMenuItem",
+    "hint": "Review the lexicon registry to find a given word"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MILexicon",
+    "cls": "TMenuItem",
+    "hint": "Find a word in lexicon and texts or elements that use it"
+   }
+  ]
+ },
+ "37": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "SMButton",
+    "cls": "TToolButton",
+    "hint": "Check for import all SuperMemo wiki documents (Help, SuperMemopedia, Guru, etc.)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIReading",
+    "cls": "TMenuItem",
+    "hint": "Process text in a reading position"
+   }
+  ]
+ },
+ "39": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MINew",
+    "cls": "TMenuItem",
+    "hint": "Start creating a new schedule"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MINew",
+    "cls": "TMenuItem",
+    "hint": "Create a new collection to which you can add your own learning material"
+   }
+  ]
+ },
+ "40": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton54",
+    "cls": "TToolButton",
+    "hint": "Insert an OLE object (e.g. Excel spreadsheet or Word document)"
+   }
+  ]
+ },
+ "41": {
+  "count": 7,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "RandomBtn",
+    "cls": "TToolButton",
+    "hint": "Randomize the content of the browser (Ctrl+Shift+F11)"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "Random1",
+    "cls": "TMenuItem",
+    "hint": "&Random"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "RandomTest",
+    "cls": "TMenuItem",
+    "hint": "Run random test on the currently selected node"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "RandomButton",
+    "cls": "TToolButton",
+    "hint": "Switch to a randomly selected item in the registry (F11)"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIRandomPick",
+    "cls": "TMenuItem",
+    "hint": "Choose a new randomly selected item "
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "Random1",
+    "cls": "TMenuItem",
+    "hint": "Random learning options"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "MIRandomJump",
+    "cls": "TMenuItem",
+    "hint": "Jump to review a random taks in the list"
+   }
+  ]
+ },
+ "42": {
+  "count": 8,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "Export1",
+    "cls": "TMenuItem",
+    "hint": "Export from the browser"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIExport",
+    "cls": "TMenuItem",
+    "hint": "Export elements"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIExport2",
+    "cls": "TMenuItem",
+    "hint": "Export elements"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "ExportBtn",
+    "cls": "TToolButton",
+    "hint": "Export schedule to a text file"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MIExport",
+    "cls": "TMenuItem",
+    "hint": "Export the schedule in HTML format"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIExport",
+    "cls": "TMenuItem",
+    "hint": "Text and translation file export options"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "ExportButton",
+    "cls": "TToolButton",
+    "hint": "Export the current tasklist as a text file"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "MIExportAsHTML",
+    "cls": "TMenuItem",
+    "hint": "Export tasklist in HTML"
+   }
+  ]
+ },
+ "43": {
+  "count": 8,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "EditFileBtn",
+    "cls": "TToolButton",
+    "hint": "Edit the file associated with the current component (using the default editor defined in Windows)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIEditPopup",
+    "cls": "TMenuItem",
+    "hint": "Edit element menu"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIEditFile",
+    "cls": "TMenuItem",
+    "hint": "Edit the file associated with the component (e.g. use Front Page for HTML files, MS Word for RTF files, etc.)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Editfile1",
+    "cls": "TMenuItem",
+    "hint": "Open the file from the current component in the default editor (defined in Windows)"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "EditBtn",
+    "cls": "TToolButton",
+    "hint": "Edit the activity (Alt+Enter, Ctrl+E or double-click)(use Enter to edit in-place)"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MIEdit",
+    "cls": "TMenuItem",
+    "hint": "Edit the activity (Alt+Enter, Ctrl+E or double-click)(use Enter to edit in-place)"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIEditMenu",
+    "cls": "TMenuItem",
+    "hint": "Editing options"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIEditText",
+    "cls": "TMenuItem",
+    "hint": "Edit element texts"
+   }
+  ]
+ },
+ "45": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIScript",
+    "cls": "TMenuItem",
+    "hint": "Edit a script file with an interpreted program script"
+   },
+   {
+    "form": "PlayerForm",
+    "form_file": "050_0.json",
+    "control": "PlayPause",
+    "cls": "TToolButton",
+    "hint": "Pause or restart the playback (the number shows the playback position in seconds)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "CreateScript",
+    "cls": "TToolButton",
+    "hint": "Create a program script component"
+   }
+  ]
+ },
+ "47": {
+  "count": 10,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "ProcessElementsButton",
+    "cls": "TToolButton",
+    "hint": "Open a menu with operation for processing all elements in the browser"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "ProcessElementsButtons",
+    "cls": "TToolButton",
+    "hint": "Open a menu with operations for processing elements belonging to a given branch"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIComponentMenu",
+    "cls": "TMenuItem",
+    "hint": "Display the menu of options for the current component"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MenuBtn",
+    "cls": "TToolButton",
+    "hint": "Open schedule manager menu"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "ListButton",
+    "cls": "TToolButton",
+    "hint": "Show the list of elements that use the currently selected registry member"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "CompMenu1",
+    "cls": "TToolButton",
+    "hint": "Open component menu (Alt+F12)(same as right-click over the component)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "CompMenu2",
+    "cls": "TToolButton",
+    "hint": "Open component menu (Alt+F12)(same as right-click over the component)"
+   },
+   {
+    "form": "Stats",
+    "form_file": "075_0.json",
+    "control": "ToolButton4",
+    "cls": "TToolButton",
+    "hint": "Open local menu"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "MenuBtn",
+    "cls": "TToolButton",
+    "hint": "Open tasklist manager menu"
+   },
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "ToolButton1",
+    "cls": "TToolButton",
+    "hint": "Open local menu"
+   }
+  ]
+ },
+ "48": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MITranscription",
+    "cls": "TMenuItem",
+    "hint": "Replace texts with their phonetic transcription"
+   }
+  ]
+ },
+ "50": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton19",
+    "cls": "TToolButton",
+    "hint": "Create a formatted text component (RTF format interpreted like in Wordpad)"
+   }
+  ]
+ },
+ "51": {
+  "count": 13,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "SaveSubsetButton",
+    "cls": "TToolButton",
+    "hint": "Save the browser in a subset file"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "SaveBtn",
+    "cls": "TToolButton",
+    "hint": "Save the contents into a text file (as currently expanded)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISaveToFile",
+    "cls": "TMenuItem",
+    "hint": "Save current element as a template file"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIEditMenu",
+    "cls": "TMenuItem",
+    "hint": "Past, Copy, Edit and Delete options"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISaveFile",
+    "cls": "TMenuItem",
+    "hint": "Save the associated file locally"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISaveFile2",
+    "cls": "TMenuItem",
+    "hint": "Export the file associated with the component"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "SaveBtn",
+    "cls": "TToolButton",
+    "hint": "Save the schedule"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MISaveAs",
+    "cls": "TMenuItem",
+    "hint": "Save the schedule template for daily execution"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "SaveBtn",
+    "cls": "TToolButton",
+    "hint": "Save the object file"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIExportFile",
+    "cls": "TMenuItem",
+    "hint": "Export the file associated with the selected member"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "SaveDataBtn",
+    "cls": "TToolButton",
+    "hint": "Save the current timeline file"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "AlertnessExcel",
+    "cls": "TToolButton",
+    "hint": "Save data with homeostatic decline in alertness in an Excel file"
+   },
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "ExportWorkload",
+    "cls": "TToolButton",
+    "hint": "Save data in an Excel file"
+   }
+  ]
+ },
+ "52": {
+  "count": 9,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISoundMenu",
+    "cls": "TMenuItem",
+    "hint": "Sound and video options and properties"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIPlayAt",
+    "cls": "TMenuItem",
+    "hint": "Determine when a sound component should be played"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIAddSound",
+    "cls": "TMenuItem",
+    "hint": "Add a sound component for playing sounds"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Choosemusic1",
+    "cls": "TMenuItem",
+    "hint": "Choose alarm music"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MIChooseMP3",
+    "cls": "TMenuItem",
+    "hint": "Choose a sound file to play at alarm time"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton50",
+    "cls": "TToolButton",
+    "hint": "Create a sound component"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "SoundRegistryBtn",
+    "cls": "TToolButton",
+    "hint": "Review sounds used in the collection (open the sound registry)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAddSound",
+    "cls": "TMenuItem",
+    "hint": "Add a new sound component"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MISound",
+    "cls": "TMenuItem",
+    "hint": "Review sounds used in the collection"
+   }
+  ]
+ },
+ "53": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "StandardSize",
+    "cls": "TToolButton",
+    "hint": "Align the browser with the Element and Element data windows for easy browsing"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "SplitWithElement",
+    "cls": "TToolButton",
+    "hint": "Align Contents with the Element and Element data windows for easy contents review"
+   }
+  ]
+ },
+ "54": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "SplitWithContents",
+    "cls": "TToolButton",
+    "hint": "Open or close an additional Contents window for drag-and-drop operations"
+   }
+  ]
+ },
+ "56": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "PlayerForm",
+    "form_file": "050_0.json",
+    "control": "GoToStart",
+    "cls": "TToolButton",
+    "hint": "Go to the start position of the current extract"
+   },
+   {
+    "form": "PlayerForm",
+    "form_file": "050_0.json",
+    "control": "GoToEnd",
+    "cls": "TToolButton",
+    "hint": "Go to the end position of the current extract"
+   }
+  ]
+ },
+ "57": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "Synch",
+    "cls": "TToolButton",
+    "hint": "Synchronize the element displayed in the element window with the current selection in the browser"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "Synch",
+    "cls": "TToolButton",
+    "hint": "Synchronize the element window with the selection in the Contents window"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "SwitchRegistry",
+    "cls": "TToolButton",
+    "hint": "Switch to the complementary registry (twin,  reference, lexicon, etc.)"
+   }
+  ]
+ },
+ "58": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "ToolButton17",
+    "cls": "TToolButton",
+    "hint": "Collapse the current branch (Alt+Ctrl+Enter)"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MICollapse",
+    "cls": "TMenuItem",
+    "hint": "Collapse the currently selected branch"
+   }
+  ]
+ },
+ "59": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton56",
+    "cls": "TToolButton",
+    "hint": "Create an elliptic shape"
+   }
+  ]
+ },
+ "60": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MITileComponents",
+    "cls": "TMenuItem",
+    "hint": "Tile selected components"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MITile",
+    "cls": "TMenuItem",
+    "hint": "Tile edited/dragged components into equal rows and columns"
+   }
+  ]
+ },
+ "62": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "UnderlineButton",
+    "cls": "TToolButton",
+    "hint": "Change the underline attribute of the font"
+   }
+  ]
+ },
+ "63": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIAddVideo",
+    "cls": "TMenuItem",
+    "hint": "Add a video component for playing movies (e.g. in incremental video)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton51",
+    "cls": "TToolButton",
+    "hint": "Create a video component"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAddVideoComponent",
+    "cls": "TMenuItem",
+    "hint": "Add a new video component"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIVideo",
+    "cls": "TMenuItem",
+    "hint": "Open a registry with video tracks used in the collection"
+   }
+  ]
+ },
+ "64": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "ToolButton2",
+    "cls": "TToolButton",
+    "hint": "Fix the starting time of an activity"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MIFixStartTime",
+    "cls": "TMenuItem",
+    "hint": "Set a fixed start time that cannot be changed automatically"
+   }
+  ]
+ },
+ "65": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISaveDefaultLayout",
+    "cls": "TMenuItem",
+    "hint": "Save the current layout of windows as your default layout"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "SaveLayoutBtn",
+    "cls": "TToolButton",
+    "hint": "Save the current position of windows for later use"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MISaveDefaultLayout",
+    "cls": "TMenuItem",
+    "hint": "Save the current position of windows for later use"
+   }
+  ]
+ },
+ "66": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIApplydefaultlayout",
+    "cls": "TMenuItem",
+    "hint": "Apply the default layout of windows"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "RestoreLayoutBtn",
+    "cls": "TToolButton",
+    "hint": "Restore the default position of windows saved earlier"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIDefaultLayout",
+    "cls": "TMenuItem",
+    "hint": "Restore the windows layout chosen as the default layout"
+   }
+  ]
+ },
+ "67": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "LayoutsBtn",
+    "cls": "TToolButton",
+    "hint": "Open a dialog with the list of layouts used in SuperMemo"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton3",
+    "cls": "TToolButton",
+    "hint": "Open layout manager "
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MILayout",
+    "cls": "TMenuItem",
+    "hint": "Work with layouts"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MILayouts",
+    "cls": "TMenuItem",
+    "hint": "Open the layouts manager"
+   }
+  ]
+ },
+ "68": {
+  "count": 5,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "HelpBtn",
+    "cls": "TToolButton",
+    "hint": "Open help files"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "LearnBarHelp",
+    "cls": "TToolButton",
+    "hint": "Read help file about the learnbar"
+   },
+   {
+    "form": "MsgDialog",
+    "form_file": "041_0.json",
+    "control": "Help",
+    "cls": "TToolButton",
+    "hint": "See help for more information"
+   },
+   {
+    "form": "Stats",
+    "form_file": "075_0.json",
+    "control": "ToolButton5",
+    "cls": "TToolButton",
+    "hint": "Open a help page with information about the Statistics window (F1)"
+   },
+   {
+    "form": "WebDlg",
+    "form_file": "086_0.json",
+    "control": "HelpBtn",
+    "cls": "TToolButton",
+    "hint": "Open the help page with the description of import options"
+   }
+  ]
+ },
+ "69": {
+  "count": 7,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "SortBtn",
+    "cls": "TToolButton",
+    "hint": "Sort the browser by the order of the knowledge tree"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MISort",
+    "cls": "TMenuItem",
+    "hint": "Sort the browser"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MISortByTree",
+    "cls": "TMenuItem",
+    "hint": "Sort elements by their position in the contents window"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MISortOptions",
+    "cls": "TMenuItem",
+    "hint": "Parameters for sorting the sequence of repetitions"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MISortReps",
+    "cls": "TMenuItem",
+    "hint": "Sort repetitions by priority (using a define degree of randomization)"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "SortButton",
+    "cls": "TToolButton",
+    "hint": "Sort the tasklist for priority (Ctrl+S)"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "MISort",
+    "cls": "TMenuItem",
+    "hint": "Sort the tasklist for priority"
+   }
+  ]
+ },
+ "70": {
+  "count": 6,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIGoToElement",
+    "cls": "TMenuItem",
+    "hint": "Go to the element of a given number"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "GoToBtn",
+    "cls": "TToolButton",
+    "hint": "Go to the currently selected element on the element list (or first element if none selected)"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIGoTo",
+    "cls": "TMenuItem",
+    "hint": "Go to the the selected element (or the first element on the list)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIGoTo",
+    "cls": "TMenuItem",
+    "hint": "Find an element by its number"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "GoToButton",
+    "cls": "TToolButton",
+    "hint": "Go to the selected task (Ctrl+Shift+Enter)"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "MIGoTo",
+    "cls": "TMenuItem",
+    "hint": "Close the tasklist manager and display the current task in the element window"
+   }
+  ]
+ },
+ "72": {
+  "count": 6,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "Accept",
+    "cls": "TToolButton",
+    "hint": "Accept the currently selected element as your choice (e.g. for a hyperlink, etc.)(Enter)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIAnswer",
+    "cls": "TMenuItem",
+    "hint": "Make the component invisible at question time"
+   },
+   {
+    "form": "InputDlg",
+    "form_file": "033_0.json",
+    "control": "OK",
+    "cls": "TToolButton",
+    "hint": "Accept (Alt+Enter)"
+   },
+   {
+    "form": "MsgDialog",
+    "form_file": "041_0.json",
+    "control": "Ok",
+    "cls": "TToolButton",
+    "hint": "Close this message"
+   },
+   {
+    "form": "MsgDialog",
+    "form_file": "041_0.json",
+    "control": "Yes",
+    "cls": "TToolButton",
+    "hint": "&Yes"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "MIClose",
+    "cls": "TMenuItem",
+    "hint": "Close tasklist manager"
+   }
+  ]
+ },
+ "73": {
+  "count": 6,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIChildBranch",
+    "cls": "TMenuItem",
+    "hint": "Open a child browser with only elements belonging to a given branch in the contents window"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIViewBranch",
+    "cls": "TMenuItem",
+    "hint": "Display all elements of a given branch in the browser"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIProcessBranch",
+    "cls": "TMenuItem",
+    "hint": "Process element in a given branch"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ContentsBtn",
+    "cls": "TToolButton",
+    "hint": "View or modify the knowledge tree (Alt+C)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIBrowseNode",
+    "cls": "TMenuItem",
+    "hint": "Browse all the element of the current contents branch (Ctrl+Shift+Enter)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIOpenContents",
+    "cls": "TMenuItem",
+    "hint": "View the current element in the contents window"
+   }
+  ]
+ },
+ "74": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "HistoryBtn",
+    "cls": "TToolButton",
+    "hint": "Show the list of most recently visited elements"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIHistory",
+    "cls": "TMenuItem",
+    "hint": "Browse the most recently visited elements"
+   }
+  ]
+ },
+ "76": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIAlignRight",
+    "cls": "TMenuItem",
+    "hint": "Align text right"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "AlignRight",
+    "cls": "TToolButton",
+    "hint": "Align texts right"
+   }
+  ]
+ },
+ "77": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MITextAlignment",
+    "cls": "TMenuItem",
+    "hint": "Align text left, right or center"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIAlignLeft",
+    "cls": "TMenuItem",
+    "hint": "Align text left"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "AlignLeft",
+    "cls": "TToolButton",
+    "hint": "Align texts left"
+   }
+  ]
+ },
+ "78": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "KeepBrowsersBtn",
+    "cls": "TToolButton",
+    "hint": "Mark all selected import tabs as \"keep\""
+   },
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "MIKeep",
+    "cls": "TMenuItem",
+    "hint": "Do not close the browser with the selected document"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIAlignCenter",
+    "cls": "TMenuItem",
+    "hint": "Center all texts"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "AlignCenter",
+    "cls": "TToolButton",
+    "hint": "Center texts"
+   }
+  ]
+ },
+ "79": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "Bullets",
+    "cls": "TToolButton",
+    "hint": "Add a bullet to the edited text (Ctrl+Shift+L)"
+   }
+  ]
+ },
+ "80": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MIReset",
+    "cls": "TMenuItem",
+    "hint": "Reset starting times of all activities"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ViewSourceBtn",
+    "cls": "TToolButton",
+    "hint": "View element source data without applying the template"
+   }
+  ]
+ },
+ "81": {
+  "count": 9,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "Copy1",
+    "cls": "TMenuItem",
+    "hint": "Copy the selected element to the clipboard"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MICopy",
+    "cls": "TMenuItem",
+    "hint": "Copy the selected element to the clipboard (Ctrl+C)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "CopyBtn",
+    "cls": "TToolButton",
+    "hint": "Copy the object to the clipboard (Ctrl+C)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICopyTexts",
+    "cls": "TMenuItem",
+    "hint": "Copy texts included in the element to the clipboard"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICopy",
+    "cls": "TMenuItem",
+    "hint": "Copy to clipboard"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICopyPath",
+    "cls": "TMenuItem",
+    "hint": "Copy the file path to the clipboard"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICopy2",
+    "cls": "TMenuItem",
+    "hint": "Copy the picture, text, element, etc. to the clipboard"
+   },
+   {
+    "form": "MsgDialog",
+    "form_file": "041_0.json",
+    "control": "Copy",
+    "cls": "TToolButton",
+    "hint": "Copy this message to the clipboard"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "CopyElementButton",
+    "cls": "TToolButton",
+    "hint": "Copy current element to clipboard"
+   }
+  ]
+ },
+ "82": {
+  "count": 6,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "PasteArticleBtn",
+    "cls": "TToolButton",
+    "hint": "Paste an article to SuperMemo (Ctrl+N)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIPasteArticle",
+    "cls": "TMenuItem",
+    "hint": "Paste the article stored in the clipboard"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "PasteButton",
+    "cls": "TToolButton",
+    "hint": "Paste element from clipboard and add it to the current concept group"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "PasteArticle",
+    "cls": "TToolButton",
+    "hint": "Paste an article to SuperMemo (Ctrl+N)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIPasteArticle",
+    "cls": "TMenuItem",
+    "hint": "Paste an article and add it to the current concept group"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAddArticle",
+    "cls": "TMenuItem",
+    "hint": "Add a new article to the current category (via clipboard)"
+   }
+  ]
+ },
+ "83": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "TimerButton",
+    "cls": "TToolButton",
+    "hint": "Start or stop the learning time stopwatch"
+   }
+  ]
+ },
+ "84": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "AdjustBtn",
+    "cls": "TToolButton",
+    "hint": "Set the requested activity time lengths to optimally adjusted lengths"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MIAdjust",
+    "cls": "TMenuItem",
+    "hint": "Set all requested activity lengths to optimal value"
+   }
+  ]
+ },
+ "86": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "ReviewTopics",
+    "cls": "TToolButton",
+    "hint": "Review all topics in the browser"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIChildTopic",
+    "cls": "TMenuItem",
+    "hint": "Open a child browser with all topics included in the current browser"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIAddTopic",
+    "cls": "TMenuItem",
+    "hint": "Add a new topic as a child of the selected element"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MITopic",
+    "cls": "TMenuItem",
+    "hint": "Set element's type: topic (for passive review)"
+   }
+  ]
+ },
+ "88": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIDelete",
+    "cls": "TMenuItem",
+    "hint": "Delete the currently opened collection"
+   }
+  ]
+ },
+ "90": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "Outdent",
+    "cls": "TToolButton",
+    "hint": "Decrease HTML indent"
+   }
+  ]
+ },
+ "91": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "Indent",
+    "cls": "TToolButton",
+    "hint": "Increase HTML indent"
+   }
+  ]
+ },
+ "92": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "Subscript",
+    "cls": "TToolButton",
+    "hint": "Change selected HTML text to subscript"
+   }
+  ]
+ },
+ "93": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "SuperScript",
+    "cls": "TToolButton",
+    "hint": "Change selected HTML text to superscript"
+   }
+  ]
+ },
+ "94": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "SaveRepsButton",
+    "cls": "TToolButton",
+    "hint": "Schedule repetition of elements listed in the browser for today"
+   }
+  ]
+ },
+ "95": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "PostponeBtn",
+    "cls": "TToolButton",
+    "hint": "Delay repetitions"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "PostponeBtn",
+    "cls": "TToolButton",
+    "hint": "Postpone repetitions in a given branch"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIPostpone",
+    "cls": "TMenuItem",
+    "hint": "Postpone the repetition of outstanding elements"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIPostponeOptions",
+    "cls": "TMenuItem",
+    "hint": "Postponing repetitions"
+   }
+  ]
+ },
+ "97": {
+  "count": 7,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIEditingmode",
+    "cls": "TMenuItem",
+    "hint": "Set all components in editing mode (same as Alt+click)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIEdit",
+    "cls": "TMenuItem",
+    "hint": "Edit the current component (same as Alt+click)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIEditingmode3",
+    "cls": "TMenuItem",
+    "hint": "Set all components in editing mode (Alt+click)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIEditingMode2",
+    "cls": "TMenuItem",
+    "hint": "Start editing components"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "EditModeBtn",
+    "cls": "TToolButton",
+    "hint": "Switch to editing mode (Ctrl+E)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton60",
+    "cls": "TToolButton",
+    "hint": "Switch to editing mode (Alt+click)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIEditTexts",
+    "cls": "TMenuItem",
+    "hint": "Set all text components in editing mode"
+   }
+  ]
+ },
+ "98": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton57",
+    "cls": "TToolButton",
+    "hint": "Create a rectangular shape"
+   }
+  ]
+ },
+ "99": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIShapeMenu",
+    "cls": "TMenuItem",
+    "hint": "Shape properties"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton58",
+    "cls": "TToolButton",
+    "hint": "Create a rounded rectangular shape"
+   }
+  ]
+ },
+ "100": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "BackupBtn",
+    "cls": "TToolButton",
+    "hint": "Create a quick backup"
+   }
+  ]
+ },
+ "101": {
+  "count": 6,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDraggingmode",
+    "cls": "TMenuItem",
+    "hint": "Set all components in dragging mode (same as double Alt+click)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDrag",
+    "cls": "TMenuItem",
+    "hint": "Allow dragging the current component (same as double Alt+click)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDraggingmode3",
+    "cls": "TMenuItem",
+    "hint": "Set all components in dragging mode (same as double Alt+click)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDraggingMode2",
+    "cls": "TMenuItem",
+    "hint": "Start dragging or sizing components"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "DragModeBtn",
+    "cls": "TToolButton",
+    "hint": "Switch to dragging mode (Alt+click twice)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton61",
+    "cls": "TToolButton",
+    "hint": "Switch to size&drag mode (Alt+click twice)"
+   }
+  ]
+ },
+ "102": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton6",
+    "cls": "TToolButton",
+    "hint": "Align components in dragging and editing modes"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton64",
+    "cls": "TToolButton",
+    "hint": "Align components in dragging and editing modes"
+   }
+  ]
+ },
+ "103": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "TopicsBtn",
+    "cls": "TToolButton",
+    "hint": "Leave only topics in the browser"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIBrowseTopics",
+    "cls": "TMenuItem",
+    "hint": "Browse all elements that are topics"
+   }
+  ]
+ },
+ "104": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "ToolButton1",
+    "cls": "TToolButton",
+    "hint": "Leave only items in the browser"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIBrowseItems",
+    "cls": "TMenuItem",
+    "hint": "Browse all elements that are items"
+   }
+  ]
+ },
+ "105": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "SpreadPriorityBtn",
+    "cls": "TToolButton",
+    "hint": "Spread the priority of elements in the browser in a selected range in proportion to current priority"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MISpreadPriority",
+    "cls": "TMenuItem",
+    "hint": "Spread priorities within a range"
+   }
+  ]
+ },
+ "106": {
+  "count": 10,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "GoToElWindElement",
+    "cls": "TToolButton",
+    "hint": "Find the element currently displayed in the element window"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "SelectTheElement",
+    "cls": "TToolButton",
+    "hint": "Find the element currently displayed in the element window"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIFind",
+    "cls": "TMenuItem",
+    "hint": "Find a text among expanded titles in the tree"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "FindBtn",
+    "cls": "TToolButton",
+    "hint": "Find a text in the displayed article (F3 to repeat the same search)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISearchText",
+    "cls": "TMenuItem",
+    "hint": "Search the component's text"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIFindInText",
+    "cls": "TMenuItem",
+    "hint": "Find a string in a text component"
+   },
+   {
+    "form": "MsgDialog",
+    "form_file": "041_0.json",
+    "control": "Search",
+    "cls": "TToolButton",
+    "hint": "Search for solutions with Google"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIFindInText",
+    "cls": "TMenuItem",
+    "hint": "Search the currently selected text component"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "Find",
+    "cls": "TToolButton",
+    "hint": "Find a task containing a given substring (Ctrl+F)"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "MIFind",
+    "cls": "TMenuItem",
+    "hint": "Find a task containing a given substring"
+   }
+  ]
+ },
+ "107": {
+  "count": 6,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MISearchAndReplace",
+    "cls": "TMenuItem",
+    "hint": "Search and replace texts in the browser"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ReplaceBtn",
+    "cls": "TToolButton",
+    "hint": "Search and replace a given text with another text in the entire collection (Ctrl+R)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISearchAndReplace",
+    "cls": "TMenuItem",
+    "hint": "Search and replace a given text with another text in the entire collection"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "ReplaceButton",
+    "cls": "TToolButton",
+    "hint": "Find and replace text in registry items (Ctrl+R)"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIReplace",
+    "cls": "TMenuItem",
+    "hint": "Find text and replace it with another"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIFindAndReplace",
+    "cls": "TMenuItem",
+    "hint": "Globally search for a text and replace it with another"
+   }
+  ]
+ },
+ "108": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "InsertPicture",
+    "cls": "TToolButton",
+    "hint": "Add a picture to all elements in the browser"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIInsertPictures",
+    "cls": "TMenuItem",
+    "hint": "Insert picture to all processed elements "
+   }
+  ]
+ },
+ "109": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "ChildUnselected",
+    "cls": "TToolButton",
+    "hint": "Open a new browser with only unselected elements "
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIUnselected",
+    "cls": "TMenuItem",
+    "hint": "Open a child browser with all elements that are not selected"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "UnCheckBtn",
+    "cls": "TToolButton",
+    "hint": "Create a new registry subset from the unselected members"
+   }
+  ]
+ },
+ "110": {
+  "count": 5,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "ChildSelected",
+    "cls": "TToolButton",
+    "hint": "Open a new browser with only selected elements"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MISelected",
+    "cls": "TMenuItem",
+    "hint": "Open a child browser with all selected elements"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "CheckBtn",
+    "cls": "TToolButton",
+    "hint": "Create a new registry subset from the selected members"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MISelectedSubset",
+    "cls": "TMenuItem",
+    "hint": "Display selected registry members in a separate subset"
+   },
+   {
+    "form": "WebDlg",
+    "form_file": "086_0.json",
+    "control": "CheckAll",
+    "cls": "TToolButton",
+    "hint": "Check all boxes on the article import list"
+   }
+  ]
+ },
+ "112": {
+  "count": 6,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MemorizedButton",
+    "cls": "TToolButton",
+    "hint": "Leave only memorized elements in the browser"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIMemorized",
+    "cls": "TMenuItem",
+    "hint": "Open a child browser with elements that have been memorized"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIRemember",
+    "cls": "TMenuItem",
+    "hint": "Introduce all element into the learning process"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIRemember",
+    "cls": "TMenuItem",
+    "hint": "Memorize the element and introduce it into the learning process"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIRemember2",
+    "cls": "TMenuItem",
+    "hint": "Memorize the element and introduce it into the learning process"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIBrowseMemorized",
+    "cls": "TMenuItem",
+    "hint": "Browse all elements that have been committed to the learning process"
+   }
+  ]
+ },
+ "113": {
+  "count": 6,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "ApplyTemplateBtn",
+    "cls": "TToolButton",
+    "hint": "Apply a template to all elements in the browser"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MITemplate",
+    "cls": "TMenuItem",
+    "hint": "Template options"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ApplyTemplateBtn",
+    "cls": "TToolButton",
+    "hint": "Apply template to change the looks of the element"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MITemplateMenu",
+    "cls": "TMenuItem",
+    "hint": "Save or load element templates to and from files and/or registries"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "TemplatesBtn",
+    "cls": "TToolButton",
+    "hint": "Apply a template selected from the template registry"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MITemplate",
+    "cls": "TMenuItem",
+    "hint": "Open a registry with templates used in the collection"
+   }
+  ]
+ },
+ "114": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "AdvanceItemsBtn",
+    "cls": "TToolButton",
+    "hint": "Shorten item intervals"
+   }
+  ]
+ },
+ "115": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "AdvanceTopicsBtn",
+    "cls": "TToolButton",
+    "hint": "Advance topic review"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "Advance1",
+    "cls": "TMenuItem",
+    "hint": "Bring the review of elements closer in time"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIAdvanceTopics",
+    "cls": "TMenuItem",
+    "hint": "Shorten absolute intervals of topics listed in the browser"
+   }
+  ]
+ },
+ "116": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "ClearStartButton",
+    "cls": "TToolButton",
+    "hint": "Show only waking times"
+   }
+  ]
+ },
+ "117": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "ClearFinishButton",
+    "cls": "TToolButton",
+    "hint": "Show only retirement times"
+   }
+  ]
+ },
+ "118": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "ConsolidateBlocksBtn",
+    "cls": "TToolButton",
+    "hint": "Consolidate sleep blocks"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "Consolidate1",
+    "cls": "TToolButton",
+    "hint": "Consolidate sleep blocks for circadian graph display"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "Consolidate2",
+    "cls": "TToolButton",
+    "hint": "Consolidate interrupted blocks"
+   }
+  ]
+ },
+ "119": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "PhaseShiftBtn",
+    "cls": "TToolButton",
+    "hint": "Switch between absolute and relative hours"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "RelativeButton",
+    "cls": "TToolButton",
+    "hint": "Switch between hours and relative hours (i.e. hours counted from arising)"
+   }
+  ]
+ },
+ "121": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MITranslateTexts",
+    "cls": "TMenuItem",
+    "hint": "Translate texts when mouse is moved over the component"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "TraceButton",
+    "cls": "TToolButton",
+    "hint": "Trace mouse with block selections"
+   }
+  ]
+ },
+ "122": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "MsgDialog",
+    "form_file": "041_0.json",
+    "control": "All",
+    "cls": "TToolButton",
+    "hint": "&All"
+   }
+  ]
+ },
+ "124": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "ToolButton8",
+    "cls": "TToolButton",
+    "hint": "Show browser elements as thumbs (i.e. small pictures)"
+   }
+  ]
+ },
+ "125": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "ToolButton3",
+    "cls": "TToolButton",
+    "hint": "Pick a starting day for data display"
+   }
+  ]
+ },
+ "126": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "ToolButton4",
+    "cls": "TToolButton",
+    "hint": "Pick an ending day for data display"
+   }
+  ]
+ },
+ "127": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "Approximations",
+    "cls": "TToolButton",
+    "hint": "Re-compute circadian approximations on current sleep data"
+   }
+  ]
+ },
+ "128": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ReferenceBtn",
+    "cls": "TToolButton",
+    "hint": "Go to the parent text, to the origin (the orginal text), or to the original article on the web"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIReference",
+    "cls": "TMenuItem",
+    "hint": "Mark portions of text as reference items proliferating along extracts"
+   }
+  ]
+ },
+ "129": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ClozeButton",
+    "cls": "TToolButton",
+    "hint": "Convert the selected keyword into a deletion and produce a new cloze item (Alt+Z)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIRememberCloze",
+    "cls": "TMenuItem",
+    "hint": "Use the selection to create a cloze deletion and memorize it"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Cloze1",
+    "cls": "TMenuItem",
+    "hint": "Create cloze on the basis of the selected keyword"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "RememberCloze",
+    "cls": "TToolButton",
+    "hint": "Create a cloze deletion and memorize it (Alt+Z)"
+   }
+  ]
+ },
+ "130": {
+  "count": 10,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MailBtn",
+    "cls": "TToolButton",
+    "hint": "Send current element via e-mail (Ctrl+Shift+E)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIEMailElement",
+    "cls": "TMenuItem",
+    "hint": "E-mail texts included in the element"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISendElement",
+    "cls": "TMenuItem",
+    "hint": "Send the element via e-mail"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIEMail",
+    "cls": "TMenuItem",
+    "hint": "Reply to the selected text via e-mail"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISendPicture",
+    "cls": "TMenuItem",
+    "hint": "Send scaled picture via e-mail"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISendElement2",
+    "cls": "TMenuItem",
+    "hint": "Send all components of the element via mail"
+   },
+   {
+    "form": "MsgDialog",
+    "form_file": "041_0.json",
+    "control": "Report",
+    "cls": "TToolButton",
+    "hint": "Report this bug to SuperMemo World"
+   },
+   {
+    "form": "MsgDialog",
+    "form_file": "041_0.json",
+    "control": "EMailBtn",
+    "cls": "TToolButton",
+    "hint": "E-mail this message (to anyone)"
+   },
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "EMailButton",
+    "cls": "TToolButton",
+    "hint": "Mail file to SuperMemo R&D for research purposes"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "SendText",
+    "cls": "TToolButton",
+    "hint": "Send selected text via e-mail"
+   }
+  ]
+ },
+ "131": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "HomeB",
+    "cls": "TToolButton",
+    "hint": "Go to the first element (Alt+Home)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "FirstElement1",
+    "cls": "TMenuItem",
+    "hint": "Go to the master node of the collection"
+   },
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "ToolButton3",
+    "cls": "TToolButton",
+    "hint": "Go to the beginning of the schedule"
+   }
+  ]
+ },
+ "132": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "EndB",
+    "cls": "TToolButton",
+    "hint": "Go to the last element (Alt+End)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "LastElement1",
+    "cls": "TMenuItem",
+    "hint": "Go to the last element"
+   },
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "ToolButton8",
+    "cls": "TToolButton",
+    "hint": "Go to the furthest scheduled element"
+   }
+  ]
+ },
+ "133": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "PElementB",
+    "cls": "TToolButton",
+    "hint": "Go to the previous element (Alt+PgUp)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Previoushierarchyelement1",
+    "cls": "TMenuItem",
+    "hint": "Go to the previous element in the knowledge tree"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "SuperSet",
+    "cls": "TToolButton",
+    "hint": "View the superset of the current registry subset"
+   },
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "ToolButton5",
+    "cls": "TToolButton",
+    "hint": "Move one panel back"
+   }
+  ]
+ },
+ "134": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "NElementB",
+    "cls": "TToolButton",
+    "hint": "Go to the next element (Alt+PgDn)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Nexthierarchyelement1",
+    "cls": "TMenuItem",
+    "hint": "Go to the next element in the knowledge tree"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "SubSet",
+    "cls": "TToolButton",
+    "hint": "View the subsequent subset in registry subset hierarchy"
+   },
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "ToolButton6",
+    "cls": "TToolButton",
+    "hint": "Move one panel forward"
+   }
+  ]
+ },
+ "135": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ParentB",
+    "cls": "TToolButton",
+    "hint": "Go to the parent (Ctrl+Up)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIParentElement",
+    "cls": "TMenuItem",
+    "hint": "Go to the parent of the currently displayed element"
+   }
+  ]
+ },
+ "136": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "BackBtn",
+    "cls": "TToolButton",
+    "hint": "Go to the previously visited element (Alt+Left)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Back1",
+    "cls": "TMenuItem",
+    "hint": "Return to the recently visited element"
+   }
+  ]
+ },
+ "137": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ForwardBtn",
+    "cls": "TToolButton",
+    "hint": "Backtrack the steps of revisited elements (Alt+Right)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Forward1",
+    "cls": "TMenuItem",
+    "hint": "Move forwards on the history list (i.e. list of recently visited elements)"
+   }
+  ]
+ },
+ "138": {
+  "count": 8,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIChildPriority",
+    "cls": "TMenuItem",
+    "hint": "Open a child browser with elements whose priority surpasses a selected value"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MISortByPriority",
+    "cls": "TMenuItem",
+    "hint": "Sort the browser by element priority"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIPriority",
+    "cls": "TMenuItem",
+    "hint": "Spread priorities equally withing a range among the elements"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "PriorityBtn",
+    "cls": "TToolButton",
+    "hint": "Change element's priority (Alt+P)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Priority1",
+    "cls": "TMenuItem",
+    "hint": "&Priority"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIModifyPriority",
+    "cls": "TMenuItem",
+    "hint": "Set the priority of the element"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISetPriority",
+    "cls": "TMenuItem",
+    "hint": "Set element's priority"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIPriorityBrowser",
+    "cls": "TMenuItem",
+    "hint": "Open the browser with elements sorted by their priority"
+   }
+  ]
+ },
+ "139": {
+  "count": 7,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIPaste",
+    "cls": "TMenuItem",
+    "hint": "Paste an element from the clipboard (Ctrl+V)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "PasteBtn",
+    "cls": "TToolButton",
+    "hint": "Paste content from the clipboard (Ctrl+V)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIElementPaste",
+    "cls": "TMenuItem",
+    "hint": "Paste data from the clipboard"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICopyCutPaste",
+    "cls": "TMenuItem",
+    "hint": "Clipboard operations"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIComponentPaste",
+    "cls": "TMenuItem",
+    "hint": "Paste data from the clipboard"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIPaste",
+    "cls": "TMenuItem",
+    "hint": "Paste from the clipboard (text, image, etc.)"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIPaste",
+    "cls": "TMenuItem",
+    "hint": "Paste object into the registry"
+   }
+  ]
+ },
+ "140": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "AddNoteBtn",
+    "cls": "TToolButton",
+    "hint": "Add a note (e.g. to type in a text of a new HTML topic)(Alt+N)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAddNote",
+    "cls": "TMenuItem",
+    "hint": "Add a new empty topic to the current concept group"
+   }
+  ]
+ },
+ "141": {
+  "count": 9,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ImportBtn",
+    "cls": "TToolButton",
+    "hint": "Import from the web (documents, pictures, Wikipedia articles, YouTube videos, etc.)(Shift+F8)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIImport",
+    "cls": "TMenuItem",
+    "hint": "Import a file (double-click in editing mode)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Alldocuments1",
+    "cls": "TMenuItem",
+    "hint": "Import all documents opened in Internet Explorer"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIImportFile",
+    "cls": "TMenuItem",
+    "hint": "Import a file to the currently selected component"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "ImportBtn",
+    "cls": "TToolButton",
+    "hint": "Import files to registry (e.g. bitmaps, wave files, etc.)"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIImportFile",
+    "cls": "TMenuItem",
+    "hint": "Import files to registry (e.g. bitmaps, AVI files, etc.)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIImport",
+    "cls": "TMenuItem",
+    "hint": "Text, translation and audiovisual file import options"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIIEImport",
+    "cls": "TMenuItem",
+    "hint": "Import pages from Internet Explorer"
+   },
+   {
+    "form": "WebDlg",
+    "form_file": "086_0.json",
+    "control": "ImportPages",
+    "cls": "TToolButton",
+    "hint": "Import the list of checked articles from Internet Explorer"
+   }
+  ]
+ },
+ "142": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ForceRepetitionBtn",
+    "cls": "TToolButton",
+    "hint": "Change the interval and the date of the next review by executing a repetition now (Ctrl+Shift+R)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIForceRepetition",
+    "cls": "TMenuItem",
+    "hint": "Execute element's repetition today"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIExecuteRepetition",
+    "cls": "TMenuItem",
+    "hint": "Execute a repetition now and determine the new interval and the date of the next review"
+   }
+  ]
+ },
+ "143": {
+  "count": 9,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "EditBtn",
+    "cls": "TToolButton",
+    "hint": "Switch to edit mode (or to drag-and-size mode)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIMode",
+    "cls": "TMenuItem",
+    "hint": "Change the element mode "
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISwitchComponentMode",
+    "cls": "TMenuItem",
+    "hint": "Switch from presentation to editing or to dragging and resizing"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICompMode",
+    "cls": "TMenuItem",
+    "hint": "&Mode"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISwitchMode2",
+    "cls": "TMenuItem",
+    "hint": "Switch from presentation to editing or to drag-and-size mode"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISwitchMode",
+    "cls": "TMenuItem",
+    "hint": "Switch from presentation to editing to drag-and-size mode"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "ModeBtn",
+    "cls": "TToolButton",
+    "hint": "Stretch or unstretch images"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "SwitchModeBtn2",
+    "cls": "TToolButton",
+    "hint": "Switch between display, editing, and size&drag modes"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "SwitchModeBtn",
+    "cls": "TToolButton",
+    "hint": "Switch between display, editing, and size&drag modes"
+   }
+  ]
+ },
+ "144": {
+  "count": 7,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIExtracts",
+    "cls": "TMenuItem",
+    "hint": "Open a child browser that includes only article extracts (as opposed to top-level articles)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ExtractButton",
+    "cls": "TToolButton",
+    "hint": "Extract the selected text as a new topic in learning (Alt+X)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIRememberExtract",
+    "cls": "TMenuItem",
+    "hint": "Extract the selection and memorize it"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIExtractImage",
+    "cls": "TMenuItem",
+    "hint": "Duplicate the element, clone the image, and start trimming"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Extract1",
+    "cls": "TMenuItem",
+    "hint": "Extract the selected text as a topic"
+   },
+   {
+    "form": "PlayerForm",
+    "form_file": "050_0.json",
+    "control": "Extract",
+    "cls": "TToolButton",
+    "hint": "Create a new element that would always play only a portion of the file from Start to End"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "RememberExtract",
+    "cls": "TToolButton",
+    "hint": "Extract a fragment and memorize it"
+   }
+  ]
+ },
+ "148": {
+  "count": 5,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIDuplicate",
+    "cls": "TMenuItem",
+    "hint": "Duplicate the selected element"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "DuplicateBtn",
+    "cls": "TToolButton",
+    "hint": "Duplicate the current element (Alt+D)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDuplicate",
+    "cls": "TMenuItem",
+    "hint": "Duplicate the current element"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDuplicateElement",
+    "cls": "TMenuItem",
+    "hint": "Duplicate the current element (and make it a child)"
+   },
+   {
+    "form": "WebDlg",
+    "form_file": "086_0.json",
+    "control": "BrowseDuplicates",
+    "cls": "TToolButton",
+    "hint": "View article duplicates in SuperMemo browser"
+   }
+  ]
+ },
+ "149": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "PlainTextBtn",
+    "cls": "TToolButton",
+    "hint": "Remove formatting from the selected text or from the entire component"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIParseHTML",
+    "cls": "TMenuItem",
+    "hint": "Convert HTML tags from the selected text into formatted text"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIParseHTML2",
+    "cls": "TMenuItem",
+    "hint": "Convert HTML tags from the selected text into formatted text"
+   }
+  ]
+ },
+ "150": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "Add",
+    "cls": "TToolButton",
+    "hint": "Add a new child element"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAddItem",
+    "cls": "TMenuItem",
+    "hint": "Add a new item using the default item template"
+   }
+  ]
+ },
+ "151": {
+  "count": 9,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIChildTask",
+    "cls": "TMenuItem",
+    "hint": "Open a child browser with tasks only"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MITask",
+    "cls": "TMenuItem",
+    "hint": "Set element's type: task (for holding a job)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIExtractTask",
+    "cls": "TMenuItem",
+    "hint": "Use the selected text to create a new task on the reading list"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "TaskExtract",
+    "cls": "TToolButton",
+    "hint": "Extract a fragment and place it on the selected tasklist"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "TasklistButton",
+    "cls": "TToolButton",
+    "hint": "Open a registry with all tasklists"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAddNewTask",
+    "cls": "TMenuItem",
+    "hint": "Add a new task to the current tasklist"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MITasklists",
+    "cls": "TMenuItem",
+    "hint": "Open a registry with all tasklists"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAllTasks",
+    "cls": "TMenuItem",
+    "hint": "Open a browser with all tasks stored in the current collection"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MITasklist",
+    "cls": "TMenuItem",
+    "hint": "View the current tasklist"
+   }
+  ]
+ },
+ "153": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIFolder",
+    "cls": "TMenuItem",
+    "hint": "Create a new folder (i.e. a topic without a template)"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIDismissElement",
+    "cls": "TMenuItem",
+    "hint": "Dismiss the currently selected element"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIDismiss",
+    "cls": "TMenuItem",
+    "hint": "Ignore all elements in the learning process"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDismiss2",
+    "cls": "TMenuItem",
+    "hint": "Ignore the current element in the learning process"
+   }
+  ]
+ },
+ "156": {
+  "count": 7,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MITools",
+    "cls": "TMenuItem",
+    "hint": "Various operations on the browser"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "N3",
+    "cls": "TMenuItem",
+    "hint": "&Tools"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIOptions",
+    "cls": "TMenuItem",
+    "hint": "Display the dialog with main the options of SuperMemo"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "Tools1",
+    "cls": "TMenuItem",
+    "hint": "Plan management tools"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MITools",
+    "cls": "TMenuItem",
+    "hint": "Advanced registry tools"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIFileTools",
+    "cls": "TMenuItem",
+    "hint": "Copy, move or delete a collection"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIOptions",
+    "cls": "TMenuItem",
+    "hint": "Various options related to learning, data access, appending items, etc."
+   }
+  ]
+ },
+ "159": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIEMailFAQ",
+    "cls": "TMenuItem",
+    "hint": "Respond to the selected fragment via an FAQ dialog"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIEMailFAQ2",
+    "cls": "TMenuItem",
+    "hint": "Respond to the selected fragment via an FAQ dialog"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "SendFAQ",
+    "cls": "TToolButton",
+    "hint": "Respond to selected text via FAQ dialog"
+   }
+  ]
+ },
+ "160": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIHighlight",
+    "cls": "TMenuItem",
+    "hint": "Highlight the selected text"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIHighlight2",
+    "cls": "TMenuItem",
+    "hint": "Highlight the selected text"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ApplyHighlighter",
+    "cls": "TToolButton",
+    "hint": "Apply highlighter font"
+   }
+  ]
+ },
+ "161": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ChooseHighlighter",
+    "cls": "TToolButton",
+    "hint": "Choose highlighter font style or RTF highlight font"
+   }
+  ]
+ },
+ "162": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIIgnoreText",
+    "cls": "TMenuItem",
+    "hint": "Mark text as less important"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIIgnore",
+    "cls": "TMenuItem",
+    "hint": "Ignore the selected text"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "IgnoreText",
+    "cls": "TToolButton",
+    "hint": "Ignore the selected text in further reading (Shift+Ctrl+I)"
+   }
+  ]
+ },
+ "163": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIClearReadPoint",
+    "cls": "TMenuItem",
+    "hint": "&Clear read-point"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ClearReadPoint",
+    "cls": "TToolButton",
+    "hint": "Delete the read-point (Shift+Ctrl+F7)"
+   }
+  ]
+ },
+ "164": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIGoToReadPoint",
+    "cls": "TMenuItem",
+    "hint": "Go to the point in the text marked as read-point"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "GoToReadPoint",
+    "cls": "TToolButton",
+    "hint": "Go to the read-point (Alt+F7)"
+   }
+  ]
+ },
+ "165": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISetReadPoint",
+    "cls": "TMenuItem",
+    "hint": "Mark the last reading point in a reading list component"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "SetReadPoint",
+    "cls": "TToolButton",
+    "hint": "Set the read-point on the selected text (Ctrl+F7)"
+   }
+  ]
+ },
+ "166": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIApplyTemplate",
+    "cls": "TMenuItem",
+    "hint": "Apply template to all selected elements"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIApplyTemplate",
+    "cls": "TMenuItem",
+    "hint": "Change the look of an element by using a template"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIApplyTemplate2",
+    "cls": "TMenuItem",
+    "hint": "Change the look of an element by using a template"
+   }
+  ]
+ },
+ "167": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDetachTemplate",
+    "cls": "TMenuItem",
+    "hint": "Restore the original looks of the element by disconnecting the template"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDetachTemplate2",
+    "cls": "TMenuItem",
+    "hint": "Restore the original looks of the element by disconnecting the template"
+   }
+  ]
+ },
+ "168": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIImposeTemplate",
+    "cls": "TMenuItem",
+    "hint": "Permanently set the current look of an element"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIImposeTemplate2",
+    "cls": "TMenuItem",
+    "hint": "Permanently change the look of the element to that of a template"
+   }
+  ]
+ },
+ "169": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISaveAsTemplate",
+    "cls": "TMenuItem",
+    "hint": "Save current element as a template in the template registry"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISaveTemplate",
+    "cls": "TMenuItem",
+    "hint": "Save current element as a template in the template registry"
+   }
+  ]
+ },
+ "170": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISaveAsDefault",
+    "cls": "TMenuItem",
+    "hint": "Save the current element as the default template for the current concept group"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISaveTemplateAsDefault",
+    "cls": "TMenuItem",
+    "hint": "Save the current element as the default template for the current category"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "SaveDefaultTemplateBtn",
+    "cls": "TToolButton",
+    "hint": "Save the looks of the element as the default template in the current concept group"
+   }
+  ]
+ },
+ "171": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "ToolButton4",
+    "cls": "TToolButton",
+    "hint": "Move four panels back"
+   }
+  ]
+ },
+ "172": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "ToolButton7",
+    "cls": "TToolButton",
+    "hint": "Move four panels forward"
+   }
+  ]
+ },
+ "173": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "PlayerForm",
+    "form_file": "050_0.json",
+    "control": "Reset",
+    "cls": "TToolButton",
+    "hint": "Reset the selection (i.e. set Start and End to enclose the entire file)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ToolButton25",
+    "cls": "TToolButton",
+    "hint": "Reset the learning stopwatch"
+   }
+  ]
+ },
+ "174": {
+  "count": 5,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISetAlarm",
+    "cls": "TMenuItem",
+    "hint": "Set the alarm to be raised after a selected period of time"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "SetTimeBtn",
+    "cls": "TToolButton",
+    "hint": "Set the current time as the beginning of the currently selected activity"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "Alarm1",
+    "cls": "TMenuItem",
+    "hint": "&Alarm"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "MIBegin2",
+    "cls": "TMenuItem",
+    "hint": "Begin the selected activity (and set the alarm to alert before the activity's end)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "SetAlarmButton",
+    "cls": "TToolButton",
+    "hint": "Set the alarm timer"
+   }
+  ]
+ },
+ "175": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "AddToOutstanding",
+    "cls": "TToolButton",
+    "hint": "Add browsed elements to the outstanding queue"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIAddToOutstanding",
+    "cls": "TMenuItem",
+    "hint": "Add elements scheduled in the future to the outstanding queue (without rescheduling)"
+   }
+  ]
+ },
+ "176": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIPath",
+    "cls": "TMenuItem",
+    "hint": "Open the pathlist to select an ancestor of the current element"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIAncestors",
+    "cls": "TMenuItem",
+    "hint": "Show the window with ancestors of the element"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "PathListButton",
+    "cls": "TToolButton",
+    "hint": "Show a window with the list of ancestors of the current element (Ctrl+Shift+X)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAncestors",
+    "cls": "TMenuItem",
+    "hint": "Display the list of ancestors"
+   }
+  ]
+ },
+ "177": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "Totals",
+    "cls": "TToolButton",
+    "hint": "Display total time spent on individual activities (in a day, month or year)"
+   },
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "otals1",
+    "cls": "TMenuItem",
+    "hint": "Export statistics for a day, month or year"
+   }
+  ]
+ },
+ "179": {
+  "count": 5,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIStatistics",
+    "cls": "TMenuItem",
+    "hint": "Compute statistics for a selected set of elements"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIStatisticsMenu",
+    "cls": "TMenuItem",
+    "hint": "Options related to the user profile"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIAnalysis",
+    "cls": "TMenuItem",
+    "hint": "Inspect the optimization graphs of the SuperMemo algorithm"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIStatistics1",
+    "cls": "TMenuItem",
+    "hint": "Show the window with learning statistics"
+   },
+   {
+    "form": "Stats",
+    "form_file": "075_0.json",
+    "control": "AnalysisBtn",
+    "cls": "TToolButton",
+    "hint": "Open the Analysis window"
+   }
+  ]
+ },
+ "180": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "PickCollection",
+    "cls": "TToolButton",
+    "hint": "Pick a collection from the list of favorites"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIFavorites",
+    "cls": "TMenuItem",
+    "hint": "Build list of favorite collections for fast opening"
+   }
+  ]
+ },
+ "181": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MICopy",
+    "cls": "TMenuItem",
+    "hint": "Copy collection files"
+   }
+  ]
+ },
+ "182": {
+  "count": 7,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "FilterDuplicatesBtn",
+    "cls": "TToolButton",
+    "hint": "Remove from the list all tabs that are duplicates of articles in the collection (or import duplicates)"
+   },
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "Filterduplicates1",
+    "cls": "TMenuItem",
+    "hint": "Close and remove tabs with duplicate elements or tabs with duplicate URLs"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIChildFilter",
+    "cls": "TMenuItem",
+    "hint": "Open a child browser with elements that meet selected filter criteria"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIFilterHTML2",
+    "cls": "TMenuItem",
+    "hint": "Filter HTML or RTF codes for easier reading"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIApplyFilter",
+    "cls": "TMenuItem",
+    "hint": "Replace texts in the registry by using a filter file (FLT)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIBrowseFilter",
+    "cls": "TMenuItem",
+    "hint": "Browse all elements that meet some search criteria"
+   },
+   {
+    "form": "WebDlg",
+    "form_file": "086_0.json",
+    "control": "SiftBtn",
+    "cls": "TToolButton",
+    "hint": "Close all articles that are duplicated in the collection or which are opened in duplicate"
+   }
+  ]
+ },
+ "183": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIMerge",
+    "cls": "TMenuItem",
+    "hint": "Add the currently opened collection material to another collection"
+   }
+  ]
+ },
+ "184": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "Insert",
+    "cls": "TToolButton",
+    "hint": "Insert a new element (Ins)"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIInsertElement",
+    "cls": "TMenuItem",
+    "hint": "Insert a new element in the selected place"
+   }
+  ]
+ },
+ "185": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Split1",
+    "cls": "TMenuItem",
+    "hint": "Automatically split article into portions"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MISplitArticle",
+    "cls": "TMenuItem",
+    "hint": "Split the article in portions demarcated by splitmarks"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Split2",
+    "cls": "TMenuItem",
+    "hint": "Split article"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "SplitBtn",
+    "cls": "TToolButton",
+    "hint": "Split the article into smaller articles"
+   }
+  ]
+ },
+ "186": {
+  "count": 6,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "ToolButton4",
+    "cls": "TToolButton",
+    "hint": "Browse elements that are duplicates of documents on the import list"
+   },
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "MIBrowseDuplicates",
+    "cls": "TMenuItem",
+    "hint": "Browse elements that are duplicates of documents on the import list"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIChild",
+    "cls": "TMenuItem",
+    "hint": "Open a child browser with a subset of elements"
+   },
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIProcessBrowser",
+    "cls": "TMenuItem",
+    "hint": "Process elements in the selected branch"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "BrowseBtn",
+    "cls": "TToolButton",
+    "hint": "Browse all elements using the currently selected registry subset"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIBrowseAll",
+    "cls": "TMenuItem",
+    "hint": "Open a browser with all elements that use any of the members of the entire registry"
+   }
+  ]
+ },
+ "187": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ToolsBtn",
+    "cls": "TToolButton",
+    "hint": "Search the web"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIWebSearch",
+    "cls": "TMenuItem",
+    "hint": "Search the web for the selected text"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "WebSearchBtn",
+    "cls": "TToolButton",
+    "hint": "Search the web for learning materials (Ctrl+F3)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIWebSearch",
+    "cls": "TMenuItem",
+    "hint": "Search the web for the currently selected text"
+   }
+  ]
+ },
+ "188": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDeletePriorText",
+    "cls": "TMenuItem",
+    "hint": "Delete texts before the cursor (e.g. after processing it)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDeleteBeforeCursor2",
+    "cls": "TMenuItem",
+    "hint": "Delete texts before the cursor"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "DelBeforeCursorBtn",
+    "cls": "TToolButton",
+    "hint": "Delete texts before the cursor (e.g. after processing it)(Alt+\\)"
+   }
+  ]
+ },
+ "189": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "PlayerForm",
+    "form_file": "050_0.json",
+    "control": "FullScreenBtn",
+    "cls": "TToolButton",
+    "hint": "Play the video in the whole area of the component (maximize)"
+   }
+  ]
+ },
+ "190": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "WikiBtn",
+    "cls": "TToolButton",
+    "hint": "Check for import all tabs that contain Wikipedia articles"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Wikipediaarticles1",
+    "cls": "TMenuItem",
+    "hint": "Import all Wikipedia articles opened in Internet Explorer"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIWikipedia",
+    "cls": "TMenuItem",
+    "hint": "Import articles from Wikipedia"
+   }
+  ]
+ },
+ "191": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "YouTubeBtn",
+    "cls": "TToolButton",
+    "hint": "Check for import all tabs that display YouTube videos"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "YouTubevideos1",
+    "cls": "TMenuItem",
+    "hint": "Open all YouTube videos opened in Internet Explorer"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIYouTube",
+    "cls": "TMenuItem",
+    "hint": "Import YouTube videos for incremental learning"
+   }
+  ]
+ },
+ "192": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIScheduleCloze",
+    "cls": "TMenuItem",
+    "hint": "Create cloze deletion and schedule it for repetition on a given day"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ScheduleCloze",
+    "cls": "TToolButton",
+    "hint": "Create a cloze deletion and schedule it for repetition on a given day (Alt+Shift+Z)"
+   }
+  ]
+ },
+ "193": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIScheduleExtract",
+    "cls": "TMenuItem",
+    "hint": "Extract selection and schedule it for repetition on a selected day"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "ScheduleExtract",
+    "cls": "TToolButton",
+    "hint": "Extract a fragment and schedule it for repetition on a given day"
+   }
+  ]
+ },
+ "194": {
+  "count": 5,
+  "used_in": [
+   {
+    "form": "ConceptSelectBox",
+    "form_file": "017_0.json",
+    "control": "HookBtn",
+    "cls": "TToolButton",
+    "hint": "View the last element in the hook of the concept"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "HookButton",
+    "cls": "TToolButton",
+    "hint": "Set the hook of the concept group on the selected branch (new elements will now be added here)"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIMakeHook",
+    "cls": "TMenuItem",
+    "hint": "Set the selected element as the append hook of the current concept group"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIUndoRepetition",
+    "cls": "TMenuItem",
+    "hint": "Undo the effects of the most recent repetition"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIUndo",
+    "cls": "TMenuItem",
+    "hint": "Undo the last text editing operation"
+   }
+  ]
+ },
+ "195": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "ImgBtn",
+    "cls": "TToolButton",
+    "hint": "Check for import all tabs that contain pictures"
+   },
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "Images1",
+    "cls": "TMenuItem",
+    "hint": "Attempt to import the document as image"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIImportPictures",
+    "cls": "TMenuItem",
+    "hint": "Import all pictures opened in Internet Explorer"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIImportPictures",
+    "cls": "TMenuItem",
+    "hint": "Import pictures opened in pages in Internet Explorer"
+   }
+  ]
+ },
+ "197": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDeleteAfterText",
+    "cls": "TMenuItem",
+    "hint": "Delete texts after the cursor (e.g. footnotes, adverts, etc.)"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDeleteAfterCursor2",
+    "cls": "TMenuItem",
+    "hint": "Delete texts after the cursor"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "DelAfterCursorBtn",
+    "cls": "TToolButton",
+    "hint": "Delete texts after the cursor (e.g. footnotes, adverts, etc.)(Alt+.)"
+   }
+  ]
+ },
+ "198": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Importmail1",
+    "cls": "TMenuItem",
+    "hint": "Import mail from MS Outlook, Windows Mail, Windows Live Mail, etc."
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIImportMail",
+    "cls": "TMenuItem",
+    "hint": "Import mail from Windows (Live) Mail or MS Outlook"
+   }
+  ]
+ },
+ "199": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIDecrease",
+    "cls": "TMenuItem",
+    "hint": "Decrease the priority of elements"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIDecreasePriority",
+    "cls": "TMenuItem",
+    "hint": "Decrease element priority in the learning process"
+   }
+  ]
+ },
+ "200": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIIncreasePriority",
+    "cls": "TMenuItem",
+    "hint": "Increase the priority of elements"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIIncreasePriority",
+    "cls": "TMenuItem",
+    "hint": "Increase element priority in the learning process"
+   }
+  ]
+ },
+ "201": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICaseLower",
+    "cls": "TMenuItem",
+    "hint": "Change the case of the selected text"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICaseLower2",
+    "cls": "TMenuItem",
+    "hint": "Change the case of the selected text to lower"
+   }
+  ]
+ },
+ "202": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICaseCapitalized",
+    "cls": "TMenuItem",
+    "hint": "Change the case of the selected text"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICaseCapitalized2",
+    "cls": "TMenuItem",
+    "hint": "Change the case of the selected text to capitalized"
+   }
+  ]
+ },
+ "203": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICaseUpper",
+    "cls": "TMenuItem",
+    "hint": "Change the case of the selected text"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MICaseUpper2",
+    "cls": "TMenuItem",
+    "hint": "Change the case of the selected text to upper"
+   }
+  ]
+ },
+ "204": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIImageFill",
+    "cls": "TMenuItem",
+    "hint": "Stretch the picture to fill the entire image component area"
+   }
+  ]
+ },
+ "205": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIImageNormal",
+    "cls": "TMenuItem",
+    "hint": "Display picture in its original size"
+   }
+  ]
+ },
+ "206": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIImageStretch",
+    "cls": "TMenuItem",
+    "hint": "Stretch the picture proportionally to maximum size possible"
+   }
+  ]
+ },
+ "207": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "SleepForm",
+    "form_file": "069_0.json",
+    "control": "SleepDataBtn",
+    "cls": "TToolButton",
+    "hint": "Change between sleep data and repetition data"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MISleepChart",
+    "cls": "TMenuItem",
+    "hint": "Chart your sleep and repetitions to better understand your memory"
+   }
+  ]
+ },
+ "209": {
+  "count": 8,
+  "used_in": [
+   {
+    "form": "ConceptMapForm",
+    "form_file": "016_0.json",
+    "control": "ToolButton1",
+    "cls": "TToolButton",
+    "hint": "ToolButton1"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIViewAsMap",
+    "cls": "TMenuItem",
+    "hint": "View the branch as a map"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MIConcept",
+    "cls": "TMenuItem",
+    "hint": "Create concept and change its root or hook"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "DefaultConceptBtn",
+    "cls": "TToolButton",
+    "hint": "Choose default concept group for adding new elements"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Concept1",
+    "cls": "TMenuItem",
+    "hint": "&Concepts"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MIConcept",
+    "cls": "TMenuItem",
+    "hint": "Set element's type: concept (for holding an idea)"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MiConceptRegistry",
+    "cls": "TMenuItem",
+    "hint": "Open a registry with all concepts"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIConcepts",
+    "cls": "TMenuItem",
+    "hint": "View the list of concepts"
+   }
+  ]
+ },
+ "212": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "LinkConceptBtn",
+    "cls": "TToolButton",
+    "hint": "Link the current element with any concept from the concept registry"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MILinkConcept",
+    "cls": "TMenuItem",
+    "hint": "Attach an existing concept to the current element"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MILinkConcept1",
+    "cls": "TMenuItem",
+    "hint": "Attach an existing concept to the current element"
+   }
+  ]
+ },
+ "213": {
+  "count": 5,
+  "used_in": [
+   {
+    "form": "Browser",
+    "form_file": "009_0.json",
+    "control": "MIGoNeural",
+    "cls": "TMenuItem",
+    "hint": "Begin neural review using the contents of the browser as the starting point"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "GoNeuralBtn",
+    "cls": "TToolButton",
+    "hint": "Execute neural review over the selected registry member"
+   },
+   {
+    "form": "RegistryForm",
+    "form_file": "059_0.json",
+    "control": "MIGoNeural",
+    "cls": "TMenuItem",
+    "hint": "Begin a neural review of a concept or associated members"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIGoNeural",
+    "cls": "TMenuItem",
+    "hint": "Begin neural review starting with the current element"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MINeuralQueue",
+    "cls": "TMenuItem",
+    "hint": "View the current neural queue (or build a queue for the current element)"
+   }
+  ]
+ },
+ "214": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "Graphs4D",
+    "cls": "TMenuItem",
+    "hint": "Display memory graphs in 4D"
+   },
+   {
+    "form": "Stats",
+    "form_file": "075_0.json",
+    "control": "Graphs4DBtn",
+    "cls": "TToolButton",
+    "hint": "Open memory graphs window"
+   }
+  ]
+ },
+ "219": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "PlanDlg",
+    "form_file": "048_0.json",
+    "control": "SplitBtn",
+    "cls": "TToolButton",
+    "hint": "Split the currently selected activity in two"
+   }
+  ]
+ },
+ "221": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "RootBtn",
+    "cls": "TToolButton",
+    "hint": "Set the root of the concept group on the selected branch"
+   }
+  ]
+ },
+ "222": {
+  "count": 7,
+  "used_in": [
+   {
+    "form": "ConceptSelectBox",
+    "form_file": "017_0.json",
+    "control": "LinkConcept",
+    "cls": "TToolButton",
+    "hint": "Link current element to the selected concept"
+   },
+   {
+    "form": "Contents",
+    "form_file": "018_0.json",
+    "control": "MISetReference",
+    "cls": "TMenuItem",
+    "hint": "Assing the same reference to all elements in a set"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MILinkElement",
+    "cls": "TMenuItem",
+    "hint": "Link current element to another element using link registry"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MILinkReference",
+    "cls": "TMenuItem",
+    "hint": "Insert a reference taken from the reference registry"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MILinksMenu",
+    "cls": "TMenuItem",
+    "hint": "Links to other elements, components or files"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MILinkMember",
+    "cls": "TMenuItem",
+    "hint": "Connect an object from the relevant registry"
+   },
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MILinkRegistry",
+    "cls": "TMenuItem",
+    "hint": "Open a registry with all inter-element links"
+   }
+  ]
+ },
+ "223": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "MIBrowseLeeches",
+    "cls": "TMenuItem",
+    "hint": "Browse all elements that cause most problems in the learning process"
+   }
+  ]
+ },
+ "225": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "ZoomIn",
+    "cls": "TToolButton",
+    "hint": "ZoomIn"
+   }
+  ]
+ },
+ "226": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "ZoomOut",
+    "cls": "TToolButton",
+    "hint": "ZoomOut"
+   }
+  ]
+ },
+ "229": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "SMMain",
+    "form_file": "071_0.json",
+    "control": "HintsButton",
+    "cls": "TToolButton",
+    "hint": "Turn on or off program hints (same as double-click on the status bar)"
+   }
+  ]
+ },
+ "231": {
+  "count": 3,
+  "used_in": [
+   {
+    "form": "ConceptSelectBox",
+    "form_file": "017_0.json",
+    "control": "AnchorBtn",
+    "cls": "TToolButton",
+    "hint": "Set the concept as the default concept in the collection"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "ToolButton3",
+    "cls": "TToolButton",
+    "hint": "Set"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "MISelectTasklist",
+    "cls": "TMenuItem",
+    "hint": "Set the current tasklist to be the default tasklist"
+   }
+  ]
+ },
+ "232": {
+  "count": 4,
+  "used_in": [
+   {
+    "form": "ConceptSelectBox",
+    "form_file": "017_0.json",
+    "control": "TransferBtn",
+    "cls": "TToolButton",
+    "hint": "Move current element to the selected concept group"
+   },
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "MITransferElement",
+    "cls": "TMenuItem",
+    "hint": "Transfer the element to another collection"
+   },
+   {
+    "form": "TaskManager",
+    "form_file": "079_0.json",
+    "control": "MITransferTask",
+    "cls": "TMenuItem",
+    "hint": "Transfer task to another tasklist"
+   },
+   {
+    "form": "Workload",
+    "form_file": "087_0.json",
+    "control": "SmoothBtn",
+    "cls": "TToolButton",
+    "hint": "Smooth up the graph by averaging neighboring entries"
+   }
+  ]
+ },
+ "241": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "DownloadBtn",
+    "cls": "TToolButton",
+    "hint": "Download the original of the page"
+   }
+  ]
+ },
+ "246": {
+  "count": 2,
+  "used_in": [
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "SetLinks",
+    "cls": "TToolButton",
+    "hint": "Set the import mode to Link in selected tabs"
+   },
+   {
+    "form": "BrImp",
+    "form_file": "008_0.json",
+    "control": "Link1",
+    "cls": "TMenuItem",
+    "hint": "Turn on the link import mode for the tab"
+   }
+  ]
+ },
+ "333": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ToolButton25",
+    "cls": "TToolButton",
+    "hint": "Profiler"
+   }
+  ]
+ },
+ "334": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "Test",
+    "cls": "TToolButton",
+    "hint": "test"
+   }
+  ]
+ },
+ "335": {
+  "count": 1,
+  "used_in": [
+   {
+    "form": "ElWind",
+    "form_file": "023_0.json",
+    "control": "ComputePasswordBtn",
+    "cls": "TToolButton",
+    "hint": "Pass"
+   }
+  ]
+ }
+}

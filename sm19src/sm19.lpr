@@ -1,5 +1,6 @@
 program sm19;
 {$mode objfpc}{$H+}
+{ Windows 视觉样式 manifest：外部 sm19.exe.manifest 文件，Windows 自动加载 }
 
 uses
   Interfaces, Forms, Controls, LResources, SysUtils, Classes, Menus, ExtCtrls, Types, compat,

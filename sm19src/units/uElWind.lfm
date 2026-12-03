@@ -100,6 +100,13 @@ object ElWind: TElWind
     OnClick = CreditPanelClick
   end
   object NavBar: TToolBar
+    AlignWithMargins = True
+    AllowTextButtons = True
+    HideClippedButtons = True
+    Margins.Bottom = 5
+    Margins.Left = 5
+    Margins.Right = 5
+    Margins.Top = 5
     Left = 5
     Top = 5
     Width = 1195
@@ -125,6 +132,7 @@ object ElWind: TElWind
       OnClick = PickCollectionClick
     end
     object ToolButton1: TToolButton
+      Visible = True
       Left = 24
       Top = 0
       Width = 8
@@ -139,10 +147,11 @@ object ElWind: TElWind
       AutoSize = True
       Caption = 'Contents'
       ImageIndex = 73
-      Style = tbsButton
+      Style = tbsTextButton
       OnClick = ContentsClick
     end
     object ToolButton4: TToolButton
+      Visible = True
       Left = 107
       Top = 0
       Width = 8
@@ -158,10 +167,11 @@ object ElWind: TElWind
       Caption = 'Search'
       ImageIndex = 5
       PopupMenu = Searches
-      Style = tbsButton
+      Style = tbsTextButton
       OnClick = SearchBtnClick
     end
     object ToolButton5: TToolButton
+      Visible = True
       Left = 179
       Top = 0
       Width = 8
@@ -188,6 +198,7 @@ object ElWind: TElWind
       OnClick = ForwardButtonClick
     end
     object ToolButton11: TToolButton
+      Visible = True
       Left = 235
       Top = 0
       Width = 8
@@ -202,10 +213,11 @@ object ElWind: TElWind
       AutoSize = True
       Caption = 'History'
       ImageIndex = 74
-      Style = tbsButton
+      Style = tbsTextButton
       OnClick = HistoryButtonClick
     end
     object ToolButton2: TToolButton
+      Visible = True
       Left = 308
       Top = 0
       Width = 8
@@ -254,6 +266,7 @@ object ElWind: TElWind
       OnClick = NavigationButtonClick
     end
     object ToolButton16: TToolButton
+      Visible = True
       Left = 436
       Top = 0
       Width = 8
@@ -262,6 +275,7 @@ object ElWind: TElWind
       Style = tbsSeparator
     end
     object FindBtn: TToolButton
+      Visible = True
       Left = 444
       Top = 0
       Hint = 'Find a text in the displayed article (F3 to repeat the same search)'
@@ -272,6 +286,7 @@ object ElWind: TElWind
       OnClick = FindBtnClick
     end
     object ReplaceBtn: TToolButton
+      Visible = True
       Left = 468
       Top = 0
       Hint = 'Search and replace a given text with another text in the entire collection (Ctrl+R)'
@@ -281,6 +296,7 @@ object ElWind: TElWind
       OnClick = MISearchAndReplaceClick
     end
     object ReferenceBtn: TToolButton
+      Visible = True
       Left = 492
       Top = 0
       Hint = 'Go to the parent text, to the origin (the orginal text), or to the original article on the web'
@@ -291,6 +307,7 @@ object ElWind: TElWind
       OnClick = ReferenceBtnClick
     end
     object ToolsBtn: TToolButton
+      Visible = True
       Left = 516
       Top = 0
       Hint = 'Search the web'
@@ -300,6 +317,7 @@ object ElWind: TElWind
       OnClick = ToolsBtnClick
     end
     object MailBtn: TToolButton
+      Visible = True
       Left = 540
       Top = 0
       Hint = 'Send current element via e-mail (Ctrl+Shift+E)'
@@ -308,6 +326,7 @@ object ElWind: TElWind
       OnClick = MailBtnClick
     end
     object CommanderBtn: TToolButton
+      Visible = True
       Left = 564
       Top = 0
       Hint = 'Open SuperMemo Commander for a list of quick mnemonic commands (Ctrl+Enter)'
@@ -317,6 +336,7 @@ object ElWind: TElWind
       OnClick = CommanderBtnClick
     end
     object DownloadBtn: TToolButton
+      Visible = True
       Left = 588
       Top = 0
       Hint = 'Download the original of the page'
@@ -325,6 +345,7 @@ object ElWind: TElWind
       OnClick = DownloadBtnClick
     end
     object LayoutsBtn: TToolButton
+      Visible = True
       Left = 612
       Top = 0
       Hint = 'Open a dialog with the list of layouts used in SuperMemo'
@@ -334,6 +355,7 @@ object ElWind: TElWind
       OnClick = LayoutsBtnClick
     end
     object HelpBtn: TToolButton
+      Visible = True
       Left = 636
       Top = 0
       Hint = 'Open help files'
@@ -342,6 +364,7 @@ object ElWind: TElWind
       OnClick = HelpBtnClick
     end
     object LinkConceptBtn: TToolButton
+      Visible = True
       Left = 660
       Top = 0
       Hint = 'Link the current element with any concept from the concept registry'
@@ -351,6 +374,7 @@ object ElWind: TElWind
       OnClick = LinkConceptBtnClick
     end
     object DefaultConceptBtn: TToolButton
+      Visible = True
       Left = 684
       Top = 0
       Hint = 'Choose default concept group for adding new elements'
@@ -376,7 +400,7 @@ object ElWind: TElWind
       Top = 0
       Caption = 'Pass'
       ImageIndex = 335
-      Style = tbsButton
+      Style = tbsTextButton
       Visible = False
       OnClick = ComputePasswordBtnClick
     end
@@ -386,7 +410,7 @@ object ElWind: TElWind
       AutoSize = True
       Caption = 'test'
       ImageIndex = 334
-      Style = tbsButton
+      Style = tbsTextButton
       Visible = False
       OnClick = TestClick
     end
@@ -396,7 +420,7 @@ object ElWind: TElWind
       AutoSize = True
       Caption = 'Profiler'
       ImageIndex = 333
-      Style = tbsButton
+      Style = tbsTextButton
       Visible = False
       OnClick = ProfilerClick
     end
@@ -419,12 +443,14 @@ object ElWind: TElWind
     Top = 517
     Width = 999
     Height = 60
+    Align = alBottom
     BevelOuter = bvNone
     ParentBackground = False
     TabOrder = 0
-    Visible = False
+    Visible = True
     OnMouseDown = FormMouseDown
     object LearnBar: TToolBar
+    AllowTextButtons = True
       Left = 0
       Top = 0
       Width = 999
@@ -494,6 +520,7 @@ object ElWind: TElWind
         OnClick = ClozeButtonClick
       end
       object ToolButton7: TToolButton
+      Visible = True
         Left = 128
         Top = 0
         Width = 8
@@ -658,6 +685,7 @@ object ElWind: TElWind
         OnClick = DoneClick
       end
       object ApplyTemplateBtn: TToolButton
+      Visible = True
         Left = 511
         Top = 0
         Hint = 'Apply template to change the looks of the element'
@@ -668,6 +696,7 @@ object ElWind: TElWind
         OnClick = MIApplyTemplateClick
       end
       object FontBtn: TToolButton
+      Visible = True
         Left = 535
         Top = 0
         Hint = 'Choose a font for the selected text or the entire component'
@@ -678,6 +707,7 @@ object ElWind: TElWind
         OnClick = FontBtnClick
       end
       object PlainTextBtn: TToolButton
+      Visible = True
         Left = 559
         Top = 0
         Hint = 'Remove formatting from the selected text or from the entire component'
@@ -688,6 +718,7 @@ object ElWind: TElWind
         OnClick = PlainTextBtnClick
       end
       object EditBtn: TToolButton
+      Visible = True
         Left = 583
         Top = 0
         Hint = 'Switch to edit mode (or to drag-and-size mode)'
@@ -698,6 +729,7 @@ object ElWind: TElWind
         OnClick = MISwitchModeClick
       end
       object ToolButton3: TToolButton
+      Visible = True
         Left = 607
         Top = 0
         Width = 8
@@ -706,6 +738,7 @@ object ElWind: TElWind
         Style = tbsSeparator
       end
       object DuplicateBtn: TToolButton
+      Visible = True
         Left = 615
         Top = 0
         Hint = 'Duplicate the current element (Alt+D)'
@@ -716,6 +749,7 @@ object ElWind: TElWind
         OnClick = MIDuplicateClick
       end
       object CopyBtn: TToolButton
+      Visible = True
         Left = 639
         Top = 0
         Hint = 'Copy the object to the clipboard (Ctrl+C)'
@@ -726,6 +760,7 @@ object ElWind: TElWind
         OnClick = MICopyClick
       end
       object PasteBtn: TToolButton
+      Visible = True
         Left = 663
         Top = 0
         Hint = 'Paste content from the clipboard (Ctrl+V)'
@@ -736,6 +771,7 @@ object ElWind: TElWind
         OnClick = MIComponentPasteClick
       end
       object ToolButton6: TToolButton
+      Visible = True
         Left = 687
         Top = 0
         Width = 8
@@ -744,6 +780,7 @@ object ElWind: TElWind
         Style = tbsSeparator
       end
       object ImportBtn: TToolButton
+      Visible = True
         Left = 695
         Top = 0
         Hint = 'Import from the web (documents, pictures, Wikipedia articles, YouTube videos, etc.)(Shift+F8)'
@@ -754,6 +791,7 @@ object ElWind: TElWind
         OnClick = ImportBtnClick
       end
       object EditFileBtn: TToolButton
+      Visible = True
         Left = 719
         Top = 0
         Hint = 'Edit the file associated with the current component (using the default editor defined in Windows)'

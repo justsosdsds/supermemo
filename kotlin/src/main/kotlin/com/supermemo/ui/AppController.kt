@@ -1,0 +1,647 @@
+package com.supermemo.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.supermemo.core.CollectionReader
+import com.supermemo.core.CollectionWriter
+import com.supermemo.core.ElementView
+import com.supermemo.core.LearnResult
+import com.supermemo.core.LearningEngine
+import com.supermemo.core.QueueStats
+import com.supermemo.core.Selection
+import com.supermemo.core.ThemeMode
+import com.supermemo.ui.theme.UiFonts
+import java.io.File
+import java.util.prefs.Preferences
+
+// ═══════════════════════════════════════════════════════════════
+//  应用状态中枢
+//
+//  MainScreen 只是壳，所有「真活儿」都在这里：
+//  每个操作都直接调用 CollectionReader / LearningEngine 的接口方法，
+//  结果（成功/失败、间隔变化、AF 变化、新槽位）写回 status 显示在状态栏。
+//
+//  拿不到数据时保持空态（element=null / stats=null），界面显示「未打开集合」，
+//  不存在任何假数据分支。
+// ═══════════════════════════════════════════════════════════════
+
+enum class StatusLevel { INFO, OK, WARN, ERROR }
+
+/** 用户设置（持久化在 HKCU 注册表 Preferences 里） */
+data class UiSettings(
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val uiFont: String = UiFonts.SYSTEM,
+    val uiFontScale: Float = 1.0f,
+    val readingScale: Float = 1.0f,
+    val singleKeyShortcuts: Boolean = true,
+    val recent: List<String> = emptyList()
+) {
+    fun save() {
+        val p = prefs()
+        p.put("theme", theme.name)
+        p.put("uiFont", uiFont)
+        p.putFloat("uiFontScale", uiFontScale)
+        p.putFloat("readingScale", readingScale)
+        p.putBoolean("singleKeyShortcuts", singleKeyShortcuts)
+        p.put("recent", recent.joinToString("\n"))
+        runCatching { p.flush() }
+    }
+
+    companion object {
+        const val MAX_RECENT = 8
+        private fun prefs(): Preferences =
+            Preferences.userRoot().node("com/supermemo/kotlin/ui")
+
+        fun load(): UiSettings {
+            val p = prefs()
+            val theme = runCatching { ThemeMode.valueOf(p.get("theme", ThemeMode.SYSTEM.name)) }
+                .getOrDefault(ThemeMode.SYSTEM)
+            return UiSettings(
+                theme = theme,
+                uiFont = p.get("uiFont", UiFonts.SYSTEM),
+                uiFontScale = p.getFloat("uiFontScale", 1.0f).coerceIn(0.8f, 1.6f),
+                readingScale = p.getFloat("readingScale", 1.0f).coerceIn(0.7f, 2.0f),
+                singleKeyShortcuts = p.getBoolean("singleKeyShortcuts", true),
+                recent = p.get("recent", "")
+                    .split('\n')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+            )
+        }
+    }
+}
+
+/** 搜索结果 */
+data class SearchHit(
+    val slot: Int,
+    val title: String,
+    val snippet: String,
+    val type: Int,
+    val fromBody: Boolean
+)
+
+/** 需要用户输入天数的操作 */
+data class IntervalRequest(
+    val kind: Kind,
+    val slot: Int,
+    val defaultDays: Int,
+    val hint: String
+) {
+    enum class Kind { REMEMBER, RESCHEDULE }
+}
+
+class AppController {
+
+    // ── 设置 ──────────────────────────────────────────────────
+    var settings by mutableStateOf(UiSettings.load())
+        private set
+
+    // ── 集合 ──────────────────────────────────────────────────
+    var opened by mutableStateOf<OpenedCollection?>(null)
+        private set
+
+    val reader: CollectionReader? get() = opened?.reader
+    val writer: CollectionWriter? get() = opened?.writer
+    var engine by mutableStateOf<LearningEngine?>(null)
+        private set
+
+    val hasCollection: Boolean get() = opened != null
+    val engineReady: Boolean get() = engine != null
+    val readOnly: Boolean get() = opened != null && writer == null
+
+    var collectionPath by mutableStateOf<String?>(null)
+        private set
+
+    val collectionName: String
+        get() = collectionPath?.let { File(it).name } ?: "未打开集合"
+
+    // ── 当前元素 ──────────────────────────────────────────────
+    var currentSlot by mutableStateOf(0)
+        private set
+    var element by mutableStateOf<ElementView?>(null)
+        private set
+    var bodyHtml by mutableStateOf("")
+        private set
+    var selection by mutableStateOf<Selection?>(null)
+        private set
+
+    // ── 集合统计 / 树 ─────────────────────────────────────────
+    var stats by mutableStateOf<QueueStats?>(null)
+        private set
+    var dayIndex by mutableStateOf(0)
+        private set
+    /** 今天到期的槽位集合（每次刷新重算，树/属性面板/状态栏共用） */
+    var dueSlots by mutableStateOf<Set<Int>>(emptySet())
+        private set
+    var rootSlot by mutableStateOf(0)
+        private set
+    var expanded by mutableStateOf<Set<Int>>(emptySet())
+        private set
+
+    /** 数据版本号：集合内容变化时 +1，驱动树/面板重新读取 */
+    var revision by mutableStateOf(0)
+        private set
+
+    private val childrenCache = HashMap<Int, List<Int>>()
+
+    // ── 状态栏 ────────────────────────────────────────────────
+    var status by mutableStateOf("未打开集合 · 请从欢迎页选择或打开一个 SuperMemo 集合")
+        private set
+    var statusLevel by mutableStateOf(StatusLevel.INFO)
+        private set
+
+    // ── 对话框 ────────────────────────────────────────────────
+    var paletteVisible by mutableStateOf(false)
+    var settingsVisible by mutableStateOf(false)
+    var aboutVisible by mutableStateOf(false)
+    var intervalRequest by mutableStateOf<IntervalRequest?>(null)
+        private set
+
+    private fun setStatus(text: String, level: StatusLevel = StatusLevel.INFO) {
+        status = text
+        statusLevel = level
+    }
+
+    /** 供对话框 / 菜单等界面部件写状态栏 */
+    fun note(text: String, level: StatusLevel = StatusLevel.INFO) = setStatus(text, level)
+
+    init {
+        // 启动时可用环境变量 / 系统属性直接打开集合，方便脚本化验证与截图：
+        //   SM_COLLECTION=C:\supermemo\systems\EXTEST
+        //   -Dsm.collection=C:\supermemo\systems\EXTEST
+        val startup = System.getenv("SM_COLLECTION")?.trim()
+            ?: System.getProperty("sm.collection")?.trim()
+        if (!startup.isNullOrEmpty() && java.io.File(startup).isDirectory) {
+            openCollection(startup)
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //  打开 / 关闭集合
+    // ══════════════════════════════════════════════════════════
+
+    fun openCollection(path: String) {
+        val openedCol = ServiceLocator.open(path)
+        if (openedCol == null) {
+            setStatus("打开失败：${ServiceLocator.diagnostic} · $path", StatusLevel.ERROR)
+            return
+        }
+
+        opened = openedCol
+        collectionPath = path
+        engine = ServiceLocator.engineFor(openedCol.writer)
+        selection = null
+        currentSlot = 0
+        element = null
+        bodyHtml = ""
+        childrenCache.clear()
+        expanded = emptySet()
+
+        val root = detectRoot()
+        rootSlot = root
+        expanded = setOf(root)
+
+        refreshCollectionMeta()
+        rememberRecent(path)
+
+        if (root > 0) selectSlot(root)
+
+        val parts = mutableListOf<String>()
+        parts += "已打开「${collectionName}」"
+        parts += "${reader?.allSlots()?.size ?: 0} 个活元素"
+        parts += "实现 ${openedCol.implementation}"
+        parts += if (engine != null) "学习引擎已接入" else "学习引擎未接入（只读浏览）"
+        setStatus(parts.joinToString(" · "), if (engine != null) StatusLevel.OK else StatusLevel.WARN)
+    }
+
+    fun closeCollection() {
+        opened = null
+        engine = null
+        collectionPath = null
+        currentSlot = 0
+        element = null
+        bodyHtml = ""
+        selection = null
+        stats = null
+        dayIndex = 0
+        rootSlot = 0
+        expanded = emptySet()
+        childrenCache.clear()
+        revision++
+        setStatus("已关闭集合")
+    }
+
+    fun refreshCollection() {
+        if (!hasCollection) {
+            setStatus("没有可刷新的集合", StatusLevel.WARN)
+            return
+        }
+        childrenCache.clear()
+        refreshCollectionMeta()
+        if (currentSlot > 0) selectSlot(currentSlot, quiet = true)
+        engine = ServiceLocator.engineFor(opened?.writer)
+        revision++
+        setStatus("已刷新 · ${reader?.allSlots()?.size ?: 0} 个活元素", StatusLevel.OK)
+    }
+
+    private fun refreshCollectionMeta() {
+        stats = runCatching { reader?.stats() }.getOrNull()
+        dayIndex = runCatching { reader?.todayDayIndex() ?: 0 }.getOrDefault(0)
+        dueSlots = runCatching { reader?.dueSlots(dayIndex)?.toSet() }.getOrNull() ?: emptySet()
+        revision++
+    }
+
+    private fun detectRoot(): Int {
+        val r = reader ?: return 0
+        if (r.element(1) != null) return 1
+        return runCatching { r.allSlots().firstOrNull() ?: 0 }.getOrDefault(0)
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //  选择元素 / 树
+    // ══════════════════════════════════════════════════════════
+
+    fun selectSlot(slot: Int, quiet: Boolean = false) {
+        val r = reader ?: return
+        val view = runCatching { r.element(slot) }.getOrNull()
+        if (view == null) {
+            setStatus("槽位 $slot 不存在或已空闲", StatusLevel.WARN)
+            return
+        }
+        currentSlot = slot
+        element = view
+        bodyHtml = runCatching { ServiceLocator.bodyHtml(r, slot) }.getOrDefault("")
+        selection = null
+        if (!quiet) {
+            setStatus(
+                "槽位 $slot · ${typeName(view.type)} · ${view.title.ifBlank { "（无标题）" }} " +
+                    "· reps=${view.reps} · 间隔=${view.interval} 天"
+            )
+        }
+    }
+
+    fun childrenOf(slot: Int): List<Int> {
+        val r = reader ?: return emptyList()
+        return childrenCache.getOrPut(slot) {
+            runCatching { r.childrenOf(slot) }.getOrDefault(emptyList())
+        }
+    }
+
+    /** 树/搜索显示用：标题读取直接走 CollectionReader.title */
+    fun titleOf(slot: Int): String = runCatching { reader?.title(slot) }.getOrNull() ?: ""
+
+    /** 树/搜索显示用：元素快照 */
+    fun elementOf(slot: Int): ElementView? = runCatching { reader?.element(slot) }.getOrNull()
+
+    /** 是否今天到期 */
+    fun isDue(slot: Int): Boolean = slot in dueSlots
+
+    /** 今天集合内日期（TDateTime），给属性面板判断「下次复习」 */
+    val todayTdt: Double
+        get() = runCatching { (reader?.dayZero() ?: 0.0) + dayIndex }.getOrDefault(0.0)
+
+    fun isExpanded(slot: Int): Boolean = slot in expanded
+
+    fun toggleExpanded(slot: Int) {
+        expanded = if (slot in expanded) expanded - slot else expanded + slot
+    }
+
+    fun expandAll() {
+        val r = reader ?: return
+        val out = mutableSetOf<Int>()
+        var frontier = listOf(rootSlot)
+        var depth = 0
+        while (frontier.isNotEmpty() && depth < 4) {
+            val next = mutableListOf<Int>()
+            for (s in frontier) {
+                out += s
+                val kids = childrenOf(s)
+                if (kids.isNotEmpty()) next += kids
+            }
+            frontier = next
+            depth++
+        }
+        if (out.isNotEmpty()) out += frontier
+        expanded = out
+        setStatus("已展开到第 4 层 · ${out.size} 个节点")
+    }
+
+    fun collapseAll() {
+        expanded = if (rootSlot > 0) setOf(rootSlot) else emptySet()
+        setStatus("已折叠")
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //  学习操作 —— 每个都真的调用 LearningEngine
+    // ══════════════════════════════════════════════════════════
+
+    private fun runLearn(action: String, block: (LearningEngine, Int) -> LearnResult) {
+        val eng = engine
+        val slot = currentSlot
+        if (eng == null) {
+            setStatus("「$action」不可用：学习引擎未接入（等待 B 模块）", StatusLevel.WARN)
+            return
+        }
+        if (slot <= 0) {
+            setStatus("「$action」不可用：没有选中元素", StatusLevel.WARN)
+            return
+        }
+        val result = try {
+            block(eng, slot)
+        } catch (t: Throwable) {
+            LearnResult(false, slot, "异常：${t.message ?: t.javaClass.simpleName}")
+        }
+        applyResult(action, result)
+    }
+
+    private fun applyResult(action: String, r: LearnResult) {
+        if (!r.ok) {
+            setStatus("$action 失败：${r.message}", StatusLevel.ERROR)
+            return
+        }
+        val detail = buildString {
+            append("$action 成功")
+            if (r.oldInterval > 0 || r.newInterval > 0) {
+                append(" · 间隔 ${r.oldInterval} → ${r.newInterval} 天")
+            }
+            if (r.oldAF > 0.0 || r.newAF > 0.0) {
+                append(" · AF ${fmt(r.oldAF)} → ${fmt(r.newAF)}")
+            }
+            if (r.newSlot > 0) append(" · 新元素槽位 ${r.newSlot}")
+            if (r.message.isNotBlank()) append(" · ${r.message}")
+        }
+        setStatus(detail, StatusLevel.OK)
+
+        childrenCache.remove(r.slot)
+        refreshCollectionMeta()
+        val target = if (r.newSlot > 0) r.newSlot else r.slot
+        if (target > 0 && target != currentSlot) selectSlot(target, quiet = true)
+        else reloadCurrent(quiet = true)
+    }
+
+    fun nextRepetition() = runLearn("Next repetition") { e, s -> e.nextRepetition(s) }
+
+    fun grade(grade: Int) = runLearn("评分 ${gradeLabel(grade)}") { e, s -> e.gradeItem(s, grade) }
+
+    fun done() = runLearn("Done") { e, s -> e.doneTopic(s) }
+
+    fun queueElement() = runLearn("Queue") { e, s -> e.queue(s) }
+
+    fun askRemember() {
+        val el = element ?: run { setStatus("请先选择一个元素", StatusLevel.WARN); return }
+        intervalRequest = IntervalRequest(
+            kind = IntervalRequest.Kind.REMEMBER,
+            slot = el.slot,
+            defaultDays = if (el.interval > 0) el.interval else 1,
+            hint = "Remember：把元素纳入学习，设定初始间隔（天）"
+        )
+    }
+
+    fun askReschedule() {
+        val el = element ?: run { setStatus("请先选择一个元素", StatusLevel.WARN); return }
+        intervalRequest = IntervalRequest(
+            kind = IntervalRequest.Kind.RESCHEDULE,
+            slot = el.slot,
+            defaultDays = if (el.interval > 0) el.interval else 1,
+            hint = "Reschedule：只改间隔，不动 AF / reps"
+        )
+    }
+
+    fun confirmInterval(days: Int) {
+        val req = intervalRequest ?: return
+        intervalRequest = null
+        if (days < 0) {
+            setStatus("间隔不能为负", StatusLevel.WARN)
+            return
+        }
+        when (req.kind) {
+            IntervalRequest.Kind.REMEMBER ->
+                runLearn("Remember(${days}天)") { e, s -> e.remember(s, days) }
+
+            IntervalRequest.Kind.RESCHEDULE ->
+                runLearn("Reschedule(${days}天)") { e, s -> e.reschedule(s, days) }
+        }
+    }
+
+    fun cancelInterval() {
+        intervalRequest = null
+    }
+
+    // ── Extract / Cloze（用 Reader 回调来的字符偏移） ─────────
+    fun extractSelection() {
+        val sel = requireSelection() ?: return
+        runLearn("Extract") { e, s -> e.extract(s, sel.startChar, sel.endChar) }
+    }
+
+    fun clozeSelection() {
+        val sel = requireSelection() ?: return
+        runLearn("Cloze") { e, s -> e.cloze(s, sel.startChar, sel.endChar) }
+    }
+
+    /** 高亮：只在 UI 层标记（写回高亮需要组件级 API，D 模块到位后接） */
+    fun highlightSelection() {
+        val sel = requireSelection() ?: return
+        highlights = highlights + (currentSlot to (sel.startChar to sel.endChar))
+        setStatus("已标记高亮：${sel.text.take(30)}（${sel.text.length} 字）")
+    }
+
+    var highlights by mutableStateOf<Set<Pair<Int, Pair<Int, Int>>>>(emptySet())
+        private set
+
+    fun clearHighlights() {
+        highlights = emptySet()
+        setStatus("已清除全部高亮标记")
+    }
+
+    private fun requireSelection(): Selection? {
+        val sel = selection
+        if (sel == null || sel.startChar >= sel.endChar || sel.text.isBlank()) {
+            setStatus("请先在正文中选中文字，再执行该操作", StatusLevel.WARN)
+            return null
+        }
+        if (engine == null) {
+            setStatus("操作不可用：学习引擎未接入（等待 B 模块）", StatusLevel.WARN)
+            return null
+        }
+        if (currentSlot <= 0) {
+            setStatus("操作不可用：没有选中元素", StatusLevel.WARN)
+            return null
+        }
+        return sel
+    }
+
+    fun onSelectionChanged(sel: Selection?) {
+        selection = sel
+    }
+
+    // ── 正文编辑（D 模块 ReaderView 的 onBodyEdited 回调） ────
+    fun saveBody(newBody: String) {
+        val w = writer
+        val slot = currentSlot
+        if (w == null) {
+            setStatus("集合只读：写接口未接入，正文未保存", StatusLevel.WARN)
+            return
+        }
+        if (slot <= 0) {
+            setStatus("没有选中元素，正文未保存", StatusLevel.WARN)
+            return
+        }
+        try {
+            w.transaction { putBody(slot, newBody) }
+            bodyHtml = newBody
+            revision++
+            setStatus("正文已保存（槽位 $slot）", StatusLevel.OK)
+        } catch (t: Throwable) {
+            setStatus("正文保存失败：${t.message ?: t.javaClass.simpleName}", StatusLevel.ERROR)
+        }
+    }
+
+    private fun reloadCurrent(quiet: Boolean = false) {
+        val r = reader ?: return
+        if (currentSlot <= 0) return
+        val view = runCatching { r.element(currentSlot) }.getOrNull() ?: return
+        element = view
+        bodyHtml = runCatching { ServiceLocator.bodyHtml(r, currentSlot) }.getOrDefault(bodyHtml)
+        revision++
+        if (!quiet) {
+            setStatus("已刷新槽位 ${currentSlot}")
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //  搜索 / 队列
+    // ══════════════════════════════════════════════════════════
+
+    fun search(query: String): List<SearchHit> {
+        val r = reader ?: return emptyList()
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        val hits = LinkedHashMap<Int, SearchHit>()
+
+        for (slot in r.allSlots()) {
+            val title = runCatching { r.title(slot) }.getOrDefault("")
+            if (title.contains(q, ignoreCase = true)) {
+                hits[slot] = SearchHit(slot, title, "", typeOf(slot), fromBody = false)
+            }
+            if (hits.size >= 40) break
+        }
+
+        // 标题没搜满时再扫正文（限量，避免大集合把 UI 卡住）
+        if (hits.size < 40 && q.length >= 2) {
+            var scanned = 0
+            for (slot in r.allSlots()) {
+                if (scanned++ >= 200 || hits.size >= 40) break
+                if (hits.containsKey(slot)) continue
+                val body = runCatching { r.body(slot) }.getOrDefault("")
+                val idx = body.indexOf(q, ignoreCase = true)
+                if (idx >= 0) {
+                    val from = (idx - 24).coerceAtLeast(0)
+                    val to = (idx + q.length + 36).coerceAtMost(body.length)
+                    val snippet = body.substring(from, to).replace(Regex("\\s+"), " ").trim()
+                    hits[slot] = SearchHit(slot, runCatching { r.title(slot) }.getOrDefault(""), snippet, typeOf(slot), true)
+                }
+            }
+        }
+        return hits.values.toList()
+    }
+
+    private fun typeOf(slot: Int): Int = runCatching { reader?.element(slot)?.type ?: -1 }.getOrDefault(-1)
+
+    /** 到期队列第一个元素 */
+    fun selectNextDue() {
+        val r = reader ?: return
+        val due = runCatching { r.dueSlots(dayIndex) }.getOrDefault(emptyList())
+        val slot = due.firstOrNull()
+        if (slot == null) {
+            setStatus("今天没有到期的元素（第 $dayIndex 天）")
+            return
+        }
+        selectSlot(slot)
+        setStatus("到期队列：还有 ${due.size} 个 · 已跳到槽位 $slot")
+    }
+
+    /** 学习队列第一个元素 */
+    fun selectFromQueue() {
+        val r = reader ?: return
+        val q = runCatching { r.queue() }.getOrDefault(emptyList())
+        val slot = q.firstOrNull()
+        if (slot == null) {
+            setStatus("priority 队列为空")
+            return
+        }
+        selectSlot(slot)
+        setStatus("队列共 ${q.size} 个 · 已跳到槽位 $slot")
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //  设置
+    // ══════════════════════════════════════════════════════════
+
+    fun updateSettings(transform: (UiSettings) -> UiSettings) {
+        val next = transform(settings)
+        settings = next
+        runCatching { next.save() }
+        setStatus("设置已保存")
+    }
+
+    fun setTheme(mode: ThemeMode) {
+        settings = settings.copy(theme = mode).also { it.save() }
+        setStatus("主题：${themeName(mode)}")
+    }
+
+    fun cycleTheme() {
+        val next = when (settings.theme) {
+            ThemeMode.SYSTEM -> ThemeMode.LIGHT
+            ThemeMode.LIGHT -> ThemeMode.DARK
+            ThemeMode.DARK -> ThemeMode.SYSTEM
+        }
+        setTheme(next)
+    }
+
+    private fun rememberRecent(path: String) {
+        val list = (listOf(path) + settings.recent.filter { !it.equals(path, ignoreCase = true) })
+            .take(UiSettings.MAX_RECENT)
+        settings = settings.copy(recent = list).also { it.save() }
+    }
+
+    fun forgetRecent(path: String) {
+        settings = settings.copy(recent = settings.recent.filter { it != path }).also { it.save() }
+        setStatus("已从最近列表移除：$path")
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //  工具
+    // ══════════════════════════════════════════════════════════
+
+    fun updateSelection(sel: Selection?) {
+        selection = sel
+    }
+
+    companion object {
+        fun fmt(v: Double): String = String.format(java.util.Locale.ROOT, "%.4f", v)
+
+        fun typeName(type: Int): String = when (type) {
+            com.supermemo.core.ElementType.TOPIC -> "Topic"
+            com.supermemo.core.ElementType.ITEM -> "Item"
+            com.supermemo.core.ElementType.TASK -> "Task"
+            com.supermemo.core.ElementType.CONCEPT -> "Concept"
+            else -> "类型$type"
+        }
+
+        fun gradeLabel(grade: Int): String = when (grade) {
+            1 -> "Bad"
+            2 -> "Fail"
+            3 -> "Pass"
+            4 -> "Good"
+            5 -> "Bright"
+            else -> grade.toString()
+        }
+
+        fun themeName(mode: ThemeMode): String = when (mode) {
+            ThemeMode.SYSTEM -> "跟随系统"
+            ThemeMode.LIGHT -> "浅色"
+            ThemeMode.DARK -> "深色"
+        }
+    }
+}

@@ -95,3 +95,36 @@ ysh.html
 # （用 git add -f work/xxx.py 添加，已跟踪的文件不受此规则影响）
 # 例外：持久性验证的证据目录整体保留
 !work/persist/
+
+# ===== Kotlin 构建产物 =====
+kotlin/build/
+kotlin/.gradle/
+kotlin/classpath.txt
+
+kotlin/.kotlin/
+kotlin/work/*.err
+kotlin/work/*.out
+
+# ===== FPC 测试程序编译产物 =====
+sm19src/tools/d3obj/
+sm19src/tools/workflowobj/
+sm19src/tools/workflowobj2/
+sm19src/tools/outstandingobj/
+sm19src/tools/postponeobj/
+sm19src/tools/learnpanelobj/
+sm19src/tools/topicrepeatobj/
+
+# ===== 临时实验产物 =====
+run7/
+traffic_probe.ps1
+traffic_samples.jsonl
+patch_browser.py
+
+kotlin/_dcheck/
+_dcheck/
+
+
+dbtmp/
+*.db
+*.sqlite
+
