@@ -452,4 +452,98 @@ store.transaction {
 * 没有 `git commit`。
 * 未修改：`core/Contracts.kt`、`engine/Scheduler.kt`、`engine/Commands.kt`、`engine/Extractor.kt`、
   `ui/**`、`reader/**`、`build.gradle.kts`。
-* 测试产生的临时集合副本可以随时删除（`C:\sm19probe\KT_DATA_CORE`、`C:\sm19probe\kt_a` 是 junction）。
+* 测试产生的临时集合副本可以随时删除（`C:\sm19probe\kt_runs\*`、`C:\sm19probe\kt_a_out`、
+  `C:\sm19probe\kt_a` 是 junction；测试跑完会自己清理 30 分钟前的旧副本）。
+
+---
+
+## 13. 测试隔离方案（lead 反馈后补，2026-12-03 19:0x）
+
+### 13.1 现象与根因
+
+lead 用 JUnitCore 在 18:30 / 18:36 两次跑同一个测试类，失败数 1 → 5，且失败方法不固定。
+**这不是代码的随机性，是共享临时目录被并发改写**。三处证据都指向同一类错误：
+
+```
+java.io.IOException: Source file wasn't copied completely, length of destination file differs.
+    at kotlin.io.FilesKt__UtilsKt.copyRecursively(...)  ← TestFx.freshProbe
+kotlin.io.FileAlreadyExistsException: C:\supermemo\systems\EXTEST\registry\Program.lst
+    -> C:\sm19probe\KT_DATA_CORE\registry\Program.lst: The destination file already exists.
+java.lang.IllegalStateException: collection not loaded: C:\sm19probe\KT_DATA_CORE
+java.lang.ClassNotFoundException: com.supermemo.data.CollectionStoreWriteTest   ← build/classes 被并发构建清掉
+```
+
+原因有两个，都在测试侧（实现没问题）：
+
+1. **旧夹具把所有用例复制到同一个固定目录** `C:\sm19probe\KT_DATA_CORE`（先 `deleteRecursively` 再复制）。
+   两个进程/两次运行同时复制同一个目录，就会在 `copyRecursively` 中途撞车；
+   撞车后留下的半成品目录让后续用例 `CollectionStore.open` 失败（`collection not loaded`）。
+2. **这个工作目录当前有多个 agent 在并发构建**：`build/classes/kotlin/{main,test}`、
+   `build/test-results/.../output.bin` 会被别的 `gradle` 构建删掉/占用 →
+   JUnitCore 直接从 `build/classes` 取类时就会 `ClassNotFoundException`。
+
+### 13.2 修法（已落地）
+
+`TestFx.freshProbe(name)` 改成**每次调用一个唯一副本，绝不共用**：
+
+```kotlin
+// 路径唯一：name + 进程号 + 原子序号 + 纳秒
+val dest = File(probeRoot, "kt_runs/KT_${name}_${pid}_${seq.incrementAndGet()}_${System.nanoTime()}")
+extest.copyRecursively(dest, overwrite = true)   // 目标目录一定不存在，不可能撞车
+```
+
+* 每个 `@Test` 自己调 `probe()` 拿一份**全新副本**（等价于 `@Before` 里建、用例间零共享）；
+  没有共享字段，所以不需要 `@After` 清理也能保证隔离。
+* `kt_runs` 下超过 30 分钟的旧副本会被尽力删除（`cleanStaleProbes`），跑完不留垃圾。
+* 顺带一个副作用：副本目录唯一之后，`TestFx.snapshot()`/`leftovers()` 的哈希对比也不会被别的用例干扰。
+
+### 13.3 验证（都是隔离后重跑的）
+
+驱动脚本 `work/a_tests.ps1`：**自己编译到 `C:\sm19probe\kt_a_out`**（不碰 `build/classes`，
+所以别的 agent 的 `gradle clean` 影响不到），再用 `work/junit/MethodRunner.java`
+（JUnit4 `Request.method`）逐个方法跑。
+
+```
+# 1) 5 个测试类整体（隔离编译 + 私有输出目录）
+PASS  Real48Test                 (10 run, 0 failed)
+PASS  TwoPhaseCommitTest         ( 5 run, 0 failed)
+PASS  ExtestReadTest             ( 9 run, 0 failed)
+PASS  RegistryComponTest         ( 8 run, 0 failed)
+PASS  CollectionStoreWriteTest   (18 run, 0 failed)
+RESULT: ALL PASS        ← 50/50
+
+# 2) lead 报的 5 个方法，一个一个单独跑
+PASS  createElementGivesACleanUnreviewedRecord          (1 run, 0 failed)
+PASS  putBodyPatchesTheFirstHtmlComponentInPlace        (1 run, 0 failed)
+PASS  appendHistoryWrites39BytesAndUpdatesHistoryRow    (1 run, 0 failed)
+PASS  createElementHonoursExplicitAfAndOrdinal          (1 run, 0 failed)
+PASS  putScheduleWritesTheFiveScheduleFields            (1 run, 0 failed)
+
+# 3) 同一个类连跑 3 次（专门验证「用例互相污染」）
+PASS  CollectionStoreWriteTest (whole class)  (18 run, 0 failed)   × 3
+```
+
+结论：**没有独立失败，也没有互相污染**；之前的红全是「共用 `KT_DATA_CORE` + 并发构建」造成的。
+
+### 13.4 给 lead 的复跑方式（推荐）
+
+```powershell
+cd F:\Projects\逆向\kotlin
+.\work\a_tests.ps1              # 5 个类全跑
+.\work\a_tests.ps1 -Methods     # lead 报的那 5 个方法单独跑
+.\work\a_tests.ps1 -Repeat      # CollectionStoreWriteTest 连跑 3 次
+```
+
+或走 Gradle（需要绕开中文路径的 test-worker classpath bug，见 §7）：
+
+```powershell
+cmd /c "gradle.bat test --no-daemon --offline -Dorg.gradle.jvmargs=``"-Dfile.encoding=GBK -Xmx768m``" "
+```
+
+### 13.5 顺带核对 lead 的第 3 点（新建元素状态）
+
+实现与测试**都是** `reps=1 / interval=1 / +20=Now / +34=1.0 / +40=0`（+18=1），
+与 `P0_SCHED_WRITEBACK.md` 的原版实测一致；测试里有逐字段断言
+（`createElementGivesACleanUnreviewedRecord` 的 `e.reps == 1`、`e.interval == 1`、
+`e.lastHistoryRow == 0`、`e.ratio == 1.0`）。我的代码里**没有**出现过 `reps=0/interval=0` 的旧值。
+
