@@ -64,7 +64,8 @@ object KnowledgeDemo {
                         )
                         KnowledgeTabs(
                             controller = controller,
-                            modifier = Modifier.width(430.dp).fillMaxHeight()
+                            modifier = Modifier.width(430.dp).fillMaxHeight(),
+                            initialTab = System.getenv("SM_DEMO_TAB")?.toIntOrNull() ?: 0
                         )
                     }
                 }

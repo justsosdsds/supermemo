@@ -130,7 +130,7 @@ class TxScope2Test {
 
         assertEquals(12, slot)
         assertEquals((1..12).toList(), store.queue())
-        assertEquals("html</P>\r\n<P>body", store.elementHtml(slot))
+        assertEquals("html\r\nbody", store.elementHtml(slot)) // putElementHtml 原样写
         assertEquals(12, store.elementTable().liveCount())
     }
 
@@ -139,28 +139,52 @@ class TxScope2Test {
     // ══════════════════════════════════════════════════════════════════
 
     @Test
-    fun putElementHtmlCreatesTheFileWithParagraphMarkup() {
+    fun putElementHtmlWritesTheGivenHtmlVerbatim() {
         val root = probe()
         val store = open(root)
 
         // EXTEST 的 elements/ 里没有 7.HTM —— 直接新建
         assertNull(store.elementHtml(7), "slot 7 has no elements/7.HTM yet")
 
+        // 契约语义（core/Contracts2.kt）：原样写入，不做段落转换
         store.transaction { putElementHtml(7, "AAA\r\nBBB\nCCC\rDDD") }
 
-        val expected = "AAA</P>\r\n<P>BBB</P>\n<P>CCC</P>\r<P>DDD"
         assertContentEquals(
-            expected.toByteArray(Charsets.UTF_8),
+            "AAA\r\nBBB\nCCC\rDDD".toByteArray(Charsets.UTF_8),
             TestFx.readRel(root, "elements/7.HTM")
         )
-        assertEquals(expected, store.elementHtml(7))
+        assertEquals("AAA\r\nBBB\nCCC\rDDD", store.elementHtml(7))
 
-        // UTF-8 中文按字节落盘
+        // 已经是 HTM 形态的正文不能被二次转换破坏（import-export 报告的问题）
+        val preformatted = "<P>a</P>\r\n<P>b</P>"
+        store.transaction { putElementHtml(7, preformatted) }
+        assertContentEquals(
+            preformatted.toByteArray(Charsets.UTF_8),
+            TestFx.readRel(root, "elements/7.HTM")
+        )
+
+        // UTF-8 中文按字节原样落盘
         store.transaction { putElementHtml(7, "第一章\r\n第二章") }
         assertContentEquals(
-            "第一章</P>\r\n<P>第二章".toByteArray(Charsets.UTF_8),
+            "第一章\r\n第二章".toByteArray(Charsets.UTF_8),
             TestFx.readRel(root, "elements/7.HTM")
         )
+    }
+
+    /**
+     * 分工：`putBody` = 正文（自己套 BodyToElementHtml 再写 `.HTM`）；
+     * `putElementHtml` = 成品 HTML 原样写。见 core/Contracts2.kt。
+     */
+    @Test
+    fun putBodyConvertsParagraphsButPutElementHtmlDoesNot() {
+        val root = probe()
+        val store = open(root)
+
+        store.transaction { putBody(2, "AAA\r\nBBB") }
+        assertEquals("AAA</P>\r\n<P>BBB", store.elementHtml(2), "putBody 负责正文 → HTM 转换")
+
+        store.transaction { putElementHtml(2, "AAA\r\nBBB") }
+        assertEquals("AAA\r\nBBB", store.elementHtml(2), "putElementHtml 原样写")
     }
 
     @Test

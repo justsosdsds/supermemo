@@ -24,8 +24,36 @@ import java.awt.Dimension
  * 原生菜单直接把原版的主菜单搬到桌面标题栏下，
  * 和 Ctrl+K 命令面板共用同一批 AppController 方法。
  */
-fun main() = application {
+/**
+ * 命令行开关（与 Pascal 版对齐，也给自动化截图/测试用）：
+ *   --open=<集合路径>   启动时打开集合
+ *   --slot=<N>          打开后选中第 N 个元素
+ *   --view=reader|browser|stats   启动视图
+ */
+fun argOpt(name: String): String? {
+    val prefix = "--" + name + "="
+    val all = System.getProperty("sm19.args").orEmpty()
+    // 路径里可能有空格，所以按 "--" 分段而不是按空格
+    return all.split("--")
+        .firstOrNull { it.startsWith(name + "=") }
+        ?.substring(name.length + 1)
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+}
+
+fun main(args: Array<String>) = application {
+    // 把 args 传给 argOpt（Compose application 的作用域里拿不到 args）
+    System.setProperty("sm19.args", args.joinToString(" "))
     val controller = remember { AppController() }
+
+    LaunchedEffect(Unit) {
+        argOpt("open")?.takeIf { it.isNotBlank() }?.let { controller.openCollection(it) }
+        argOpt("slot")?.toIntOrNull()?.let { if (it > 0) controller.selectSlot(it) }
+        when (argOpt("view")) {
+            "browser" -> controller.view = com.supermemo.ui.MainView.BROWSER
+            "stats" -> controller.view = com.supermemo.ui.MainView.STATS
+        }
+    }
 
     Window(
         onCloseRequest = ::exitApplication,

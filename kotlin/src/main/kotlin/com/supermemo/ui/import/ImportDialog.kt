@@ -102,6 +102,7 @@ fun ImportDialogBody(
     initialSources: List<String> = emptyList(),
     initialKind: ImportKind = ImportKind.TEXT,
     autoPreview: Boolean = false,
+    maxHeight: androidx.compose.ui.unit.Dp = 600.dp,
     onStatus: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
@@ -210,7 +211,7 @@ fun ImportDialogBody(
     Column(
         Modifier
             .widthIn(min = 680.dp)
-            .heightIn(max = 600.dp)
+            .heightIn(max = maxHeight)
             .verticalScroll(rememberScrollState())
     ) {
         Text(

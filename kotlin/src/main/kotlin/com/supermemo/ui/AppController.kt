@@ -15,6 +15,14 @@ import com.supermemo.ui.theme.UiFonts
 import java.io.File
 import java.util.prefs.Preferences
 
+import com.supermemo.core.ImportExport
+import com.supermemo.core.KnowledgeOrganizer
+import com.supermemo.core.BackupService
+import com.supermemo.core.StatsAndWorkload
+import com.supermemo.engine.StatsStore
+import com.supermemo.engine.KnowledgeStore
+import com.supermemo.engine.Importer
+import com.supermemo.engine.DefaultBackupService
 // ═══════════════════════════════════════════════════════════════
 //  应用状态中枢
 //
@@ -104,7 +112,48 @@ class AppController {
     val reader: CollectionReader? get() = opened?.reader
     val writer: CollectionWriter? get() = opened?.writer
     var engine by mutableStateOf<LearningEngine?>(null)
+
+    // ── 阶段 2 服务（打开集合时按需实例化；拿不到就是 null，界面显示「未接入」）──
+    /** 统计 / 负载 / Auto-postpone（`StatsAndWorkload` 的唯一实现） */
+    var statsStore by mutableStateOf<StatsAndWorkload?>(null)
         private set
+    /** Reference / Link / Concept 组织器 */
+    var knowledge by mutableStateOf<KnowledgeOrganizer?>(null)
+        private set
+    /** 导入导出 */
+    var importExport by mutableStateOf<ImportExport?>(null)
+        private set
+    /** 备份恢复 */
+    var backup by mutableStateOf<BackupService?>(null)
+        private set
+
+    /** 主视图：阅读 / 浏览器 / 统计 / 学习会话 */
+    var view by mutableStateOf<MainView>(MainView.READER)
+    /** 右栏 tab：属性 / 来源 / 链接 / 概念 */
+    var rightTab by mutableStateOf<RightTab>(RightTab.PROPERTIES)
+
+    /** 阶段 2 的浮层开关 */
+    var importVisible by mutableStateOf(false)
+    var exportVisible by mutableStateOf(false)
+    var backupVisible by mutableStateOf(false)
+    var postponeVisible by mutableStateOf(false)
+    /** 统计数据刷新计数（评分/推迟后 +1，让 StatsScreen 重算） */
+    var statsRefresh by mutableStateOf(0)
+
+    /** 学习会话浮层 */
+    var sessionVisible by mutableStateOf(false)
+    var sessionSlots by mutableStateOf<List<Int>>(emptyList())
+        private set
+
+    /** 开一个学习会话 */
+    fun startSession(slots: List<Int>) {
+        if (engine == null) {
+            setStatus("学习引擎未接入，无法开始会话", StatusLevel.WARN)
+            return
+        }
+        sessionSlots = slots
+        sessionVisible = true
+    }
 
     val hasCollection: Boolean get() = opened != null
     val engineReady: Boolean get() = engine != null
@@ -158,7 +207,7 @@ class AppController {
     var intervalRequest by mutableStateOf<IntervalRequest?>(null)
         private set
 
-    private fun setStatus(text: String, level: StatusLevel = StatusLevel.INFO) {
+    internal fun setStatus(text: String, level: StatusLevel = StatusLevel.INFO) {
         status = text
         statusLevel = level
     }
@@ -191,6 +240,7 @@ class AppController {
         opened = openedCol
         collectionPath = path
         engine = ServiceLocator.engineFor(openedCol.writer)
+        openStage2Services(openedCol)
         selection = null
         currentSlot = 0
         element = null
@@ -218,6 +268,12 @@ class AppController {
     fun closeCollection() {
         opened = null
         engine = null
+        statsStore = null
+        knowledge = null
+        importExport = null
+        backup = null
+        view = MainView.READER
+        rightTab = RightTab.PROPERTIES
         collectionPath = null
         currentSlot = 0
         element = null
@@ -644,4 +700,68 @@ class AppController {
             ThemeMode.DARK -> "深色"
         }
     }
+    /**
+     * 阶段 2 服务的延迟实例化。
+     *
+     * 用反射 + `runCatching`：A/B/F/G/H 模块可能还没合入、类名可能变，
+     * 拿不到就把对应字段留 null，界面如实显示「未接入」，**不伪造**。
+     */
+    private fun openStage2Services(openedCol: OpenedCollection) {
+        val writer = openedCol.writer
+        val root = writer?.root ?: collectionPath ?: return
+
+        statsStore = runCatching {
+            if (writer != null) StatsStore.create(writer) else StatsStore.open(root)
+        }.getOrNull()
+
+        knowledge = runCatching { KnowledgeStore.open(root) }.getOrNull()
+
+        importExport = runCatching {
+            writer?.let { Importer(it) }
+        }.getOrNull()
+
+        backup = runCatching {
+            openedCol.reader?.let { DefaultBackupService.forReader(it) }
+                ?: DefaultBackupService(root)
+        }.getOrNull()
+    }
+
+    /** 评分/推迟/Done 之后让统计面板重算 */
+    fun bumpStatsRefresh() {
+        statsRefresh += 1
+    }
+
+    /** 打开学习会话：按 priority.sub 顺序取今天到期的元素 */
+    fun dueSlotsForSession(): List<Int> {
+        val r = reader ?: return emptyList()
+        return runCatching {
+            val idx = r.todayDayIndex()
+            r.dueSlots(idx)
+        }.getOrElse { emptyList() }
+    }
+
+    /** 导出当前元素（含子树） */
+    fun exportCurrent() {
+        if (!hasCollection) {
+            setStatus("没有打开集合", StatusLevel.WARN)
+            return
+        }
+        exportVisible = true
+    }
+
+}
+
+/** 主视图切换 */
+enum class MainView(val label: String) {
+    READER("阅读"),
+    BROWSER("浏览器"),
+    STATS("统计")
+}
+
+/** 右栏 tab */
+enum class RightTab(val label: String) {
+    PROPERTIES("属性"),
+    REFERENCE("来源"),
+    LINK("链接"),
+    CONCEPT("概念")
 }

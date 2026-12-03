@@ -40,12 +40,30 @@ import com.supermemo.core.Selection
 import com.supermemo.ui.theme.AppTheme
 import com.supermemo.ui.theme.HLine
 import com.supermemo.ui.theme.SmallPill
+import com.supermemo.ui.theme.Rad
 import com.supermemo.ui.theme.Sp
 import com.supermemo.ui.theme.TypeBadge
 import com.supermemo.ui.theme.VerticalSplitter
 import com.supermemo.ui.theme.uiFontFamily
 import java.awt.Component
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.supermemo.ui.browser.BrowserScreen
+import com.supermemo.ui.stats.StatsScreen
+import com.supermemo.ui.learn.SessionScreen
+import com.supermemo.ui.workload.PostponeDialog
+import com.supermemo.ui.import.ImportDialog
+import com.supermemo.ui.import.ExportDialog
+import com.supermemo.ui.import.BackupDialog
+import com.supermemo.ui.concept.ReferencePanel
+import com.supermemo.ui.concept.LinkPanel
+import com.supermemo.ui.concept.ConceptPanel
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
 // ═══════════════════════════════════════════════════════════════
 //  主窗口
 //
@@ -116,8 +134,31 @@ fun MainScreen(controller: AppController, window: Component? = null) {
                         onOpenPalette = { controller.paletteVisible = true }
                     )
 
+                    // ── 视图切换条（阶段 2）──
+                    if (controller.hasCollection) {
+                        ViewSwitcher(controller)
+                    }
+
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        if (controller.hasCollection) {
+                        if (controller.hasCollection && controller.view == MainView.BROWSER) {
+                            BrowserScreen(
+                                controller = controller,
+                                onOpenElement = { slot ->
+                                    controller.selectSlot(slot)
+                                    controller.view = MainView.READER
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                                onClose = { controller.view = MainView.READER }
+                            )
+                        } else if (controller.hasCollection && controller.view == MainView.STATS) {
+                            StatsScreen(
+                                stats = controller.statsStore,
+                                modifier = Modifier.fillMaxSize(),
+                                selectedSlot = controller.currentSlot.takeIf { it > 0 },
+                                refreshKey = controller.statsRefresh,
+                                onRequestPostpone = { controller.postponeVisible = true }
+                            )
+                        } else if (controller.hasCollection) {
                             Row(Modifier.fillMaxSize()) {
                                 ContentsPanel(
                                     controller = controller,
@@ -155,8 +196,9 @@ fun MainScreen(controller: AppController, window: Component? = null) {
                                             .coerceIn(240.dp, 520.dp)
                                     }
                                 )
-                                PropertiesPanel(
+                                RightPanel(
                                     controller = controller,
+                                    width = rightWidth,
                                     modifier = Modifier
                                         .width(rightWidth)
                                         .fillMaxHeight()
@@ -194,6 +236,65 @@ fun MainScreen(controller: AppController, window: Component? = null) {
                         request = req,
                         onConfirm = { controller.confirmInterval(it) },
                         onDismiss = { controller.cancelInterval() }
+                    )
+                }
+
+                // ── 阶段 2 浮层 ──
+                if (controller.sessionVisible) {
+                    SessionScreen(
+                        controller = controller,
+                        initialSlots = controller.sessionSlots,
+                        onExit = {
+                            controller.sessionVisible = false
+                            controller.bumpStatsRefresh()
+                        }
+                    )
+                }
+                if (controller.importVisible) {
+                    ImportDialog(
+                        writer = controller.writer,
+                        initialParentSlot = controller.currentSlot.takeIf { it > 0 } ?: 1,
+                        onDismiss = { controller.importVisible = false },
+                        onStatus = { controller.setStatus(it, StatusLevel.OK) }
+                    )
+                }
+                if (controller.exportVisible) {
+                    ExportDialog(
+                        reader = controller.reader,
+                        initialSlots = listOfNotNull(controller.currentSlot.takeIf { it > 0 }),
+                        onDismiss = { controller.exportVisible = false },
+                        onStatus = { controller.setStatus(it, StatusLevel.OK) }
+                    )
+                }
+                if (controller.backupVisible) {
+                    BackupDialog(
+                        service = controller.backup,
+                        collectionRoot = controller.collectionPath ?: "",
+                        onDismiss = { controller.backupVisible = false },
+                        onStatus = { controller.setStatus(it, StatusLevel.OK) }
+                    )
+                }
+                if (controller.postponeVisible) {
+                    PostponeDialog(
+                        store = controller.statsStore,
+                        onApply = { params ->
+                            val store = controller.statsStore
+                            if (store != null) {
+                                val st = runCatching { store.autoPostpone(params.copy(simulate = false)) }.getOrNull()
+                                if (st != null) {
+                                    controller.setStatus(
+                                        "推迟完成：改动 ${st.changed}/${st.total}，负担 ${st.burdenBefore} -> ${st.burdenAfter}",
+                                        StatusLevel.OK
+                                    )
+                                    controller.bumpStatsRefresh()
+                                    controller.refreshCollection()
+                                } else {
+                                    controller.setStatus("推迟失败（引擎异常）", StatusLevel.ERROR)
+                                }
+                            }
+                            controller.postponeVisible = false
+                        },
+                        onDismiss = { controller.postponeVisible = false }
                     )
                 }
             }
@@ -352,5 +453,146 @@ private fun handleShortcut(
         } else false
 
         else -> false
+    }
+}
+
+
+// ══════════════════════════════════════════════════════════════
+//  阶段 2 集成组件
+// ══════════════════════════════════════════════════════════════
+
+/** 主视图切换条：阅读 / 浏览器 / 统计 + 学习会话 + 导入导出备份 */
+@Composable
+private fun ViewSwitcher(controller: AppController) {
+    val colors = AppTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .background(colors.surface)
+            .padding(horizontal = Sp.m),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Sp.s)
+    ) {
+        MainView.entries.forEach { v ->
+            val active = controller.view == v
+            Text(
+                v.label,
+                fontSize = 12.sp,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                color = if (active) colors.primary else colors.textSecondary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(Rad.s))
+                    .background(if (active) colors.primary.copy(alpha = 0.10f) else Color.Transparent)
+                    .clickable { controller.view = v }
+                    .padding(horizontal = Sp.m, vertical = 4.dp)
+            )
+        }
+
+        Spacer(Modifier.width(Sp.m))
+        Box(Modifier.width(1.dp).height(18.dp).background(colors.border))
+
+        // 学习会话（按 priority.sub 取到期元素）
+        ActionChip(
+            label = "学习会话",
+            enabled = controller.engine != null,
+            onClick = {
+                val slots = controller.dueSlotsForSession()
+                if (slots.isEmpty()) {
+                    controller.setStatus("今天没有到期元素", StatusLevel.WARN)
+                } else {
+                    controller.startSession(slots)
+                }
+            }
+        )
+        ActionChip(
+            label = "导入",
+            enabled = controller.writer != null,
+            onClick = { controller.importVisible = true }
+        )
+        ActionChip(
+            label = "导出",
+            enabled = controller.hasCollection,
+            onClick = { controller.exportVisible = true }
+        )
+        ActionChip(
+            label = "备份",
+            enabled = controller.hasCollection,
+            onClick = { controller.backupVisible = true }
+        )
+        ActionChip(
+            label = "推迟",
+            enabled = controller.statsStore != null,
+            onClick = { controller.postponeVisible = true }
+        )
+    }
+}
+
+@Composable
+private fun ActionChip(label: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = AppTheme.colors
+    Text(
+        label,
+        fontSize = 12.sp,
+        color = if (enabled) colors.textPrimary else colors.textDisabled,
+        modifier = Modifier
+            .clip(RoundedCornerShape(Rad.s))
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = Sp.m, vertical = 4.dp)
+    )
+}
+
+/** 右栏：属性 / 来源 / 链接 / 概念 四个 tab */
+@Composable
+private fun RightPanel(
+    controller: AppController,
+    width: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier
+) {
+    val colors = AppTheme.colors
+    Column(modifier) {
+        // tab 头
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Sp.s, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            RightTab.entries.forEach { tab ->
+                val active = controller.rightTab == tab
+                Text(
+                    tab.label,
+                    fontSize = 11.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    color = if (active) colors.primary else colors.textSecondary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(Rad.s))
+                        .background(if (active) colors.primary.copy(alpha = 0.10f) else Color.Transparent)
+                        .clickable { controller.rightTab = tab }
+                        .padding(horizontal = Sp.s, vertical = 3.dp)
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (controller.rightTab) {
+                RightTab.PROPERTIES -> PropertiesPanel(
+                    controller = controller,
+                    modifier = Modifier.fillMaxSize()
+                )
+                RightTab.REFERENCE -> ReferencePanel(
+                    controller = controller,
+                    modifier = Modifier.fillMaxSize()
+                )
+                RightTab.LINK -> LinkPanel(
+                    controller = controller,
+                    modifier = Modifier.fillMaxSize()
+                )
+                RightTab.CONCEPT -> ConceptPanel(
+                    controller = controller,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
     }
 }

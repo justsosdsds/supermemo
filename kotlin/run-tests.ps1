@@ -43,6 +43,8 @@ $tests = @(
     'com.supermemo.engine.WorkloadPriorityTest',
     'com.supermemo.engine.StatsTest',
     'com.supermemo.engine.SessionTest',
+    'com.supermemo.engine.KnowledgeTest',
+    'com.supermemo.engine.ImportTest',
     'com.supermemo.reader.HtmlOffsetTest',
     'com.supermemo.reader.HtmlStyleTest',
     'com.supermemo.reader.HtmlTextStripTest',

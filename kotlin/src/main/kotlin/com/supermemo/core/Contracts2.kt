@@ -39,7 +39,10 @@ interface TxScope2 {
 
     /**
      * 写 `elements/<slot>.HTM`（原版的元素正文快照）。
-     * B 报告 Open：之前没人写这个文件，原版会写。
+     *
+     * ⚠ 语义是**原样写入**：传进来是什么就落什么盘，不做段落转换。
+     *   要「正文 → HTM」的转换请用 [putBody]（它会自己转）。
+     *   2026-12-03 修：之前这里会二次转换，破坏 `<P>` 段落标签。
      */
     fun putElementHtml(slot: Int, html: String)
 

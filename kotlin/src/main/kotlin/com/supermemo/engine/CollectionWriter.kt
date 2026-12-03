@@ -57,7 +57,8 @@ interface CollectionTxScope : TxScope, TxScope2
  *
  * 阶段 2 新增（TxScope2）：
  *   putQueueOrder   ← 整条 priority.sub 写回（SMPWriteQueue 的成员护栏）
- *   putElementHtml  ← smextract.BodyToElementHtml / smelwindcomp.ElWindWriteComponentsEx
+ *   putElementHtml  ← smelwindcomp.ElWindWriteComponentsEx 的 WriteBody 分支（**原样**写 .HTM）
+ *   putBody         ← smelwindfmt.FmtWriteBody：正文经 BodyToElementHtml 转段落后再写 .HTM
  *   putReadPoint    ← smelwindedit.EdReadPointSet + smcomponwr.SetReadPointInReserved
  *   clearReadPoint  ← smelwindedit.EdReadPointClear
  *   putHighlight    ← smelwindedit.EdWrapSelection 的**降级**形态（见方法注释）
@@ -347,8 +348,8 @@ internal class TxScopeImpl(rootDir: File) : CollectionTxScope {
             storeElements()
         }
 
-        // elements/<slot>.HTM：正文快照（BodyToElementHtml，UTF-8）
-        writeElementHtml(slot, body)
+        // elements/<slot>.HTM：正文快照（这里做 BodyToElementHtml 的段落转换）
+        writeElementHtmlFromBody(slot, body)
     }
 
     /**
@@ -540,15 +541,17 @@ internal class TxScopeImpl(rootDir: File) : CollectionTxScope {
     }
 
     /**
-     * 写 `elements/<slot>.HTM`（原版的正文显示快照）。
+     * 写 `elements/<slot>.HTM`（原版的正文显示快照）—— **原样写入**。
      *
-     * 参数是**正文**（和 putBody 同一口径）：换行按
-     * `smextract.BodyToElementHtml` 换成 `</P>\r\n<P>`，UTF-8 落盘。
+     * 语义按 `core/Contracts2.kt`：传进来是什么就落什么盘（UTF-8），
+     * 不做任何段落转换。要「正文 → HTM」的转换请用 [putBody]（它会自己转）。
+     * 这样导入模块可以把**已经是 HTML 形态**的正文直接写成快照，不会被二次转换破坏
+     * `<P>` 段落（import-export 报告的问题：`<P>a</P></P>\r\n<P><P>b</P>`）。
      * 槽位没有对应文件时直接新建。
      */
     override fun putElementHtml(slot: Int, html: String) {
         liveElement(slot, "putElementHtml")
-        writeElementHtml(slot, html)
+        writeElementHtmlRaw(slot, html)
     }
 
     /**
@@ -651,10 +654,25 @@ internal class TxScopeImpl(rootDir: File) : CollectionTxScope {
         return e
     }
 
-    /** `elements/<slot>.HTM`：正文按 BodyToElementHtml 换成段落分隔，UTF-8。 */
-    private fun writeElementHtml(slot: Int, body: String) {
-        val html = Extractor.bodyToElementHtml(body)
+    /**
+     * `elements/<slot>.HTM`：**原样**写调用方给的 HTML，不做任何转换，UTF-8。
+     *
+     * ⚠ 2026-12-03 修 bug（import-export 模块报告）：
+     *   原来这个方法内部会调 `Extractor.bodyToElementHtml(body)`，
+     *   于是 `putElementHtml(slot, html)` 传进来的**已经是 HTM 形态**的字符串
+     *   会被再转换一次 —— `<P>` 段落会被破坏成 `<P>a</P></P>\r\n<P><P>b</P>`。
+     *
+     *   现在职责分开：
+     *     · `putBody`        → 传**原始正文**，由它自己先 bodyToElementHtml 再调本方法
+     *     · `putElementHtml` → 传**成品 HTML**，本方法原样落盘
+     */
+    private fun writeElementHtmlRaw(slot: Int, html: String) {
         files.write(P_ELEMENTS + slot + ".HTM", html.toByteArray(Charsets.UTF_8))
+    }
+
+    /** 正文 → HTM（走 BodyToElementHtml 的段落转换）。只给 putBody 用。 */
+    private fun writeElementHtmlFromBody(slot: Int, body: String) {
+        writeElementHtmlRaw(slot, Extractor.bodyToElementHtml(body))
     }
 
     /**
