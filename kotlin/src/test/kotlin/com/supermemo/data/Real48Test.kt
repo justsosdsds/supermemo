@@ -134,4 +134,8 @@ class Real48Test {
     @Test
     fun extestAfBytes() {
         val raw = byteArrayOf(
-            0x81.toByte(), 0xF2.toByte(), 0xD2.toByte(), 0
+            0x81.toByte(), 0xF2.toByte(), 0xD2.toByte(), 0x4D, 0x62, 0x18
+        )
+        assertEquals(1.1905, Real48.decodeAF(raw), 1e-12)
+    }
+}

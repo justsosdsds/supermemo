@@ -165,13 +165,13 @@ class RegistryComponTest {
             registryIds = listOf(77),
             reserved = reserved
         )
-        // length = 11 + 43 + 31 - 4 = 81
-        assertEquals(81, block.size)
-        assertEquals(0x81, ByteIO.u16(block, 2))
+        // length = 11 + 43 + 31 - 4 = 81；整组占 4 + length = 85 字节
+        assertEquals(85, block.size)
+        assertEquals(81, ByteIO.u16(block, 2))
 
         val (data, pos) = ComponCodec.appendBlock(ByteArray(10), block)
         assertEquals(10, pos)
-        assertEquals(91, data.size)
+        assertEquals(95, data.size)
         val g = ComponCodec.parseGroup(data, pos)
         assertNotNull(g)
         assertEquals(12, g.slot)

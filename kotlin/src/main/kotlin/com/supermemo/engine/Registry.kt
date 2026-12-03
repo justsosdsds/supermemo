@@ -63,8 +63,12 @@ class TxFiles(val rootDir: File) {
     /** 事务内所有改动 → 待提交列表。 */
     fun writes(): List<FileWrite> = dirty.map { FileWrite(fileOf(it), cache[it]!!.copyOf()) }
 
-    /** 两阶段提交。 */
-    fun commit(): CommitResult = TwoPhaseCommit.commit(writes())
+    /** 两阶段提交。一个事务什么都没改时视为成功（不写任何文件）。 */
+    fun commit(): CommitResult {
+        val writes = writes()
+        if (writes.isEmpty()) return CommitResult(true)
+        return TwoPhaseCommit.commit(writes)
+    }
 
     /** 丢掉内存改动（块抛异常时调用）。 */
     fun discard() {

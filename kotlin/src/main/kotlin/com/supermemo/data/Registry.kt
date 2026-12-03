@@ -39,7 +39,13 @@ object Reg {
     const val LST_NODE = 8
     const val PTR_REC = 4
     const val RTX_TRAIL = 6
+
+    /** 墓碑 / 空洞填充字节（smregistryops.SM_REG_FILL） */
     const val FILL = 0x02
+
+    /** 挖空标记在 **ptr 排序键**里的替换字节（smtextreg.SM_PTR_KEY_MARK）—— 注意不是 0x02 */
+    const val PTR_KEY_MARK = 0xFF
+
     const val LINK_INLINE = 3
 
     // .mem 字段偏移
@@ -125,8 +131,8 @@ object RegCodec {
     fun ptrSortKey(text: ByteArray): ByteArray {
         val dots = byteArrayOf(0x5B, 0x2E, 0x2E, 0x2E, 0x5D) // "[...]"
         val dot = byteArrayOf(0x5B, 0x2E, 0x5D) // "[.]"
-        var key = ByteIO.replacePattern(text, dots, Reg.FILL.toByte())
-        key = ByteIO.replacePattern(key, dot, Reg.FILL.toByte())
+        var key = ByteIO.replacePattern(text, dots, Reg.PTR_KEY_MARK.toByte())
+        key = ByteIO.replacePattern(key, dot, Reg.PTR_KEY_MARK.toByte())
         return key
     }
 

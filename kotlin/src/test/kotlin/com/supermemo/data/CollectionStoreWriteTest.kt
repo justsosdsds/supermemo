@@ -79,7 +79,7 @@ class CollectionStoreWriteTest {
         assertEquals(5, cont.word(7, CT.DESC), "descendant count +1")
         assertEquals(11, cont.word(1, CT.DESC), "root descendant count +1")
         assertEquals(12, cont.word(7, CT.LAST))
-        assertEquals(0, cont.word(12, CT.FLAGS), "reused free slot must not keep flags=1")
+        assertEquals(0, cont.record(12).flags, "reused free slot must not keep flags=1")
         val report = cont.verify(skipDeadRows = true)
         assertTrue(report.ok, "contents self-check: ${report.errors}")
 
