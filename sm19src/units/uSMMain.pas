@@ -3757,6 +3757,14 @@ begin
   BuildMenuExtras;
   MarkWired;
   SyncMenuState;
+  { ★ 2026-12-03 隐藏模式工具栏（与原版一致：按模式只显示当前那个）。
+    .lfm 里设了 Visible = False 但缩进问题导致 LFM 解析器没识别，
+    所以这里用代码兜底。FormatBar/EditBar 在 Edit 模式由代码显示。 }
+  FormatBar.Visible := False;
+  AlarmBar.Visible := False;
+  Reading.Visible := False;
+  Compose.Visible := False;
+  ToolsBar.Visible := False;
   { R6: Window > Status bar 的上次状态（sm19mainmenu.ini [MainMenu] StatusBar） }
   R6ApplyStatusBarState;
   LogLine('menu: main window created');

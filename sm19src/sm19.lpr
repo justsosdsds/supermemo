@@ -263,6 +263,14 @@ begin
   StatBar := TStatBar.Create(Application);
   Stats := TStats.Create(Application);
   Application.CreateForm(TElWind, ElWind);   // element window: original startup screen
+  { ★ 2026-12-03 把元素窗口嵌入主窗口，与原版一致：
+    原版 TSMMain 和 TElWind 是**同一个窗口** —— 菜单栏在顶部，
+    元素内容（工具栏 + 正文 + 状态栏）填满剩余区域。
+    以前它们是两个独立窗口（ElWind fsStayOnTop 浮在 SMMain 上面）。 }
+  ElWind.Parent := SMMain;
+  ElWind.BorderStyle := bsNone;
+  ElWind.Align := alClient;
+  ElWind.FormStyle := fsNormal;
   ElWind.Show;
   { --open=<collection> [--slot=N] [--select=FROM,TO] [--click=...]
     Startup hooks: element body viewer, NavBar buttons, Extract / Cloze. }
@@ -344,20 +352,17 @@ begin
     if CmdOpt('learn-log', '') <> '' then
       LearnForm.SaveLog(CmdOpt('learn-log', ''));
   end;
-  { --mainmenu=1：把主窗口（五个菜单所在的那张窗体）真正显示出来。
-    默认行为不变（只显示元素窗口），因为这个开关是给菜单接线/截图用的。 }
-  if CmdOpt('mainmenu', '0') = '1' then
-  begin
-    SMMain.AlphaBlend := False;
-    SMMain.Caption := 'SuperMemo 19 - main window';
-    SMMain.Position := poDesigned;
-    SMMain.Left := 20;
-    SMMain.Top := 20;
-    SMMain.Width := 1000;
-    SMMain.Height := 600;
-    SMMain.Show;
-    SMMain.BringToFront;
-  end;
+  { 主窗口始终显示（元素窗口已嵌入其中，与原版一致）。
+    --mainmenu=1 保留兼容旧脚本。 }
+  SMMain.AlphaBlend := False;
+  SMMain.Caption := 'SuperMemo';
+  SMMain.Position := poDesigned;
+  SMMain.Left := 20;
+  SMMain.Top := 20;
+  SMMain.Width := 1240;
+  SMMain.Height := 780;
+  SMMain.Show;
+  SMMain.BringToFront;
   { --menutable=<file>：把整棵菜单树（路径|变量名|接线标记|启用状态）写出来 }
   if CmdOpt('menutable', '') <> '' then
     SMMain.DumpMenuTable(CmdOpt('menutable', ''));
@@ -389,8 +394,9 @@ begin
   ElWindAutoSaveTemplate := CmdOpt('auto-save-template', '');
   ElWindAutoFile := CmdOpt('auto-file', '');
   { --eltop=1：窗口置顶。--elpos=X,Y：把窗口摆到固定位置。都只为截图。 }
+  { --eltop=1 保留兼容，但嵌入模式下不需要置顶 }
   if CmdOpt('eltop', '0') = '1' then
-    ElWind.FormStyle := fsStayOnTop;
+    ElWind.FormStyle := fsNormal;   { 嵌入 SMMain 后不能 fsStayOnTop }
   if CmdOpt('elpos', '') <> '' then
     ApplyElPos(ElWind, CmdOpt('elpos', ''));
   if CmdOpt('elclick', '') <> '' then
