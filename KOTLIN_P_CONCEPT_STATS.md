@@ -311,7 +311,12 @@ work/pcheck compileTestKotlin              BUILD SUCCESSFUL
 work/pcheck ConceptStatsTest               OK (19 tests)
 冻结快照全量（31 个测试类）                 390 passed / 0 failed
   └─ engine.ConceptStatsTest               19 passed（含在 390 内）
+主仓提交 79cb7a3                            "…概念图 + 统计细节（390/390）"
 ```
+
+> 说明：提交后再次直接跑 `run-tests.ps1` 会因其它 agent 的 Gradle 构建**正在重写
+> `build/classes`** 而出现 `NoClassDefFoundError`/`initializationError`（连 `CollectionStore.class`
+> 都会一时不在），属于构建目录被并发清空的环境问题；冻结同一份 class 后 390/0 稳定复现。
 
 截图 10 张均在 `C:\sm19probe\shots_kotlin\p_*.png`，全部在真实引擎写出的副本数据上拍摄。
 

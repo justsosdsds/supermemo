@@ -319,6 +319,19 @@ private class ShotEnv(
             val sampleImage = File(dest, "_shot_q_image.png")
             writeSampleImage(sampleImage)
 
+            // 布局样例：EXTEST 的 collection.ini 只有 [Layouts] Default=Contents，
+            // 没有对应几何。演示数据只写进这份**副本**，不碰原集合。
+            runCatching {
+                val iniFile = File(dest, "collection.ini")
+                val ini = MiniIni.load(iniFile)
+                if (ini.entries("Layouts").none { !it.first.equals("Default", true) }) {
+                    ini.set("Layouts", "Contents", "0,0,1280,800")
+                    ini.set("Layouts", "Study", "100,80,1180,780")
+                    ini.set("Layouts", "Default", "Contents")
+                    ini.save(iniFile)
+                }
+            }
+
             return ShotEnv(dest, store, editor, slot, sampleText, mailDir, sampleImage)
         }
 
