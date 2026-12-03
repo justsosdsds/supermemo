@@ -15,6 +15,16 @@ import com.supermemo.ui.theme.UiFonts
 import java.io.File
 import java.util.prefs.Preferences
 
+import com.supermemo.engine.HtmlFormatter
+import com.supermemo.core.Planner
+import com.supermemo.core.RegistryAdmin
+import com.supermemo.core.SettingsStore
+import com.supermemo.core.WebImporter
+import com.supermemo.engine.DefaultPriorityManager
+import com.supermemo.engine.DefaultSettingsStore
+import com.supermemo.engine.RegistryAdminImpl
+import com.supermemo.engine.PlanService
+import com.supermemo.engine.WebImportService
 import com.supermemo.core.ImportExport
 import com.supermemo.core.KnowledgeOrganizer
 import com.supermemo.core.BackupService
@@ -126,6 +136,29 @@ class AppController {
     /** 备份恢复 */
     var backup by mutableStateOf<BackupService?>(null)
         private set
+
+    // ── 阶段 3 服务 ──
+    /** 优先级与队列管理 */
+    var priorityManager by mutableStateOf<DefaultPriorityManager?>(null)
+        private set
+    /** 应用设置 */
+    var settingsStore by mutableStateOf<SettingsStore>(DefaultSettingsStore())
+        private set
+    /** 通用注册表管理 */
+    var registryAdmin by mutableStateOf<RegistryAdmin?>(null)
+        private set
+    /** 计划与任务 */
+    var planner by mutableStateOf<Planner?>(null)
+        private set
+    /** 网页导入 */
+    var webImporter by mutableStateOf<WebImporter?>(null)
+        private set
+
+    /** 阶段 3 浮层开关 */
+    var optionsVisible by mutableStateOf(false)
+    var registryVisible by mutableStateOf(false)
+    var webImportVisible by mutableStateOf(false)
+    var spreadVisible by mutableStateOf(false)
 
     /** 主视图：阅读 / 浏览器 / 统计 / 学习会话 */
     var view by mutableStateOf<MainView>(MainView.READER)
@@ -241,6 +274,7 @@ class AppController {
         collectionPath = path
         engine = ServiceLocator.engineFor(openedCol.writer)
         openStage2Services(openedCol)
+        openStage3Services(openedCol)
         selection = null
         currentSlot = 0
         element = null
@@ -272,6 +306,10 @@ class AppController {
         knowledge = null
         importExport = null
         backup = null
+        priorityManager = null
+        registryAdmin = null
+        planner = null
+        webImporter = null
         view = MainView.READER
         rightTab = RightTab.PROPERTIES
         collectionPath = null
@@ -740,6 +778,73 @@ class AppController {
         }.getOrElse { emptyList() }
     }
 
+    /**
+     * 阶段 3 服务的延迟实例化。
+     * 与 [openStage2Services] 同样用 runCatching：拿不到就 null，界面如实显示「未接入」。
+     */
+    private fun openStage3Services(openedCol: OpenedCollection) {
+        val writer = openedCol.writer
+        val root = openedCol.reader?.root ?: collectionPath ?: return
+
+        priorityManager = runCatching { writer?.let { DefaultPriorityManager(it) } }.getOrNull()
+        registryAdmin = runCatching { RegistryAdminImpl(root) }.getOrNull()
+        planner = runCatching { writer?.let { PlanService(it) } }.getOrNull()
+        webImporter = runCatching { writer?.let { WebImportService(it) } }.getOrNull()
+
+        // 设置：先用集合 ini 覆盖一次内存默认值（读不到就保持默认）
+        val st = DefaultSettingsStore()
+        settingsStore = st
+        runCatching { st.readFromCollection(root) }.getOrNull()?.let { saved ->
+            runCatching { st.save(saved) }
+        }
+    }
+
+    /**
+     * 应用一个格式命令（工具栏 → 引擎）。
+     *
+     * 偏移用当前选区（`selection.startChar/endChar`，已是 Extractor 口径的码点偏移）；
+     * `-1` 表示没有选区，交给 Formatter 处理。
+     */
+    fun applyFormat(cmd: com.supermemo.core.FormatCommand, argument: String = "") {
+        val w = writer
+        if (w == null) { setStatus("只读集合，无法修改", StatusLevel.WARN); return }
+        val slot = currentSlot
+        if (slot <= 0) { setStatus("没有选中元素", StatusLevel.WARN); return }
+        val sel = selection
+        runCatching {
+            HtmlFormatter(w).apply(
+                com.supermemo.core.FormatRequest(
+                    slot = slot,
+                    startChar = sel?.startChar ?: -1,
+                    endChar = sel?.endChar ?: -1,
+                    command = cmd,
+                    argument = argument
+                )
+            )
+        }.onSuccess { newHtml ->
+            if (newHtml != null) {
+                bodyHtml = newHtml
+                bumpStatsRefresh()
+                setStatus("已应用格式：${cmd.name}", StatusLevel.OK)
+            } else {
+                setStatus("格式未生效（选区为空？）", StatusLevel.WARN)
+            }
+        }.onFailure { e -> setStatus("格式失败：${e.message}", StatusLevel.ERROR) }
+    }
+
+    /** 插入链接对话框开关 */
+    internal var formatLinkVisible by mutableStateOf(false)
+
+    fun cancelInsertLink() { formatLinkVisible = false }
+
+    fun insertLink(url: String, text: String) {
+        formatLinkVisible = false
+        applyFormat(
+            com.supermemo.core.FormatCommand.INSERT_LINK,
+            if (text.isBlank()) url else "$url|$text"
+        )
+    }
+
     /** 导出当前元素（含子树） */
     fun exportCurrent() {
         if (!hasCollection) {
@@ -755,7 +860,9 @@ class AppController {
 enum class MainView(val label: String) {
     READER("阅读"),
     BROWSER("浏览器"),
-    STATS("统计")
+    STATS("统计"),
+    QUEUE("队列"),
+    PLAN("计划")
 }
 
 /** 右栏 tab */
@@ -763,5 +870,6 @@ enum class RightTab(val label: String) {
     PROPERTIES("属性"),
     REFERENCE("来源"),
     LINK("链接"),
-    CONCEPT("概念")
+    CONCEPT("概念"),
+    COMPONENTS("组件")
 }

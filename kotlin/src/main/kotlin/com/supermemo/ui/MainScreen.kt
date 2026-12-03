@@ -47,6 +47,16 @@ import com.supermemo.ui.theme.VerticalSplitter
 import com.supermemo.ui.theme.uiFontFamily
 import java.awt.Component
 
+import com.supermemo.ui.editor.FormatToolbar
+import com.supermemo.ui.editor.LinkInsertDialog
+import com.supermemo.ui.editor.ComponentPanel
+import com.supermemo.ui.editor.EditorState
+import com.supermemo.ui.priority.QueuePanel
+import com.supermemo.ui.priority.SpreadDialog
+import com.supermemo.ui.settings.OptionsDialog
+import com.supermemo.ui.registry.RegistryBrowser
+import com.supermemo.ui.webimport.WebImportDialog
+import com.supermemo.core.FormatCommand
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.graphics.Color
@@ -63,6 +73,8 @@ import com.supermemo.ui.concept.LinkPanel
 import com.supermemo.ui.concept.ConceptPanel
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 // ═══════════════════════════════════════════════════════════════
 //  主窗口
@@ -150,6 +162,16 @@ fun MainScreen(controller: AppController, window: Component? = null) {
                                 modifier = Modifier.fillMaxSize(),
                                 onClose = { controller.view = MainView.READER }
                             )
+                        } else if (controller.hasCollection && controller.view == MainView.QUEUE) {
+                            QueuePanel(
+                                manager = controller.priorityManager,
+                                modifier = Modifier.fillMaxSize(),
+                                refreshKey = controller.statsRefresh,
+                                onOpenPriority = { controller.priorityManager?.let { } },
+                                onOpenSpread = { controller.spreadVisible = true }
+                            )
+                        } else if (controller.hasCollection && controller.view == MainView.PLAN) {
+                            SimplePlanView(controller)
                         } else if (controller.hasCollection && controller.view == MainView.STATS) {
                             StatsScreen(
                                 stats = controller.statsStore,
@@ -175,6 +197,12 @@ fun MainScreen(controller: AppController, window: Component? = null) {
                                 )
                                 Column(Modifier.weight(1f).fillMaxHeight()) {
                                     ElementHeader(controller)
+                                    FormatToolbar(
+                                        html = controller.bodyHtml,
+                                        enabled = controller.writer != null,
+                                        onCommand = { cmd, arg -> controller.applyFormat(cmd, arg) },
+                                        onInsertLink = { controller.formatLinkVisible = true }
+                                    )
                                     Box(Modifier.weight(1f).fillMaxWidth().background(colors.surface)) {
                                         ReaderHost(
                                             html = controller.bodyHtml,
@@ -272,6 +300,48 @@ fun MainScreen(controller: AppController, window: Component? = null) {
                         collectionRoot = controller.collectionPath ?: "",
                         onDismiss = { controller.backupVisible = false },
                         onStatus = { controller.setStatus(it, StatusLevel.OK) }
+                    )
+                }
+                if (controller.formatLinkVisible) {
+                    LinkInsertDialog(
+                        onInsert = { url, text -> controller.insertLink(url, text) },
+                        onDismiss = { controller.cancelInsertLink() }
+                    )
+                }
+                if (controller.optionsVisible) {
+                    OptionsDialog(
+                        store = controller.settingsStore,
+                        collectionRoot = controller.collectionPath,
+                        onApplied = { s ->
+                            controller.settingsStore.save(s)
+                            controller.setStatus("设置已保存", StatusLevel.OK)
+                        },
+                        onDismiss = { controller.optionsVisible = false }
+                    )
+                }
+                if (controller.registryVisible) {
+                    val admin = controller.registryAdmin
+                    if (admin != null) {
+                        RegistryWindow(admin) { controller.registryVisible = false }
+                    }
+                }
+                if (controller.webImportVisible) {
+                    WebImportDialog(
+                        writer = controller.writer,
+                        initialParentSlot = controller.currentSlot.takeIf { it > 0 } ?: 1,
+                        onDismiss = { controller.webImportVisible = false },
+                        onStatus = { controller.setStatus(it, StatusLevel.OK) }
+                    )
+                }
+                if (controller.spreadVisible) {
+                    SpreadDialog(
+                        manager = controller.priorityManager,
+                        slots = controller.sessionSlots,
+                        onApplied = { n ->
+                            controller.setStatus("优先级已展开：$n 个元素", StatusLevel.OK)
+                            controller.bumpStatsRefresh()
+                        },
+                        onDismiss = { controller.spreadVisible = false }
                     )
                 }
                 if (controller.postponeVisible) {
@@ -592,6 +662,89 @@ private fun RightPanel(
                     controller = controller,
                     modifier = Modifier.fillMaxSize()
                 )
+                RightTab.COMPONENTS -> {
+                    // EditorState 是普通类（不是 @Composable），用 remember 按槽位缓存
+                    val edState = remember(controller.currentSlot) {
+                        EditorState(
+                            store = controller.opened?.reader as? com.supermemo.engine.CollectionStore,
+                            initialSlot = controller.currentSlot
+                        )
+                    }
+                    ComponentPanel(state = edState, modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
+    }
+}
+
+
+// ══════════════════════════════════════════════════════════════
+//  阶段 3 的集成包装（把各模块的复杂签名包成控制器友好的形式）
+// ══════════════════════════════════════════════════════════════
+
+/** 计划视图：任务 + 实际时长图表（计划的月历部分需要 PlanScreen 的完整参数，先给简化版） */
+@Composable
+private fun SimplePlanView(controller: AppController) {
+    val colors = AppTheme.colors
+    val planner = controller.planner
+    if (planner == null) {
+        Box(Modifier.fillMaxSize().background(colors.background), contentAlignment = Alignment.Center) {
+            Text("计划服务未接入", fontSize = 13.sp, color = colors.textSecondary)
+        }
+        return
+    }
+    var tasks by remember(controller.statsRefresh) {
+        mutableStateOf(runCatching { planner.tasks() }.getOrElse { emptyList() })
+    }
+    var minutes by remember(controller.statsRefresh) {
+        mutableStateOf(runCatching { planner.actualMinutes("2000-01-01", "2099-12-31") }
+            .getOrElse { emptyMap() })
+    }
+    Column(
+        Modifier.fillMaxSize().background(colors.background).verticalScroll(rememberScrollState())
+            .padding(Sp.m),
+        verticalArrangement = Arrangement.spacedBy(Sp.m)
+    ) {
+        Text("计划与任务", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+        com.supermemo.ui.plan.TimeChart(minutes = minutes)
+        com.supermemo.ui.plan.TaskList(
+            tasks = tasks,
+            onComplete = { t ->
+                runCatching { planner.completeTask(t.slot) }
+                controller.bumpStatsRefresh()
+            },
+            onAdd = { title, due, prio ->
+                runCatching { planner.addTask(title, due, prio) }
+                controller.bumpStatsRefresh()
+            }
+        )
+    }
+}
+
+/** 注册表浏览器独立窗口（RegistryBrowser 需要 RegistryAdmin，宽度大，用 Dialog 更合适） */
+@Composable
+private fun RegistryWindow(admin: com.supermemo.core.RegistryAdmin, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            Modifier.fillMaxSize(0.92f)
+                .background(AppTheme.colors.background)
+                .padding(Sp.l)
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = Sp.s),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("注册表管理器", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        color = AppTheme.colors.textPrimary)
+                    Text("关闭", fontSize = 12.sp, color = AppTheme.colors.primary,
+                        modifier = Modifier.clickable { onDismiss() })
+                }
+                com.supermemo.ui.registry.RegistryBrowser(admin = admin, modifier = Modifier.fillMaxSize())
             }
         }
     }

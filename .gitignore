@@ -133,3 +133,7 @@ dbtmp/
 *.db
 *.sqlite
 
+kotlin/build_j/
+kotlin/work/
+kotlin/run-tests-j.ps1
+kotlin/j_build.gradle

@@ -52,6 +52,8 @@ fun main(args: Array<String>) = application {
         when (argOpt("view")) {
             "browser" -> controller.view = com.supermemo.ui.MainView.BROWSER
             "stats" -> controller.view = com.supermemo.ui.MainView.STATS
+            "queue" -> controller.view = com.supermemo.ui.MainView.QUEUE
+            "plan" -> controller.view = com.supermemo.ui.MainView.PLAN
         }
     }
 
@@ -81,6 +83,25 @@ fun main(args: Array<String>) = application {
                     shortcut = KeyShortcut(Key.W, ctrl = true)
                 ) { controller.closeCollection() }
                 Item("刷新集合", shortcut = KeyShortcut(Key.F5)) { controller.refreshCollection() }
+                Separator()
+                Item(
+                    "从网页导入…",
+                    enabled = controller.writer != null,
+                    shortcut = KeyShortcut(Key.I, ctrl = true, shift = true)
+                ) { controller.webImportVisible = true }
+                Item("导入文件…", enabled = controller.writer != null) {
+                    controller.importVisible = true
+                }
+                Item("导出…", enabled = controller.hasCollection) { controller.exportVisible = true }
+                Item("备份与恢复…", enabled = controller.hasCollection) {
+                    controller.backupVisible = true
+                }
+                Separator()
+                Item("选项…", enabled = controller.hasCollection) { controller.optionsVisible = true }
+                Item(
+                    "注册表管理器…",
+                    enabled = controller.registryAdmin != null
+                ) { controller.registryVisible = true }
                 Separator()
                 Item("设置…", shortcut = KeyShortcut(Key.Comma, ctrl = true)) {
                     controller.settingsVisible = true
@@ -125,6 +146,37 @@ fun main(args: Array<String>) = application {
             Menu("视图") {
                 Item("命令面板", shortcut = KeyShortcut(Key.K, ctrl = true)) {
                     controller.paletteVisible = true
+                }
+                Separator()
+                Item("阅读", enabled = controller.hasCollection) {
+                    controller.view = com.supermemo.ui.MainView.READER
+                }
+                Item("浏览器", enabled = controller.hasCollection) {
+                    controller.view = com.supermemo.ui.MainView.BROWSER
+                }
+                Item("队列", enabled = controller.hasCollection) {
+                    controller.view = com.supermemo.ui.MainView.QUEUE
+                }
+                Item("统计", enabled = controller.hasCollection) {
+                    controller.view = com.supermemo.ui.MainView.STATS
+                }
+                Item("计划与任务", enabled = controller.hasCollection) {
+                    controller.view = com.supermemo.ui.MainView.PLAN
+                }
+                Separator()
+                Item("展开优先级…", enabled = controller.priorityManager != null) {
+                    controller.spreadVisible = true
+                }
+                Item("自动推迟…", enabled = controller.statsStore != null) {
+                    controller.postponeVisible = true
+                }
+                Item("学习会话…", enabled = controller.engine != null) {
+                    val slots = controller.dueSlotsForSession()
+                    if (slots.isEmpty()) {
+                        controller.setStatus("今天没有到期元素", com.supermemo.ui.StatusLevel.WARN)
+                    } else {
+                        controller.startSession(slots)
+                    }
                 }
                 Separator()
                 Item("主题：跟随系统") { controller.setTheme(ThemeMode.SYSTEM) }
