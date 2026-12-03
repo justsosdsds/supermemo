@@ -139,7 +139,84 @@ class AppController {
         private set
 
     // ── 阶段 3 服务 ──
-    /** 优先级与队列管理 */
+    // ── 第一层记忆算法（FSRS）────────────────────────────────────
+    /**
+     * FSRS 调度器（打开集合时按需实例化；null = 不可用）。
+     *
+     * 用户的三层标准：**第一层记忆算法用 FSRS**，第二层（Topic 阅读调度 / 优先级 /
+     * Ordinal / 混合队列）和第三层（Remember/Schedule/Queue/Extract/Cloze）保留原版。
+     * 所以这个调度器只影响 [LearningEngine.gradeItem] 的 Item 分支。
+     */
+    var fsrsScheduler by mutableStateOf<com.supermemo.engine.FsrsScheduler?>(null)
+        private set
+
+    /**
+     * 当前 Item 走哪套记忆算法（持久化在 HKCU Preferences 的 fsrs 节点）。
+     * private set 必须留着：ar 的自动 setter 会和下面的 [setSchedulerMode] 撞 JVM 签名。
+     */
+    var schedulerMode by mutableStateOf(loadSchedulerMode())
+        private set
+
+    /**
+     * 切换记忆算法。
+     *
+     * ⚠ 名字不能叫 `setSchedulerMode`：`var schedulerMode` 的自动 setter（即使 private）
+     * 仍是同名同签名方法，Kotlin 会报 Platform declaration clash。
+     */
+    fun applySchedulerMode(mode: com.supermemo.core.SchedulerMode) {
+        schedulerMode = mode
+        saveSchedulerMode(mode)
+        (engine as? com.supermemo.engine.DefaultLearningEngine)?.schedulerMode = mode
+        setStatus(
+            when (mode) {
+                com.supermemo.core.SchedulerMode.FSRS -> "Item 调度已切到 FSRS"
+                com.supermemo.core.SchedulerMode.SM_ORIGINAL ->
+                    "Item 调度已切回原版 SuperMemo 公式（AF 递推）"
+            },
+            StatusLevel.OK
+        )
+        revision += 1
+    }
+
+    /** FSRS 偏好的存储节点 */
+    internal fun prefsFsrs(): java.util.prefs.Preferences =
+        java.util.prefs.Preferences.userNodeForPackage(AppController::class.java).node("fsrs")
+
+    private fun loadSchedulerMode(): com.supermemo.core.SchedulerMode = runCatching {
+        com.supermemo.core.SchedulerMode.valueOf(
+            prefsFsrs().get("mode", com.supermemo.core.SchedulerMode.SM_ORIGINAL.name)
+        )
+    }.getOrDefault(com.supermemo.core.SchedulerMode.SM_ORIGINAL)
+
+    private fun saveSchedulerMode(mode: com.supermemo.core.SchedulerMode) {
+        runCatching { prefsFsrs().put("mode", mode.name) }
+    }
+
+    /**
+     * 目标保留率（FSRS 用；改完立即写偏好并同步给引擎）。
+     *
+     * ⚠ `private set` 不能省：Kotlin 会给 `var` 自动生成 `setDesiredRetention(Double)`，
+     * 和下面手写的方法 JVM 签名撞车（Platform declaration clash）。
+     */
+    var desiredRetention by mutableStateOf(
+        runCatching { prefsFsrs().getDouble("retention", 0.9) }.getOrDefault(0.9)
+    )
+        private set
+
+    /** 改目标保留率（改名避开 var 的自动 setter） */
+    fun applyDesiredRetention(v: Double) {
+        val c = v.coerceIn(0.70, 0.98)
+        desiredRetention = c
+        runCatching { prefsFsrs().putDouble("retention", c) }
+        (fsrsScheduler?.engine)?.let { runCatching { it.desiredRetention = c } }
+        setStatus("目标保留率已设为 ${"%.0f".format(c * 100)}%", StatusLevel.OK)
+        revision += 1
+    }
+
+    /** 当前元素的 FSRS 状态（给右栏 FSRS tab 用） */
+    fun fsrsCard(slot: Int = currentSlot) = runCatching { fsrsScheduler?.cardOf(slot) }.getOrNull()
+
+    /** 阶段 3 服务：优先级与队列管理 */
     var priorityManager by mutableStateOf<DefaultPriorityManager?>(null)
         private set
     /** 应用设置 */
@@ -174,6 +251,8 @@ class AppController {
     var mailImportVisible by mutableStateOf(false)
     var layoutVisible by mutableStateOf(false)
     var localizationVisible by mutableStateOf(false)
+    /** FSRS 设置面板（调度器选择 / 目标保留率 / 参数优化） */
+    var fsrsPanelVisible by mutableStateOf(false)
 
     /** 拼写检查用的「替换后正文」回调目标 */
     var spellTargetText by mutableStateOf("")
@@ -891,6 +970,18 @@ class AppController {
 
         priorityManager = runCatching { writer?.let { DefaultPriorityManager(it) } }.getOrNull()
         registryAdmin = runCatching { RegistryAdminImpl(root) }.getOrNull()
+
+        // 第一层：FSRS（实例化 + 把当前模式同步给引擎）
+        fsrsScheduler = runCatching {
+            com.supermemo.engine.FsrsScheduler.create(
+                root = java.io.File(root),
+                desiredRetention = runCatching { prefsFsrs().getDouble("retention", 0.9) }.getOrDefault(0.9)
+            )
+        }.getOrNull()
+        (engine as? com.supermemo.engine.DefaultLearningEngine)?.let { eng ->
+            eng.fsrsScheduler = fsrsScheduler
+            eng.schedulerMode = schedulerMode
+        }
         planner = runCatching { writer?.let { PlanService(it) } }.getOrNull()
         webImporter = runCatching { writer?.let { WebImportService(it) } }.getOrNull()
 
@@ -974,5 +1065,6 @@ enum class RightTab(val label: String) {
     REFERENCE("来源"),
     LINK("链接"),
     CONCEPT("概念"),
-    COMPONENTS("组件")
+    COMPONENTS("组件"),
+    FSRS("FSRS")
 }

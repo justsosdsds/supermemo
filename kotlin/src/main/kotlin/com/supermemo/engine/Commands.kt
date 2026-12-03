@@ -1,6 +1,7 @@
 package com.supermemo.engine
 
 import com.supermemo.core.CollectionWriter
+import com.supermemo.core.SchedulerMode
 import com.supermemo.core.ElementState
 import com.supermemo.core.ElementType
 import com.supermemo.core.Grade
@@ -573,6 +574,29 @@ class DefaultLearningEngine(
         TDateTime.fromJavaDate(LocalDateTime.now())
     }
 
+    // ── 记忆算法选择（用户三层标准的第一层）────────────────────────────
+    /**
+     * Item 复习走哪套记忆算法。
+     *
+     * 用户给的架构标准：
+     *   第一层 记忆算法（Item 间隔 / S / D / R / 参数优化）→ **FSRS**
+     *   第二层 阅读调度（Topic 间隔 / 优先级 / Ordinal / 混合队列）→ 原版规则
+     *   第三层 学习管理（Remember/Schedule/Queue/Extract/Cloze）→ 原版语义
+     *
+     * 所以这里只有 **Item 的评分路径** 会分叉；Topic 的 nextRepetition / doneTopic
+     * 永远走原版公式，不受这个开关影响。
+     *
+     * 默认 SM_ORIGINAL 是为了让已有的 435 项回归测试和原版行为对照保持稳定；
+     * 打开集合时由 AppController 按用户偏好切换成 FSRS。
+     */
+    var schedulerMode: SchedulerMode = SchedulerMode.SM_ORIGINAL
+
+    /**
+     * FSRS 调度器（含 `info/fsrs.dat` 状态存储 + `info/fsrs_params.dat` 拟合参数）。
+     * 为 null 时即使 [schedulerMode] == FSRS 也回退到原版公式（并如实说明）。
+     */
+    var fsrsScheduler: FsrsScheduler? = null
+
     companion object {
         /** 伴生工厂（ServiceLocator 也会找 create(writer)） */
         @JvmStatic
@@ -599,10 +623,29 @@ class DefaultLearningEngine(
 
     // ── Item ──────────────────────────────────────────────────────────────
 
-    override fun gradeItem(slot: Int, grade: Int): LearnResult =
-        guard("gradeItem", slot) { clock ->
+    override fun gradeItem(slot: Int, grade: Int): LearnResult {
+        // 第一层记忆算法分叉：FSRS 模式下走 FsrsScheduler，
+        // 它内部同样写 history / +12/+16/+20/+40 / state / repetitions / workload，
+        // 只是间隔由 FSRS 的 S/D/R 反推而不是 AF 递推。
+        if (schedulerMode == SchedulerMode.FSRS) {
+            val fsrs = fsrsScheduler
+            if (fsrs == null) {
+                return guard("gradeItem(FSRS 未就绪)", slot) { _ ->
+                    Commands.fail(
+                        slot,
+                        "FSRS 模式已开启但调度器未接入（info/fsrs.dat 不可用）；" +
+                            "请到 设置 → FSRS 重新选择，或切回原版算法"
+                    )
+                }
+            }
+            return guard("gradeItem(FSRS)", slot) { clock ->
+                writer.transaction { fsrs.gradeItem(this, slot, grade, clock) }
+            }
+        }
+        return guard("gradeItem", slot) { clock ->
             writer.transaction { Commands.gradeItem(this, slot, grade, clock) }
         }
+    }
 
     // ── 三命令 ────────────────────────────────────────────────────────────
 

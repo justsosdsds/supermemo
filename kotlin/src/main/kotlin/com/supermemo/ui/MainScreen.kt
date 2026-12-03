@@ -47,6 +47,8 @@ import com.supermemo.ui.theme.VerticalSplitter
 import com.supermemo.ui.theme.uiFontFamily
 import java.awt.Component
 
+import com.supermemo.ui.FsrsTab
+import com.supermemo.ui.settings.FsrsPanel
 import com.supermemo.ui.extras.MercyDialog
 import com.supermemo.ui.extras.LearnSimDialog
 import com.supermemo.ui.extras.TasklistEditorDialog
@@ -469,6 +471,20 @@ fun MainScreen(
                         onDismiss = { controller.optionsVisible = false }
                     )
                 }
+                if (controller.fsrsPanelVisible) {
+                    FsrsPanel(
+                        rootPath = controller.collectionPath,
+                        optimizer = com.supermemo.engine.FsrsFitter.forRoot(controller.collectionPath),
+                        engine = controller.fsrsScheduler,
+                        modifier = Modifier.fillMaxWidth(),
+                        onModeChanged = { controller.applySchedulerMode(it) },
+                        onRetentionChanged = { v -> controller.applyDesiredRetention(v) },
+                        onParamsApplied = { p ->
+                            runCatching { (controller.fsrsScheduler?.engine)?.params = p }
+                            controller.setStatus("FSRS 参数已应用", StatusLevel.OK)
+                        }
+                    )
+                }
                 if (controller.registryVisible) {
                     val admin = controller.registryAdmin
                     if (admin != null) {
@@ -850,6 +866,15 @@ private fun RightPanel(
                     }
                     ComponentPanel(state = edState, modifier = Modifier.fillMaxSize())
                 }
+                RightTab.FSRS -> FsrsTab(
+                    card = controller.fsrsCard(),
+                    nextRepTdt = controller.element?.nextRep ?: 0.0,
+                    todayTdt = controller.todayTdt,
+                    engine = controller.fsrsScheduler,
+                    modifier = Modifier.fillMaxSize(),
+                    todayDay = controller.dayIndex,
+                    desiredRetention = controller.desiredRetention
+                )
             }
         }
     }

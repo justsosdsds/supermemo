@@ -1,9 +1,11 @@
 package com.supermemo.engine
 
+import com.supermemo.core.ElementType
 import com.supermemo.core.FsrsFitReport
 import com.supermemo.core.FsrsOptimizer
 import com.supermemo.core.FsrsParams
 import com.supermemo.data.ByteIO
+import com.supermemo.data.TDateTime
 import java.io.File
 import java.time.LocalDate
 import kotlin.math.exp
@@ -54,10 +56,10 @@ import kotlin.math.roundToInt
  *   遗忘：S' = min(w[11]·D^(-w[12])·((S+1)^w[13]-1)·e^((1-R)·w[14]), S/e^(w[17]·w[18]))
  *   短时：S' = S·e^(w[17]·(G-3+w[18]))·S^(-w[19])（G>=2 时倍率下限 1）
  *
- * 评分映射（SM 五档 → FSRS 四档）：
- *   1 Bad   → 1 Again      2 Fail → 2 Hard
- *   3 Pass  → 3 Good       4 Good → 3 Good      5 Bright → 4 Easy
- * 这与 Anki 的 Again/Hard/Good/Easy 映射同构，且 y 只关心 grade >= 3。
+ * 评分映射（SM 五档 → FSRS 四档，与 `Fsrs.fromSmGrade` 完全一致）：
+ *   1 Bad / 2 Fail → 1 Again      3 Pass → 2 Hard
+ *   4 Good → 3 Good               5 Bright → 4 Easy
+ * 注意：y 只关心原版 grade >= 3（没遗忘），与映射后的 FSRS 档位无关。
  */
 object FsrsMath6 {
 
@@ -70,8 +72,8 @@ object FsrsMath6 {
     const val D_MIN = 1.0
     const val D_MAX = 10.0
 
-    /** 正推时给 S 的数值上限：只防溢出，正常拟合到不了 */
-    private const val S_NUMERIC_MAX = 1.0e9
+    /** 正推时给 S 的数值上限：与 fsrs-core 的 STABILITY_MAX 一致（36500 天） */
+    private const val S_NUMERIC_MAX = 36_500.0
 
     /** 参数的搜索上下界（任务书给定）。 */
     val W_MIN: DoubleArray = doubleArrayOf(
@@ -92,11 +94,10 @@ object FsrsMath6 {
         5.0, 5.0, 5.0, 5.0               // w[17..20]
     )
 
-    /** SM 的 1..5 档 → FSRS 的 1..4 档 */
+    /** SM 的 1..5 档 → FSRS 的 1..4 档（必须与 Fsrs.fromSmGrade 一致） */
     fun rating(grade: Int): Int = when (grade) {
-        1 -> 1
-        2 -> 2
-        3 -> 3
+        1, 2 -> 1
+        3 -> 2
         4 -> 3
         else -> 4
     }
@@ -256,79 +257,34 @@ class InMemoryFsrsParamsPort(initial: StoredFsrsParams? = null) : FsrsParamsPort
 }
 
 /**
- * 兜底实现：`info/fsrs_params.dat` 的文本格式（仅在注入不到 fsrs-core 时用）。
+ * 生产实现：把 [FsrsParamsPort] 接到 fsrs-core 的 [FsrsStoreImpl]。
  *
- * ⚠ 与 fsrs-core 的二进制格式**冲突**，默认构造不会用它；测试/离线场景才用。
+ * 参数文件 `info/fsrs_params.dat` 的二进制格式由 fsrs-core 定义
+ * （32 字节头 + 21×f64）；本模块**不写自己的格式**，只调用它的
+ * loadParamsMeta / saveParams / deleteParams。
  */
-class TextFsrsParamsPort(root: File) : FsrsParamsPort {
-
-    val file: File = File(root, "info/fsrs_params.dat")
+class FsrsCoreParamsPort(private val store: FsrsStoreImpl) : FsrsParamsPort {
 
     override fun load(): StoredFsrsParams? {
-        if (!file.isFile) return null
-        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return null
-        return parse(text)
+        val meta = runCatching { store.loadParamsMeta() }.getOrNull() ?: return null
+        val date = if (meta.fittedAt > 0.0) {
+            runCatching { TDateTime.toJavaDate(meta.fittedAt).toLocalDate().toString() }
+                .getOrDefault("")
+        } else ""
+        return StoredFsrsParams(meta.params, date, meta.reviewCount)
     }
 
     override fun save(record: StoredFsrsParams): Boolean {
-        return runCatching {
-            require(record.params.w.size == FsrsMath6.PARAM_COUNT)
-            val dir = file.parentFile
-            if (dir != null && !dir.isDirectory) dir.mkdirs()
-            val sb = StringBuilder(512)
-            sb.append("FSRS-PARAMS 1\n")
-            sb.append("fittedAt=").append(record.fittedAt).append('\n')
-            sb.append("reviews=").append(record.reviewCount).append('\n')
-            for (i in 0 until FsrsMath6.PARAM_COUNT) {
-                sb.append("w").append(i).append('=').append(record.params.w[i]).append('\n')
-            }
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(sb.toString(), Charsets.UTF_8)
-            if (file.exists() && !file.delete()) error("cannot replace ${file.absolutePath}")
-            if (!tmp.renameTo(file)) error("cannot write ${file.absolutePath}")
-            true
-        }.getOrDefault(false)
+        val tdt = runCatching {
+            val date = if (record.fittedAt.isBlank()) LocalDate.now()
+            else LocalDate.parse(record.fittedAt)
+            TDateTime.fromJavaDateTime(date.atStartOfDay())
+        }.getOrElse { TDateTime.now() }
+        return runCatching { store.saveParams(record.params, tdt, record.reviewCount) }
+            .getOrDefault(false)
     }
 
-    override fun clear(): Boolean = runCatching {
-        if (file.exists()) file.delete() else true
-    }.getOrDefault(false)
-
-    companion object {
-        const val HEADER = "FSRS-PARAMS 1"
-
-        fun parse(text: String): StoredFsrsParams? {
-            val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-            if (lines.isEmpty() || lines[0] != HEADER) return null
-            var fittedAt = ""
-            var reviews = 0
-            val w = DoubleArray(FsrsMath6.PARAM_COUNT) { Double.NaN }
-            var seen = 0
-            for (line in lines.drop(1)) {
-                val eq = line.indexOf('=')
-                if (eq <= 0) return null
-                val key = line.substring(0, eq)
-                val value = line.substring(eq + 1)
-                when {
-                    key == "fittedAt" -> fittedAt = value
-                    key == "reviews" -> reviews = value.toIntOrNull() ?: return null
-                    key.startsWith("w") -> {
-                        val idx = key.drop(1).toIntOrNull() ?: return null
-                        if (idx !in 0 until FsrsMath6.PARAM_COUNT) return null
-                        val v = value.toDoubleOrNull() ?: return null
-                        if (!v.isFinite()) return null
-                        w[idx] = v
-                        seen++
-                    }
-                    else -> return null
-                }
-            }
-            if (seen != FsrsMath6.PARAM_COUNT) return null
-            if (reviews < 0) return null
-            if (!FsrsMath6.paramsInBounds(w)) return null
-            return StoredFsrsParams(FsrsParams(w), fittedAt, reviews)
-        }
-    }
+    override fun clear(): Boolean = runCatching { store.deleteParams() }.getOrDefault(false)
 }
 
 /**
@@ -336,16 +292,15 @@ class TextFsrsParamsPort(root: File) : FsrsParamsPort {
  *
  * @param root 集合根目录（含 info/）
  * @param maxSamples 抽样上限（默认 2000 条；测试可调小以加速）
- * @param port 参数持久化端口。默认 `TextFsrsParamsPort`（兜底）；
- *             fsrs-core 落盘后由 lead/fsrs-core 在构造时注入
- *             `FsrsCoreParamsPort(FsrsStoreImpl.open(root))`，与调度器共用同一份参数。
+ * @param port 参数持久化端口。默认直接接 fsrs-core 的 `FsrsStoreImpl.open(root)`，
+ *             所以设置面板「优化参数」写进去的参数，调度器下一次 review 就生效。
  */
 class FsrsOptimizerImpl(
     root: File,
     private val maxSamples: Int = 2000,
     /** 拟合日期的来源；测试可固定 */
     private val clock: () -> String = { LocalDate.now().toString() },
-    private val port: FsrsParamsPort = TextFsrsParamsPort(root)
+    private val port: FsrsParamsPort = FsrsCoreParamsPort(FsrsStoreImpl.open(root))
 ) : FsrsOptimizer {
 
     val root: File = root
@@ -364,7 +319,7 @@ class FsrsOptimizerImpl(
 
     override fun fit(maxIterations: Int, dryRun: Boolean): FsrsFitReport {
         val events = readEvents()
-        val currentRecord = store.load()
+        val currentRecord = port.load()
         val current = currentRecord?.params ?: FsrsParams.DEFAULT
         val n = events.size
 
@@ -391,7 +346,7 @@ class FsrsOptimizerImpl(
         }
         val start = FsrsMath6.clampParams(current.w)
         val fitted = coordinateDescent(start, plans, iterations)
-        val afterLoss = loss(fitted.w, plans)
+        val afterLoss = loss(fitted, plans)
 
         val improvement = if (beforeLoss > 0.0) (beforeLoss - afterLoss) / beforeLoss else 0.0
         val messages = ArrayList<String>(4)
@@ -415,9 +370,10 @@ class FsrsOptimizerImpl(
 
         val stamped = StoredFsrsParams(FsrsParams(fitted), clock(), used)
         if (!dryRun) {
-            runCatching { store.save(stamped) }
-                .onSuccess { messages.add("已写入 ${store.file.path}") }
-                .onFailure { messages.add("写盘失败：${it.message ?: it.javaClass.simpleName}") }
+            val saved = runCatching { port.save(stamped) }
+                .getOrElse { false }
+            if (saved) messages.add("已写入参数存储（info/fsrs_params.dat，fsrs-core 格式）")
+            else messages.add("写盘失败：参数存储拒绝写入，参数仅本次生效")
         } else {
             messages.add("dryRun：未写盘")
         }
@@ -448,6 +404,7 @@ class FsrsOptimizerImpl(
         val bytes = runCatching { f.readBytes() }.getOrNull() ?: return emptyList()
         val rows = bytes.size / HISTORY_ROW_SIZE
         if (rows <= 0) return emptyList()
+        val itemTypes = readItemTypes()
         val out = ArrayList<RawEvent>(rows)
         for (i in 0 until rows) {
             val off = i * HISTORY_ROW_SIZE
@@ -456,8 +413,28 @@ class FsrsOptimizerImpl(
             val grade = ByteIO.u8(bytes, off + 24)
             if (slot <= 0 || !whenTdt.isFinite() || whenTdt <= 0.0) continue
             if (grade !in 1..5) continue
+            // 只取 Item；Topic 的重复不走 FSRS（即使评分落在 1..5 也排除）。
+            // ElementInfo 不存在时退回纯评分过滤（测试/离线数据）。
+            if (itemTypes != null && itemTypes[slot] != ElementType.ITEM) continue
             val day = Math.floor(whenTdt).toInt()
             out.add(RawEvent(slot, i + 1, day, whenTdt, grade))
+        }
+        return out
+    }
+
+    /**
+     * ElementInfo.dat（118 字节/行）的槽位 → 元素类型。文件不存在 / 空 → null。
+     * 只有 +0 的 u8 类型是拟合需要的；其余字节一律不碰。
+     */
+    private fun readItemTypes(): Map<Int, Int>? {
+        val f = File(root, "info/ElementInfo.dat")
+        if (!f.isFile) return null
+        val bytes = runCatching { f.readBytes() }.getOrNull() ?: return null
+        val rows = bytes.size / ELEMENT_INFO_SIZE
+        if (rows <= 0) return null
+        val out = HashMap<Int, Int>(rows * 2)
+        for (i in 0 until rows) {
+            out[i + 1] = ByteIO.u8(bytes, i * ELEMENT_INFO_SIZE)
         }
         return out
     }
@@ -465,6 +442,8 @@ class FsrsOptimizerImpl(
     private class SeqPlan(
         /** FSRS 评分（1..4），与 [RawEvent] 一一对应 */
         val ratings: IntArray,
+        /** y = 1 if 原版 grade >= 3（没遗忘） */
+        val success: BooleanArray,
         /** elapsedDays[k] = day(k) - day(k-1)；第 0 个位置无意义 */
         val elapsedDays: IntArray
     )
@@ -485,12 +464,14 @@ class FsrsOptimizerImpl(
             val take = minOf(sorted.size, remaining)
             if (take < 2) continue
             val ratings = IntArray(take)
+            val success = BooleanArray(take)
             val elapsed = IntArray(take)
             for (k in 0 until take) {
                 ratings[k] = FsrsMath6.rating(sorted[k].grade)
+                success[k] = sorted[k].grade >= 3
                 elapsed[k] = if (k == 0) 0 else (sorted[k].day - sorted[k - 1].day).coerceAtLeast(0)
             }
-            plans.add(SeqPlan(ratings, elapsed))
+            plans.add(SeqPlan(ratings, success, elapsed))
             used += take
         }
         return plans
@@ -512,7 +493,7 @@ class FsrsOptimizerImpl(
                 var r = (1.0 + f * elapsed / s).pow(decay)
                 if (!r.isFinite()) r = 0.0
                 r = r.coerceIn(1e-6, 1.0 - 1e-6)
-                val y = if (plan.ratings[k] >= 3) 1.0 else 0.0
+                val y = if (plan.success[k]) 1.0 else 0.0
                 total -= if (y > 0.5) ln(r) else ln(1.0 - r)
                 FsrsMath6.reviewInto(w, s, d, elapsed, plan.ratings[k], scratch)
                 s = scratch[0]
@@ -568,6 +549,9 @@ class FsrsOptimizerImpl(
     companion object {
         /** 一条 RepetitionHistory 记录 39 字节 */
         const val HISTORY_ROW_SIZE = 39
+
+        /** 一条 ElementInfo 记录 118 字节（只读它的 +0 类型字节） */
+        const val ELEMENT_INFO_SIZE = 118
 
         const val MIN_REVIEWS = 200
         const val DEFAULT_ITERATIONS = 100
