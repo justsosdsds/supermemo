@@ -37,6 +37,13 @@ const
               '40,41,42,43';
   ZERO_DIFFS = '12,13,16,17,34,35,36,37,38,39,40,41,42,43';
 
+  { Done 的允许集合（2026-12-03 P9 更新）：原版 Done 除了清 +12/+16/+34、
+    把 +40 指向新历史行，还会写两个退役标记 ——
+      +1  状态字节 1 -> 2（退役；原版两轮 Done 的 118 字节 diff 定死）
+      +18 动作码   1 -> 10（Topic 重复与 Done 共有的动作码）
+    ZERO_DIFFS 仍用于「其它记录一个字节都没动」的检查（Done 只改当前元素）。 }
+  DONE_DIFFS = '1,12,13,16,17,18,34,35,36,37,38,39,40,41,42,43';
+
   { 报告 §3.2 的 slot 7 六步链（§3.7 第一行）：old → new，AF 前 → AF 后。
     AF_AFTER 是「这一步之后」的 AF，也就是下一步的 AF_before。 }
   REP_OLD:   array[0..5] of Integer = (1, 2, 3, 5, 6, 8);
@@ -813,10 +820,14 @@ begin
 
   diffs := DiffOffsets(before, after, nslot);
   why := '';
-  Rep.Check('Done: only +12/+13 +16/+17 +34..+39 +40..+43 changed', diffs,
-    OnlyInSet(diffs, ZERO_DIFFS) and
+  Rep.Check('Done: only +1(2) +12/+13 +16/+17 +18(10) +34..+39 +40..+43 changed',
+    diffs,
+    OnlyInSet(diffs, DONE_DIFFS) and
     OnlyThisRecordChanged(beforeFile, afterFile, (ASlot - 1) * SM_ELEM,
-      ZERO_DIFFS, why));
+      DONE_DIFFS, why));
+  Rep.Check('Done: +1 status byte = 2 (retired, original Done marker)',
+    IntToStr(after[1]), after[1] = 2);
+  Rep.Check('Done: +18 action byte = 10', IntToStr(after[18]), after[18] = 10);
 
   Rep.Check('Done: history grew by one record',
     Format('%d -> %d', [histBefore, histAfter]), histAfter = histBefore + 1);

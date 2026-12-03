@@ -250,9 +250,13 @@ begin
     after := RecOf(data, SLOT_ITEM_A);
     diff := DiffOffsets(before, after, nDiff);
     Report.Add('  changed offsets inside the record: ' + diff);
-    { reps 在 +12（第七轮更正）；评分同时改 +12/+13、+16/+17、+28..+39 }
-    Check('only +12,+13,+16,+17 and +28..+39 changed', diff,
-      OnlyInSet(diff, '12,13,16,17,28,29,30,31,32,33,34,35,36,37,38,39'));
+    { reps 在 +12（第七轮更正）；评分同时改 +12/+13、+16/+17、+28..+39
+      2026-12-03：白名单补 +40..+43。
+      +40 是「最后一条 RepetitionHistory 记录的 1-based 行号」，
+      评分落盘时会正确更新它（2026-12-02 的修复）；
+      旧白名单没列它，这条断言从那时起就一直红着。 }
+    Check('only +12,+13,+16,+17,+28..+43 changed', diff,
+      OnlyInSet(diff, '12,13,16,17,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43'));
     Check('record +12 (reps) holds the new value',
       IntToStr(ReadSchedInfo(after).Reps),
       ReadSchedInfo(after).Reps = res.NewInfo.Reps);

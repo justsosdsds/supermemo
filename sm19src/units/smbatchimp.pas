@@ -52,7 +52,7 @@ interface
 
 uses
   Classes, SysUtils, StrUtils, smcollection, smwrite, smtextreg, smextract,
-  smcompon, smcomponwr;
+  smcompon, smcomponwr, smderived;
 
 const
   SM_IMPORT_TEXT   = 'text';
@@ -776,6 +776,8 @@ var
   qPath: string;
   qCur: TBytes;
   qOk: Boolean;
+  qColl: TSMCollection;
+  qI: Integer;
   info, conts, compon, rtx, mem, lst, ptr: TBytes;
   template: TBytes;
   writes: TSMFileWrites;
@@ -1106,6 +1108,19 @@ begin
       与 smextract 的 out Ok: Boolean): TBytes 不同，别混。 }
     qOk := LoadFileBytes(qPath, qCur);
     AddWrite(qPath, QueueAfterAddingSlot(info, qCur, slots[0]));
+  end;
+
+  { 2026-12-03 补（P4 的创建路径）：这一批新元素都要有 repetitions.dat 项。
+    ImportDocuments 只拿到 ARoot（字符串），没有 TSMCollection 对象，
+    所以这里临时建一个来调派生缓存（DerivedSetRepetitionsQuiet 内部只读根目录）。
+    派生缓存，提交成功后单独写，失败不阻断。 }
+  qColl := TSMCollection.Create(root);
+  try
+    qColl.Load;
+    for qI := 0 to High(slots) do
+      smderived.DerivedSetRepetitionsQuiet(qColl, slots[qI], 1);
+  finally
+    qColl.Free;
   end;
 
   if not smextract.CommitFiles(writes, srcErr) then

@@ -54,7 +54,7 @@ interface
 
 uses
   Classes, SysUtils,
-  smcollection, smwrite, smtextreg, smcompon, smcomponwr, smnumcodec, smextract;
+  smcollection, smwrite, smtextreg, smcompon, smcomponwr, smnumcodec, smextract, smderived;
 
 const
   { 原版标记：class 值不带引号。问题区/父元素是 cloze，答案区是 clozed（带 d）。 }
@@ -844,6 +844,10 @@ begin
     qCur := LoadFileBytes(qPath, qOk);
     AddWrite(qPath, QueueAfterAddingSlot(Info, qCur, NewSlot));
   end;
+
+  { 2026-12-03 补（P4 的创建路径）：新元素也要有 repetitions.dat 项。
+    它性质上是派生缓存，所以放在提交成功之后单独写，失败不阻断主流程。 }
+  smderived.DerivedSetRepetitionsQuiet(ACollection, NewSlot, 1);
 
   if not CommitFiles(Writes, Err) then
   begin

@@ -43,9 +43,17 @@ unit smworkload;
                               form is Items ++ Topics
   info/priority.sub           int32 array, master priority order
 
-  The queue is rebuilt when the collection day number changes: the .sub files
-  cache "Outstanding day" = <day the queue was built for> in collection.ini.
-  See the report for the exact rebuild predicate.
+  These three .sub files are a DERIVED CACHE.  The original rebuilds them when
+  the collection day number changes (see FUN_00a5fd60 / WORKLOAD_QUEUE_REPORT.md
+  §4.3) and rewrites them from memory on a same-day open.  Our reconstruction
+  has no writer for them, so BuildTodayQueue used to return the stale copy that
+  came with the collection - newly due material never reached the Learn queue.
+
+  The writer now lives in smoutstanding.pas.  BuildTodayQueue validates the
+  cache against the element records on every call and rebuilds it lazily
+  (smoutstanding.EnsureOutstanding).  A cache is stale when a file is missing,
+  [Learning] Outstanding day differs from the current day number, or the
+  persisted membership/order differs from the computed queue.
 }
 
 {$mode objfpc}{$H+}
@@ -54,14 +62,16 @@ interface
 
 uses
   Classes, SysUtils, DateUtils, IniFiles,
-  smcollection, smnumcodec;
+  smcollection, smnumcodec, smoutstanding;
 
 const
   SM_WORKLOAD_DAY_SIZE = 8;
   SM_WORKLOAD_MIN_DAYS = 9;      { the 72-byte default file }
 
   SM_EL_TYPE_OFFSET      = 0;
+  SM_EL_STATUS_OFFSET    = 1;    { 0=pending, 1=已排程, 2=Done/退役, 3=空槽 }
   SM_EL_TITLEID_OFFSET   = 2;
+  SM_EL_REPS_OFFSET      = 12;   { u16 repetitions }
   SM_EL_LASTREP_OFFSET   = 20;
   SM_EL_INTERVAL_OFFSET  = 16;   { u16 整数天；2026-12-01 字段更正（旧值 34 是倍率） }
   SM_EL_RATIO_OFFSET     = 34;   { 6B Real48：上一重复的 new/old 倍率 }
@@ -448,26 +458,29 @@ var
   Prio: TIntArray;
   Els: TSMElements;
   Today, First, NextDate: TDateTime;
-  NI, NT, Slot, Off: Integer;
+  NI, NT, Slot, Off, DayIdx, Reps, IvInt: Integer;
   Iv: Double;
+  Rebuilt: Boolean;
+  Msg: string;
 begin
   SetLength(Topics, 0);
   SetLength(Items, 0);
   Result := False;
 
-  { Fast path: the original persists both queues. }
-  if FileExists(CollFile(ACollection, 'info/OutstandingTopics.sub')) and
-     FileExists(CollFile(ACollection, 'info/OutstandingItems.sub')) then
+  { The original persists the three queues and we now maintain them:
+    smoutstanding validates the cache against the element records and rebuilds
+    it when the collection day changed or the cached membership is stale. }
+  DayIdx := CollectionDayNumber(ACollection);
+  if smoutstanding.EnsureOutstanding(ACollection, DayIdx, Topics, Items,
+    Rebuilt, Msg) then
   begin
-    if ReadIntArray(CollFile(ACollection, 'info/OutstandingTopics.sub'), Topics) and
-       ReadIntArray(CollFile(ACollection, 'info/OutstandingItems.sub'), Items) then
-    begin
-      Result := True;
-      Exit;
-    end;
+    Result := True;
+    Exit;
   end;
 
-  { Fallback: rebuild from priority order, keeping the elements due today. }
+  { Last-resort fallback (no ElementInfo.dat / no first day): rebuild from
+    priority order, keeping the elements due today.  This is the pre-P8 code
+    path; it stays only so that a damaged collection still shows something. }
   if not LoadPriorityQueue(ACollection, Prio) then
     Exit;
   Els := ACollection.Elements;
@@ -485,6 +498,16 @@ begin
       Continue;
     if (Els[Prio[Slot] - 1].ElementType <> SM_TYPE_TOPIC) and
        (Els[Prio[Slot] - 1].ElementType <> SM_TYPE_ITEM) then
+      Continue;
+    Reps := Word(Els[Prio[Slot] - 1].Raw[SM_EL_REPS_OFFSET]) or
+            (Word(Els[Prio[Slot] - 1].Raw[SM_EL_REPS_OFFSET + 1]) shl 8);
+    IvInt := Word(Els[Prio[Slot] - 1].Raw[SM_EL_INTERVAL_OFFSET]) or
+             (Word(Els[Prio[Slot] - 1].Raw[SM_EL_INTERVAL_OFFSET + 1]) shl 8);
+    { Done/Forget clear reps and interval; those never come back into the queue.
+      status +1 = 2 is the original's Done marker (see smelwindlearn P9). }
+    if Els[Prio[Slot] - 1].Raw[SM_EL_STATUS_OFFSET] = 2 then
+      Continue;
+    if (Reps = 0) and (IvInt = 0) then
       Continue;
     Iv := RecInterval(Els[Prio[Slot] - 1].Raw);
     NextDate := RecDouble(Els[Prio[Slot] - 1].Raw, SM_EL_LASTREP_OFFSET);

@@ -114,6 +114,16 @@ const
   { 原版 interval 的随机扰动上限（天）。分布尚未解出，见 LrnIntervalJitter。 }
   LRN_JITTER_MAX = 2;
 
+  { 元素记录里的两个「动作 / 状态」字节（P9 原版实测，见
+    F:\Projects\逆向\P0_SCHED_WRITEBACK.md §1）：
+      +1  状态字节：0=pending、1=已排程、2=Done/忽略（退役）、3=空槽
+      +18 动作码：Topic 的重复与 Done 都写 10（Done 前是 1）
+    证据：原版 I1 / E6 两轮 Done 的 118 字节逐字节 diff 完全一致。 }
+  LRN_EI_STATUS      = 1;
+  LRN_EI_ACTION      = 18;
+  LRN_STATUS_RETIRED = 2;
+  LRN_TOPIC_ACTION   = 10;
+
   { 学习菜单动作名（LearnAction 的 AAction 参数） }
   LRN_ACT_REPEAT       = 'repeat';        { MIForceRepetition / ForceRepetitionBtn }
   LRN_ACT_RESCHEDULE   = 'reschedule';    { MIJumpInterval / NextRepDate }
@@ -316,6 +326,7 @@ implementation
 uses
   Graphics, LCLType, Math, DateUtils, Spin,
   smnav, smextract, smactions, smitem, smnumcodec, smcompon, smrealfactor,
+  smderived, smoutstanding,
   uLearnForm, uElParamDlg;
 
 const
@@ -742,15 +753,29 @@ end;
       「+40 指向不存在的行」或「历史多了一条、+40 还指旧行」的坏状态。
   所以这里把两个文件放进同一个 smextract.CommitFiles 两阶段提交。
 
-  历史模板取最后一条真实记录（未解字段照抄），与 AppendHistoryRecord 同一做法。 }
+  历史模板取最后一条真实记录（未解字段照抄），与 AppendHistoryRecord 同一做法。
+
+  2026-12-03（P0 / P4 + P7）：派生缓存 `info\repetitions.dat` 与 `info\workload.dat`
+  也并入**同一次**两阶段提交。两个文件都从元素记录推出来，不再由调用方各写一遍：
+    repetitions.dat[slot-1] = interval + 1（+16 = 0 时写 0 = 无排程/Done 退役）
+    workload.dat：旧到期日 −1、新到期日 +1（按元素类型分 item/topic 两列）
+  旧到期日取 AOldRec 的 +20 + interval；AOldRec = nil 时不做 −1（调用方没给旧记录）。
+  语义与证据见 F:\Projects\逆向\P0_SCHED_WRITEBACK.md §2/§3。 }
 function LrnCommitWithHistory(AColl: TSMCollection; ASlot: Integer;
   var ARec: TBytes; ARepNo, AGrade: Integer; out AHistIndex: Integer;
-  out AMsg: string): Boolean;
+  out AMsg: string; const AOldRec: TBytes = nil): Boolean;
 var
   elPath, histPath: string;
   elData, histData, tmpl, hrec: TBytes;
+  repsData, workData: TBytes;
   files: TSMFileWrites;
-  n, off, i: Integer;
+  n, off, i, nFiles: Integer;
+  oldInfo, newInfo: TSMSchedInfo;
+  oldDay, newDay: Integer;
+  workTouched: Boolean;
+  dayMsg: string;
+  nTopics, nItems: Integer;
+  outMsg: string;
 begin
   Result := False;
   AHistIndex := 0;
@@ -817,15 +842,118 @@ begin
   PutI32(ARec, SM_HISTORY_INDEX_OFFSET, AHistIndex);
   Move(ARec[0], elData[(ASlot - 1) * SM_ELEMENT_SIZE], SM_ELEMENT_SIZE);
 
-  SetLength(files, 2);
+  { ═══════════ 派生缓存（P4 repetitions.dat / P7 workload.dat） ═══════════
+    两个文件与「元素记录 + 历史」放进同一次 CommitFiles：中途失败时四者要么都
+    换、要么都不换，不会留下「记录已换、排程缓存还是旧的」。
+
+    repetitions.dat：`smderived` 复用 smcommands 的读法/写盘（不重写第二套）。
+    workload.dat：旧到期日 −1、新到期日 +1。规则来自原版 I1（Done）与 I2
+    （Exec repetition）的逐字节 diff：Done 只 −1 旧到期日，重复还会在**新到期日**
+    +1；评分当天那一格不动。 }
+  newInfo := ReadSchedInfo(ARec);
+
+  if not smderived.DerivedRepetitionsBytes(AColl, repsData, AMsg) then
+  begin
+    AHistIndex := 0;
+    Exit;
+  end;
+  if newInfo.Interval >= 1 then
+    smderived.DerivedApplyRepetition(repsData, ASlot, Round(newInfo.Interval))
+  else
+    smderived.DerivedApplyRepetition(repsData, ASlot, -1);   { 无排程 / Done 退役 }
+
+  workTouched := False;
+  oldDay := -1;
+  newDay := -1;
+  if not smderived.DerivedLoadWorkload(AColl, workData, dayMsg) then
+  begin
+    AMsg := dayMsg;
+    AHistIndex := 0;
+    Exit;
+  end;
+  if (Length(AOldRec) = SM_ELEMENT_SIZE) and (AOldRec <> nil) then
+  begin
+    oldInfo := ReadSchedInfo(AOldRec);
+    if (oldInfo.Reps >= 1) and (oldInfo.Interval >= 1) and (oldInfo.Created > 0) then
+    begin
+      oldDay := smderived.DerivedDayIndexOf(AColl,
+        Int(oldInfo.Created) + Round(oldInfo.Interval));
+      if oldDay >= 0 then
+      begin
+        if not smderived.DerivedApplyWorkloadDelta(workData, oldDay, -1,
+          ARec[0], dayMsg) then
+        begin
+          AMsg := dayMsg;
+          AHistIndex := 0;
+          Exit;
+        end;
+        workTouched := True;
+      end
+      else
+        LearnNote(Format('  workload: old due day outside the collection (%s); no -1',
+          [dayMsg]));
+    end;
+  end;
+  if newInfo.Interval >= 1 then
+  begin
+    newDay := smderived.DerivedDayIndexOf(AColl,
+      Int(newInfo.Created) + Round(newInfo.Interval));
+    if newDay >= 0 then
+    begin
+      if not smderived.DerivedApplyWorkloadDelta(workData, newDay, 1,
+        ARec[0], dayMsg) then
+      begin
+        AMsg := dayMsg;
+        AHistIndex := 0;
+        Exit;
+      end;
+      workTouched := True;
+    end
+    else
+      LearnNote(Format('  workload: new due day outside the collection (%s); no +1',
+        [dayMsg]));
+  end;
+
+  nFiles := 3;                       { ElementInfo + RepetitionHistory + repetitions }
+  if workTouched then
+    Inc(nFiles);
+  SetLength(files, nFiles);
   files[0].Path := elPath;
   files[0].Data := elData;
   files[1].Path := histPath;
   files[1].Data := histData;
+  files[2].Path := smderived.DerivedRepetitionsPath(AColl);
+  files[2].Data := repsData;
+  if workTouched then
+  begin
+    files[3].Path := smderived.DerivedWorkloadPath(AColl);
+    files[3].Data := workData;
+  end;
   if not CommitFiles(files, AMsg) then
   begin
     AHistIndex := 0;
     Exit;
+  end;
+  LearnNote(Format('  derived: repetitions[%d]=%s  workload: old day %d (%s) / ' +
+    'new day %d (%s)',
+    [ASlot,
+     BoolToStr(newInfo.Interval >= 1, IntToStr(Round(newInfo.Interval) + 1), '0'),
+     oldDay, BoolToStr(oldDay >= 0, '-1', 'skipped'),
+     newDay, BoolToStr(newDay >= 0, '+1', 'skipped')]));
+
+  { P8（smoutstanding）：原版 Done / 重复会立刻更新 info\Outstanding*.sub。
+    这里同一次操作后重建一次，下游（BuildTodayQueue 的快速路径）立刻看到新状态。
+    重建失败**不阻断**评分：smworkload.BuildTodayQueue 走 EnsureOutstanding，
+    内容不一致时会懒惰重建兜底。 }
+  try
+    if smoutstanding.RebuildOutstanding(AColl, nTopics, nItems, outMsg) then
+      LearnNote(Format('  outstanding rebuilt: %d topic(s) / %d item(s)',
+        [nTopics, nItems]))
+    else
+      LearnNote('  outstanding rebuild skipped: ' + outMsg);
+  except
+    on E: Exception do
+      LearnNote('  outstanding rebuild raised: ' + E.Message);
   end;
   Result := True;
 end;
@@ -833,7 +961,7 @@ end;
 function LearnRepeatTopic(AColl: TSMCollection; ASlot: Integer;
   out ANewInfo: TSMSchedInfo; out ADesc: string): Boolean;
 var
-  rec: TBytes;
+  rec, oldRec: TBytes;
   info, outInfo: TSMSchedInfo;
   err: string;
   newIv, oldIv, nominalIv, jitter, histIndex: Integer;
@@ -864,6 +992,8 @@ begin
 
   { 2) reps / interval / AF（AF 用**本次重复前**的值） }
   info := ReadSchedInfo(rec);
+  { 派生缓存要用的「旧到期日」= 旧 +20 + 旧 interval，先留一份原记录 }
+  oldRec := Copy(rec, 0, Length(rec));
 
   { 3) Topic 公式，一次算出 new interval / new AF / ratio。
      TSMSchedInfo.Interval 是 Double（历史原因），记录里 +16 是 u16 整数天，
@@ -896,7 +1026,7 @@ begin
 
   { 5) 追加一条 grade=5 的 RepetitionHistory，并把 +40 指向它（同一次提交） }
   if not LrnCommitWithHistory(AColl, ASlot, rec, outInfo.Reps, LRN_HIST_TOPIC_NEXT,
-    histIndex, err) then
+    histIndex, err, oldRec) then
   begin
     ADesc := err;
     Exit;
@@ -1468,7 +1598,7 @@ begin
           LrnCommitWithHistory 把「ElementInfo 换这条记录（含 +40）」
           和「RepetitionHistory 追加一条」放进同一次两阶段提交。 }
     if LrnCommitWithHistory(AColl, ASlot, newRec, newInfo.Reps, effGrade,
-      histRow, err) then
+      histRow, err, rec) then
       LearnNote(Format('  RepetitionHistory.dat += id=%d rep=%d SMgrade=%d when=%s ' +
         '(+40 -> %d)',
         [ASlot, newInfo.Reps, effGrade,
@@ -1588,7 +1718,7 @@ end;
 function LrnTopicDone(AColl: TSMCollection; ASlot: Integer;
   out AMsg: string): Boolean;
 var
-  rec: TBytes;
+  rec, oldRec: TBytes;
   info: TSMSchedInfo;
   err, rp: string;
   oldReps, oldIv, npos, pos, total, histIndex: Integer;
@@ -1604,6 +1734,8 @@ begin
   info := ReadSchedInfo(rec);
   oldReps := info.Reps;
   oldIv := Round(info.Interval);
+  { 派生缓存（P4/P7）要的「旧到期日」从这里来；必须在改写前留一份 }
+  oldRec := Copy(rec, 0, Length(rec));
   { AF 必须逐字节不动 —— 先把 +28..+33 的原字节留住。不能只靠
     WriteSchedInfo：它会把 AF 夹进 Item 的 [1.2, 6.0]，Topic 的 1.181475
     会被悄悄改成 1.2（实测 Done 后 AF 仍是 1.181475）。 }
@@ -1616,6 +1748,12 @@ begin
     rec := WriteSchedInfo(rec, info);
     LrnClearRatio(rec);
     LrnPut6(rec, SM_AF_OFFSET, afBytes);
+    { P9：原版 Done 的退役标记。2026-12-03 用原版两轮 Done（I1/E6）的
+      118 字节逐字节 diff 定死：+1 = 1 -> 2、+18 = 1 -> 10。
+      这就是「重建队列时 Done 过的文章不再出现」的判据（另一重是
+      repetitions.dat[slot-1] = 0，由 LrnCommitWithHistory 同事务写入）。 }
+    rec[LRN_EI_STATUS] := LRN_STATUS_RETIRED;
+    rec[LRN_EI_ACTION] := LRN_TOPIC_ACTION;
   except
     on E: Exception do
     begin
@@ -1625,7 +1763,7 @@ begin
   end;
   { 原版 Done 也追加一条 grade=5 的历史，并把 +40 指向它 —— 两个文件同一次提交 }
   if not LrnCommitWithHistory(AColl, ASlot, rec, oldReps + 1, LRN_TOPIC_GRADE,
-    histIndex, err) then
+    histIndex, err, oldRec) then
   begin
     AMsg := '写盘失败：' + err;
     Exit;
@@ -2090,7 +2228,7 @@ end;
   与 Done 的区别（§7 末尾）：Done 还会清阅读点、删后代正文、priority 挪最后。 }
 function LrnResetSchedule(AColl: TSMCollection; ASlot: Integer; out AMsg: string): Boolean;
 var
-  rec: TBytes;
+  rec, oldRec: TBytes;
   info: TSMSchedInfo;
   err: string;
   oldReps, histIndex: Integer;
@@ -2113,6 +2251,8 @@ begin
   oldReps := info.Reps;
   oldIv := info.Interval;
   oldAF := info.AF;
+  { 派生缓存要的「旧到期日」= 旧 +20 + 旧 interval；改写前留一份 }
+  oldRec := Copy(rec, 0, Length(rec));
   { AF 要逐字节不动：先留住原字节，WriteSchedInfo 之后写回去
     （它会把 AF 夹进 Item 的 [1.2, 6.0]，Topic 的 1.181475 会被改成 1.2） }
   afBytes := Copy(rec, SM_AF_OFFSET, SM_NUM_SIZE);
@@ -2131,7 +2271,7 @@ begin
   end;
   { 追加一条历史（grade=5，与 Repeat/Done 同一口径）+ 更新 +40，一次提交 }
   if not LrnCommitWithHistory(AColl, ASlot, rec, oldReps + 1, LRN_TOPIC_GRADE,
-    histIndex, err) then
+    histIndex, err, oldRec) then
   begin
     AMsg := err;
     Exit;

@@ -63,6 +63,11 @@ const
   { HTML 组件的类型头 }
   LEARN_HTML_TYPE = $1C0D;
 
+  { 元素记录 +1 状态字节（P9 原版 Done 实测；见 smoutstanding.EvaluateSlot）：
+    0=pending、1=已排程、2=Done/退役、3=空槽 }
+  LEARN_EI_STATUS      = 1;
+  LEARN_STATUS_RETIRED = 2;
+
   { SM 五档评分 }
   SM_GRADE_BRIGHT = 5;
   SM_GRADE_GOOD   = 4;
@@ -82,7 +87,10 @@ type
     AF: Double;             { 元素记录 +28 }
     LastReview: TDateTime;  { 从 RepetitionHistory 反推；0 = 不知道 }
     NextDue: TDateTime;     { LastReview + Interval；0 = 现在就到期 }
-    TreeOrder: Integer;     { Contents 深度优先序里的位置，排序用 }
+    TreeOrder: Integer;     { Contents 深度优先序里的位置，排序用（后备序） }
+    PrioPos: Integer;       { info\priority.sub 里的 1-based 位置；0 = 不在队列。
+                              2026-12-03（P10）：**主排序键** —— 原版 Learn 队列按
+                              priority.sub 的原始顺序出队，Item/Topic 混在一起，不分类 }
     NewItem: Boolean;       { True = reps = 0，还没学过 }
   end;
   TLearnCandidates = array of TLearnCandidate;
@@ -701,6 +709,11 @@ begin
   end;
 end;
 
+{ 学习队列排序（P10，2026-12-03 改）
+  主键 = info\priority.sub 里的位置：原版 Learn 队列按发布顺序出队，Item 与
+  Topic **混排**，不按类型分组。不在队列里的元素排最后。
+  主键相同（或都没有位置）时才退回旧口径：Contents 深度优先序、reps 多的先、
+  槽位小的先 —— 只是为了让「队列没重建、priority.sub 缺元素」时仍然确定性。 }
 procedure SortCandidates(var A: TLearnCandidates);
 var
   i, j: Integer;
@@ -708,6 +721,14 @@ var
 
   function Less(const L, R: TLearnCandidate): Boolean;
   begin
+    if L.PrioPos <> R.PrioPos then
+    begin
+      if L.PrioPos = 0 then
+        Exit(False);                 { 不在 priority.sub 里 -> 最后 }
+      if R.PrioPos = 0 then
+        Exit(True);
+      Exit(L.PrioPos < R.PrioPos);   { 位置 1 = 最优先 }
+    end;
     if L.TreeOrder <> R.TreeOrder then
       Exit(L.TreeOrder < R.TreeOrder);
     if L.Reps <> R.Reps then
@@ -729,13 +750,45 @@ begin
   end;
 end;
 
+{ info\priority.sub 的 int32 数组（0-based，[0] = 最高优先级）。
+  读不到时返回空数组 + False —— 调用方退化成"没有优先级信息"，不报错。 }
+function LoadPrioOrder(const ARoot: string; out AIds: TIntArray): Boolean;
+var
+  path: string;
+  st: TFileStream;
+  n: Integer;
+begin
+  SetLength(AIds, 0);
+  Result := False;
+  path := IncludeTrailingPathDelimiter(ARoot) + 'info' + PathDelim + 'priority.sub';
+  if not FileExists(path) then
+    Exit;
+  try
+    st := TFileStream.Create(path, fmOpenRead or fmShareDenyNone);
+    try
+      n := st.Size div SizeOf(LongInt);
+      SetLength(AIds, n);
+      if n > 0 then
+        st.ReadBuffer(AIds[0], n * SizeOf(LongInt));
+    finally
+      st.Free;
+    end;
+    Result := True;
+  except
+    SetLength(AIds, 0);
+    Result := False;
+  end;
+end;
+
 function SelectDueElements(ACollection: TSMCollection; AToday: TDateTime;
   AIncludeNew: Boolean; out ACandidates: TLearnCandidates): Integer;
 var
   els: TSMElements;
   conts: TSMContents;
   order: TIntArray;
+  prio: TIntArray;
   treeIdx: array of Integer;
+  prioPos: array of Integer;
   map: TLastRepEntries;
   i, n, slot: Integer;
   info: TSMSchedInfo;
@@ -761,6 +814,15 @@ begin
     if (order[i] >= 1) and (order[i] < Length(treeIdx)) then
       treeIdx[order[i]] := i;
 
+  { P10：priority.sub 的 1-based 位置（0 = 不在队列里），用作队列主排序键 }
+  LoadPrioOrder(ACollection.Root, prio);
+  SetLength(prioPos, Length(els) + 1);
+  for i := 0 to High(prioPos) do
+    prioPos[i] := 0;
+  for i := 0 to High(prio) do
+    if (prio[i] >= 1) and (prio[i] <= High(els)) then
+      prioPos[prio[i]] := i + 1;
+
   map := BuildLastRepMap(ACollection);
   todayInt := Trunc(AToday);
 
@@ -768,26 +830,43 @@ begin
   for i := 0 to High(els) do
   begin
     slot := i + 1;
-    if els[i].ElementType <> SM_TYPE_ITEM then
+    { P10：Topic 与 Item 一样进 Learn 队列（原版 Learn 同时过两类）。
+      例外：Done 过的 Topic 不进 —— 原版 Done 写 +1=2、reps/interval 清 0，
+      这里用「reps=0 且 interval=0」做兼容判据（见 P0_SCHED_WRITEBACK.md §1）。 }
+    if (els[i].ElementType <> SM_TYPE_ITEM) and
+       (els[i].ElementType <> SM_TYPE_TOPIC) then
       Continue;
     if els[i].TitleId = -1 then
       Continue;                            { 空槽 / 已删除 }
 
     rec := RawOf(els[i]);
     info := ReadSchedInfo(rec);
+    { P9 退役判据，与 smoutstanding.EvaluateSlot 同口径：
+      1) +1 = 2 是原版 Done 的退役标记（2026-12-03 原版两轮 Done 的逐字节
+         diff 定死；最可靠，优先用它）；
+      2) 旧数据兼容：Done 在还没写 +1 的版本里留下 reps=0 且 interval=0，
+         此时若 +1 <> 0（已排程过）就当退役。
+      +1 = 0 的 pending 元素是「新建还没学」，不能当退役 —— 这也是不能只用
+      reps=0 且 interval=0 的原因（会把新 Topic 误杀）。 }
+    if rec[LEARN_EI_STATUS] = LEARN_STATUS_RETIRED then
+      Continue;
+    if (info.Reps <= 0) and (info.Interval <= 0) and
+       (rec[LEARN_EI_STATUS] <> 0) then
+      Continue;
     if (info.Reps <= 0) and (not AIncludeNew) then
       Continue;                            { 任务书：只要 reps > 0 }
 
-    last := 0;
+    { 「上次复习」用元素记录 +20（原版口径：到期 = +20 + interval，见
+      TOPIC_BOUNDARY_CONDITIONS.md §2.1 与 smworkload.BuildTodayQueue）。
+      2026-12-03（P10）：旧代码优先用 RepetitionHistory 里该元素的**最大 When**，
+      当 +20 与历史最后一行不一致时（例如外部工具只回填了 +20）会把已到期元素
+      判成未到期 —— testworkflow2 的 extract Topic 就是这样被漏掉的。
+      历史只在 +20 为 0（没有记录）时当后备。 }
+    last := info.Created;
     repNo := 0;
-    if LastRepOf(map, slot, last, repNo) then
-    begin
-      { 历史里有真实的「上次复习」 }
-    end
-    else if info.Created > 0 then
-      last := info.Created               { 没历史：用元素创建时刻近似 }
-    else
-      last := 0;
+    if last <= 0 then
+      if not LastRepOf(map, slot, last, repNo) then
+        last := 0;
 
     if last > 0 then
       nextDue := last + info.Interval
@@ -804,6 +883,7 @@ begin
     c.LastReview := last;
     c.NextDue := nextDue;
     c.TreeOrder := treeIdx[slot];
+    c.PrioPos := prioPos[slot];
     c.NewItem := info.Reps <= 0;
 
     SetLength(ACandidates, n + 1);

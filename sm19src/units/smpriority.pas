@@ -243,6 +243,25 @@ function SMPPriorityPath(ACollection: TSMCollection): string;
 function SMPReadQueue(ACollection: TSMCollection; out Ids: TIntArray): Boolean;
 function SMPWriteQueue(ACollection: TSMCollection; const Ids: TIntArray;
   out Err: string): Boolean;
+
+{ ★ 内容创建路径专用：把新槽位并进 priority.sub，并顺手修好队列缺口。
+
+  与 SMPWriteQueue 的区别是**不要求队列是全部活元素的排列**。
+  它做的正是原版维护命令「Reset FI vs priority record」在做的事：
+    1. 丢掉队列里已经不是活元素的 id
+    2. 保留其余的原顺序
+    3. 把缺的活元素按槽位升序补到队尾（ASlots 里点名的优先靠前）
+
+  为什么需要它（研究任务 C2 的 P1 + P6）：
+    实测导入 4 篇后「16 个活元素 / 队列 11 条」，extract、5 次 cloze 之后
+    「22 个活元素 / 队列 18 条」。而 SMPWriteQueue 的成员护栏要求队列是
+    全部活元素的一个排列，于是所有队列写入（MoveToQueueTail、Done 挪队尾、
+    优先级调整、Remember/Reschedule 的队尾动作）**全部被拒绝**，集合无法自愈。
+    新增元素永远不进阅读队列 —— 增量阅读的入口就断了。
+
+  失败时队列文件不动。 }
+function SMPEnsureQueueHasSlots(ACollection: TSMCollection;
+  const ASlots: TIntArray; out Err: string): Boolean;
 function SMPQueuePositionOf(const Ids: TIntArray; AElementId: Integer): Integer;
 function SMPQueuePercentOfPosition(APosition, ATotal: Integer): Double;
 function SMPQueuePositionOfPercent(APercent: Double; ATotal: Integer): Integer;
@@ -524,6 +543,83 @@ begin
   SetLength(data, n * 4);
   for i := 0 to n - 1 do
     PutI32(data, i * 4, Ids[i]);
+  Result := CommitOneFile(SMPPriorityPath(ACollection), data, Err);
+end;
+
+{ 见接口处的说明。O(n) 两遍：先过滤旧队列，再补缺失的活元素。 }
+function SMPEnsureQueueHasSlots(ACollection: TSMCollection;
+  const ASlots: TIntArray; out Err: string): Boolean;
+var
+  oldIds, live, ids: TIntArray;
+  isLive: array of Boolean;
+  present: array of Boolean;
+  i, k, nLive, nSlots: Integer;
+  data: TBytes;
+begin
+  Result := False;
+  Err := '';
+  if ACollection = nil then
+  begin
+    Err := 'no collection';
+    Exit;
+  end;
+
+  live := LiveElementIds(ACollection.Root);
+  nLive := Length(live);
+  if nLive = 0 then
+  begin
+    Err := 'collection has no live elements';
+    Exit;
+  end;
+  SetLength(isLive, nLive + 2);
+  for i := 0 to nLive - 1 do
+    if (live[i] >= 1) and (live[i] <= High(isLive)) then
+      isLive[live[i]] := True;
+
+  { 第一遍：保留旧队列里仍然是活元素的 id（去重） }
+  SetLength(ids, 0);
+  SetLength(present, nLive + 2);
+  if SMPReadQueue(ACollection, oldIds) then
+    for i := 0 to High(oldIds) do
+    begin
+      k := oldIds[i];
+      if (k >= 1) and (k <= High(isLive)) and isLive[k] and (not present[k]) then
+      begin
+        present[k] := True;
+        SetLength(ids, Length(ids) + 1);
+        ids[High(ids)] := k;
+      end;
+    end;
+
+  { 第二遍：ASlots 里点名的先补，再按槽位升序补其余缺失的活元素 }
+  nSlots := Length(ASlots);
+  for i := 0 to nSlots - 1 do
+  begin
+    k := ASlots[i];
+    if (k >= 1) and (k <= High(isLive)) and isLive[k] and (not present[k]) then
+    begin
+      present[k] := True;
+      SetLength(ids, Length(ids) + 1);
+      ids[High(ids)] := k;
+    end;
+  end;
+  for i := 1 to nLive do
+    if isLive[i] and (not present[i]) then
+    begin
+      present[i] := True;
+      SetLength(ids, Length(ids) + 1);
+      ids[High(ids)] := i;
+    end;
+
+  if Length(ids) = 0 then
+  begin
+    Err := 'nothing to write';
+    Exit;
+  end;
+
+  SetLength(data, Length(ids) * 4);
+  for i := 0 to High(ids) do
+    PutI32(data, i * 4, ids[i]);
   Result := CommitOneFile(SMPPriorityPath(ACollection), data, Err);
 end;
 
