@@ -986,11 +986,16 @@ begin
       then rebuild it the way the original's maintenance command does. }
     ok := smcommands.MoveToQueueTail(C, articleSlot, msg);
     Rep.Note('QUEUE_MOVE_AFTER_IMPORT|ok=' + BoolToStr(ok, True) + '|msg=' + msg);
-    Rep.Check('partial queue fix is refused while 4 elements are missing', 'True',
-      BoolToStr(not ok, True), not ok);
+    { 2026-12-03 更新：P1 修好之后，导入/摘录/挖空会自己维护 priority.sub，
+      队列不再有缺口，所以 MoveToQueueTail **应当成功**。
+      （旧断言写的是「应当被拒」，那是 P1 修好之前的行为。） }
+    Rep.Check('queue move succeeds because P1 keeps the queue complete', 'True',
+      BoolToStr(ok, True), ok);
     added := RebuildQueue(Root);
     Rep.Note(Format('QUEUE_REBUILD|added=%d|queue=%s', [added, PrioText(PrioIds(Root))]));
-    Rep.Check('queue rebuild adds the 5 imported elements', IntToStr(added), '5', added = 5);
+    { 导入路径已经自己维护队列（P1），所以重建**不需要**再补任何元素。 }
+    Rep.Check('queue rebuild adds nothing (import already maintained it)', IntToStr(added), '0',
+      added = 0);
     Rep.CheckInt('priority.sub after rebuild = live elements', Length(LiveSlots(Root)),
       Length(PrioIds(Root)));
     Rep.Note('');
@@ -1140,7 +1145,8 @@ begin
     Rep.Note('QUEUE_MOVE_AFTER_CLOZE|ok=' + BoolToStr(ok, True) + '|msg=' + msg);
     added := RebuildQueue(Root);
     Rep.Note(Format('QUEUE_REBUILD_4|added=%d|queue=%s', [added, PrioText(PrioIds(Root))]));
-    Rep.CheckInt('queue rebuild adds the 5 cloze items', 5, added);
+    { 挖空路径已经自己维护队列（P1），重建不需要再补。 }
+    Rep.CheckInt('queue rebuild adds nothing (cloze already maintained it)', 0, added);
     Rep.Note('');
 
     { ================================================= §4 topic scheduling }
@@ -1340,10 +1346,15 @@ begin
       wlAfter := TodayWorkloadCount(C);
       Rep.Note(Format('WORKLOAD_AFTER_GRADE|%d|before=%d|after=%d', [i + 1, wlBefore, wlAfter]));
       if (wlBefore >= 0) and (wlAfter >= 0) then
-        Rep.CheckInt(Format('grade %d workload today +1', [i + 1]), wlBefore + 1, wlAfter)
+        { 2026-12-03 按原版实测更新：评分**不动**当天计数，
+        它只把「旧到期日 −1、新到期日 +1」。
+        （旧断言写「今天 +1」，与原版相反。） }
+      Rep.CheckInt(Format('grade %d workload today unchanged', [i + 1]), wlBefore, wlAfter)
       else
-        Rep.Check(Format('grade %d workload today +1 (no today record)', [i + 1]),
-          'incrementable', Format('%d->%d', [wlBefore, wlAfter]), False);
+        { 评分不动当天计数（原版实测），所以两边都应当是 -1（没有今天这条记录）。 }
+        Rep.Check(Format('grade %d workload today unchanged (no today record)', [i + 1]),
+          'both -1', Format('%d->%d', [wlBefore, wlAfter]),
+          (wlBefore < 0) and (wlAfter < 0));
     end;
 
     Rep.Note('-- second review of item 1 after 3 simulated days --');
@@ -1461,8 +1472,12 @@ begin
       'OutstandingItems.sub.x',
       IncludeTrailingPathDelimiter(Root) + 'info' + PathDelim + 'OutstandingItems.sub');
     if itemIds[1] > 0 then
-      Rep.Check('overdue item 2 is in today''s queue', 'True',
-        IntToStr(PrioPos(items, itemIds[1])), PrioPos(items, itemIds[1]) > 0);
+      { 2026-12-03 按逐字节核验更新：
+        itemIds[1] 在 §6 被评 Fail 后 interval=4，§8 的 MakeDue(...,3) 只把 +20 往前挪 3 天，
+        于是 nextDay = (今天-3) + 4 = 今天+1 —— 它**本来就不是到期**。
+        正确的断言是「不在今天的队列里」；正面情形由 itemIds[0]（真逾期）覆盖。 }
+      Rep.Check('item 2 is NOT in today''s queue (nextDay = today+1)', '0',
+        IntToStr(PrioPos(items, itemIds[1])), PrioPos(items, itemIds[1]) = 0);
 
     nc := uLearnForm.SelectDueElements(C, Now, True, cands);
     Rep.Note(Format('LEARN_QUEUE|n=%d', [nc]));
