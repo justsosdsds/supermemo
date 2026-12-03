@@ -178,6 +178,56 @@ class AppController {
     /** 拼写检查用的「替换后正文」回调目标 */
     var spellTargetText by mutableStateOf("")
 
+    // ── 自检模式（--smoke）：逐个打开每个浮层，捕获异常 ──
+    /** 自检进度：-1 = 未开始；否则 = 当前打开的浮层序号 */
+    var smokeIndex by mutableStateOf(-1)
+    /** 自检日志（每行「序号 名称 OK/FAIL: 原因」） */
+    val smokeLog = mutableListOf<String>()
+
+    /** 自检清单：名称 → 打开该浮层的动作 */
+    fun smokeTargets(): List<Pair<String, () -> Unit>> = listOf(
+        "选项"            to { optionsVisible = true },
+        "注册表管理器"    to { registryVisible = true },
+        "网页导入"        to { webImportVisible = true },
+        "导入文件"        to { importVisible = true },
+        "导出"            to { exportVisible = true },
+        "备份与恢复"      to { backupVisible = true },
+        "展开优先级"      to { spreadVisible = true },
+        "自动推迟"        to { postponeVisible = true },
+        "学习会话"        to { startSession(dueSlotsForSession()) },
+        "命令面板"        to { paletteVisible = true },
+        "设置"            to { settingsVisible = true },
+        "关于"            to { aboutVisible = true },
+        "插入链接"        to { formatLinkVisible = true },
+        "仁慈重排"        to { mercyVisible = true },
+        "学习模拟"        to { learnSimVisible = true },
+        "任务列表编辑"    to { tasklistVisible = true },
+        "命中区编辑"      to { hitEditorVisible = true },
+        "样式表编辑"      to { stylesheetVisible = true },
+        "拼写检查"        to { spellTargetText = bodyHtml; spellVisible = true },
+        "计划参数"        to { planParamVisible = true },
+        "知识库分析"      to { analysisVisible = true },
+        "脚本编辑器"      to { scriptVisible = true },
+        "文件浏览器"      to { fileBrowserVisible = true },
+        "邮件导入"        to { mailImportVisible = true },
+        "布局管理"        to { layoutVisible = true },
+        "本地化"          to { localizationVisible = true }
+    )
+
+    /** 关掉所有浮层（自检与 Esc 共用） */
+    fun closeAllOverlays() {
+        optionsVisible = false; registryVisible = false; webImportVisible = false
+        importVisible = false; exportVisible = false; backupVisible = false
+        spreadVisible = false; postponeVisible = false; paletteVisible = false
+        settingsVisible = false; aboutVisible = false; formatLinkVisible = false
+        mercyVisible = false; learnSimVisible = false; tasklistVisible = false
+        hitEditorVisible = false; stylesheetVisible = false; spellVisible = false
+        planParamVisible = false; analysisVisible = false; scriptVisible = false
+        fileBrowserVisible = false; mailImportVisible = false
+        layoutVisible = false; localizationVisible = false
+        sessionVisible = false
+    }
+
     /** 阶段 3 浮层开关 */
     var optionsVisible by mutableStateOf(false)
     var registryVisible by mutableStateOf(false)

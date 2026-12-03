@@ -109,7 +109,14 @@ import androidx.compose.foundation.layout.Spacer
 // ═══════════════════════════════════════════════════════════════
 
 @Composable
-fun MainScreen(controller: AppController, window: Component? = null) {
+fun MainScreen(
+    controller: AppController,
+    window: Component? = null,
+    smoke: Boolean = false,
+    onSmokeDone: () -> Unit = {}
+) {
+    var smokeDone by remember { mutableStateOf(false) }
+    LaunchedEffect(smokeDone) { if (smokeDone) onSmokeDone() }
     val settings = controller.settings
     var searchQuery by remember { mutableStateOf("") }
     var leftWidth by remember { mutableStateOf(282.dp) }
@@ -510,6 +517,31 @@ fun MainScreen(controller: AppController, window: Component? = null) {
                         onDismiss = { controller.postponeVisible = false }
                     )
                 }
+            }
+
+            // ── 自检模式（--smoke）：逐个打开浮层，捕获异常 ──
+            LaunchedEffect(Unit) {
+                if (!smoke) return@LaunchedEffect
+                val targets = controller.smokeTargets()
+                for ((i, t) in targets.withIndex()) {
+                    kotlinx.coroutines.delay(700)
+                    controller.closeAllOverlays()
+                    controller.smokeIndex = i
+                    try {
+                        t.second()
+                        kotlinx.coroutines.delay(900)
+                        controller.smokeLog += "${i + 1}/${targets.size} ${t.first} OK"
+                    } catch (e: Throwable) {
+                        controller.smokeLog += "${i + 1}/${targets.size} ${t.first} FAIL: ${e::class.simpleName}: ${e.message}"
+                    }
+                    controller.closeAllOverlays()
+                }
+                controller.smokeIndex = -2
+                controller.smokeLog.forEach { println("[SMOKE] " + it) }
+                val ok = controller.smokeLog.count { it.endsWith("OK") }
+                val bad = controller.smokeLog.count { it.contains("FAIL") }
+                println("[SMOKE] DONE ok=" + ok + " fail=" + bad)
+                smokeDone = true
             }
 
             LaunchedEffect(Unit) { rootFocus.requestFocus() }

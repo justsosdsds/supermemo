@@ -237,6 +237,11 @@ fun main(args: Array<String>) = application {
             }
         }
 
-        MainScreen(controller = controller, window = window)
+        MainScreen(
+            controller = controller,
+            window = window,
+            smoke = System.getenv("SM19_SMOKE") == "1",
+            onSmokeDone = { exitApplication() }
+        )
     }
 }
