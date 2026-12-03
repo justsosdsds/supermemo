@@ -60,7 +60,8 @@ $tests = @(
     'com.supermemo.reader.NReaderEditTest',
     'com.supermemo.reader.NReaderReadPointTest',
     'com.supermemo.reader.NReaderImageTest',
-    'com.supermemo.engine.ConceptStatsTest'
+    'com.supermemo.engine.ConceptStatsTest',
+    'com.supermemo.engine.ExtrasTest'
 )
 
 # ---- run ------------------------------------------------------------------

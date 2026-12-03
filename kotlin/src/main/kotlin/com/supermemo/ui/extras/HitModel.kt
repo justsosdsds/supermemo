@@ -114,6 +114,23 @@ class HitAreaModel(
         const val MIN_POINTS = 3
         const val MAX_POINTS = 512
 
+        /** 纯函数版命令文本（UI 用不可变点列表时调用）。 */
+        fun commandText(points: List<HitPoint>, mode: HitMode = HitMode.HIT_TEST): String {
+            val coords = points.joinToString(",") { "${it.x},${it.y}" }
+            return "${mode.command}($coords)"
+        }
+
+        /** 纯函数版 Copy 文本：`x1,y1 x2,y2 ...`。 */
+        fun coordinateText(points: List<HitPoint>): String = points.joinToString(" ") { it.text() }
+
+        fun boundingBox(points: List<HitPoint>): IntRect? {
+            if (points.isEmpty()) return null
+            return IntRect(
+                points.minOf { it.x }, points.minOf { it.y },
+                points.maxOf { it.x }, points.maxOf { it.y }
+            )
+        }
+
         /**
          * 解析剪贴板里的坐标（原版 `ParseCoordinates` 的口径）：
          * 把 `(` `)` `,` `;` 制表/换行都当分隔符，丢掉非整数记号，
@@ -209,6 +226,45 @@ object HitGeometry {
     /** 两个整数是否近似相等（边界容差），仅调试/测试用。 */
     fun nearlyEqual(a: Int, b: Int, tolerance: Int = 0): Boolean = abs(a - b) <= tolerance
 }
+
+/** 图片按等比缩放居中显示时的变换（视图坐标 ⇄ 图片像素坐标）。 */
+data class FitTransform(
+    val scale: Float,
+    val offsetX: Float,
+    val offsetY: Float,
+    val drawnWidth: Float,
+    val drawnHeight: Float
+) {
+    fun toImage(x: Float, y: Float, imageW: Int, imageH: Int): HitPoint {
+        val ix = ((x - offsetX) / scale).roundToInt().coerceIn(0, (imageW - 1).coerceAtLeast(0))
+        val iy = ((y - offsetY) / scale).roundToInt().coerceIn(0, (imageH - 1).coerceAtLeast(0))
+        return HitPoint(ix, iy)
+    }
+
+    fun toViewX(px: Int): Float = offsetX + px * scale
+    fun toViewY(py: Int): Float = offsetY + py * scale
+}
+
+/** 等比缩放几何（Compose 的 `ContentScale.Fit` 等价物，纯函数可测）。 */
+object HitGeometryFit {
+    fun fit(imageW: Int, imageH: Int, viewW: Float, viewH: Float): FitTransform {
+        if (imageW <= 0 || imageH <= 0 || viewW <= 0f || viewH <= 0f) {
+            return FitTransform(1f, 0f, 0f, viewW.coerceAtLeast(1f), viewH.coerceAtLeast(1f))
+        }
+        val scale = min(viewW / imageW, viewH / imageH)
+        val dw = imageW * scale
+        val dh = imageH * scale
+        return FitTransform(
+            scale = scale,
+            offsetX = (viewW - dw) / 2f,
+            offsetY = (viewH - dh) / 2f,
+            drawnWidth = dw,
+            drawnHeight = dh
+        )
+    }
+}
+
+private fun Float.roundToInt(): Int = kotlin.math.round(this).toInt()
 
 /** 热区颜色/模式的持久化键（存本应用设置，原版也是写 settings 而非元素）。 */
 object HitEditorPrefs {

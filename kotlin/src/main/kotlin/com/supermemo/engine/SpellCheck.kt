@@ -273,6 +273,65 @@ object SpellCheck {
             italian russian africa australia canada india
             """.trimIndent().split(Regex("\\s+"))
         )
+        // 常用词补集（演示文本 / 常见拼写错误的目标词）
+        addAll(
+            """
+            receive receives received receiving sentence sentences mistake mistakes
+            misspelled misspelling spelling spellings jump jumps jumped jumping
+            lazy lazy fox foxes over under around across along behind beside
+            everybody everybody everything something anything nothing someone
+            anyone everyone nobody nowhere somewhere anywhere somewhere
+            because although however therefore moreover besides instead
+            already always never often sometimes usually rarely seldom
+            quickly slowly carefully easily hardly nearly almost quite rather
+            beautiful wonderful terrible horrible amazing exciting interesting
+            boring difficult important necessary possible impossible
+            accept except expect inspect respect suspect
+            affect effect effort afford offer
+            advice advise device devise
+            loose lose loss lost
+            quiet quite quit
+            their there they're
+            your you're
+            its it's
+            weather whether
+            board bored
+            break brake
+            write right
+            hear here
+            piece peace
+            choose chose chosen
+            speak spoke spoken
+            take took taken
+            give gave given
+            know knew known
+            grow grew grown
+            throw threw thrown
+            begin began begun
+            draw drew drawn
+            fly flew flown
+            forget forgot forgotten
+            get got gotten
+            hide hid hidden
+            lead led led
+            pay paid paid
+            say said said
+            see saw seen
+            sell sold sold
+            send sent sent
+            sing sang sung
+            sit sat sat
+            sleep slept slept
+            spend spent spent
+            stand stood stood
+            teach taught taught
+            tell told told
+            think thought thought
+            understand understood understood
+            wear wore worn
+            win won won
+            """.trimIndent().split(Regex("\\s+"))
+        )
     }.filter { it.isNotBlank() }.map { it.lowercase() }.toSet()
 
     // ══════════════════════════════════════════════════════════════════════
@@ -421,6 +480,11 @@ object SpellCheck {
                     val semi = html.indexOf(';', i + 1)
                     i = if (semi in (i + 2)..(i + 12)) semi + 1 else i + 1
                 }
+                urlPrefixLength(html, i) > 0 -> {
+                    var j = i
+                    while (j < n && !html[j].isWhitespace() && html[j] != '<' && html[j] != '>') j++
+                    i = j
+                }
                 isLetter(c) -> {
                     val start = i
                     var j = i
@@ -476,13 +540,27 @@ object SpellCheck {
     fun normalize(word: String): String =
         word.trim().lowercase().replace('\u2019', '\'')
 
+    /** 给 UI 预览用：去掉 HTML 标签/实体、压空白、截断。 */
+    fun replaceHtmlPreview(html: String, maxChars: Int = 400): String {
+        val stripped = html
+            .replace(Regex("<[^>]*>"), " ")
+            .replace(Regex("&[a-zA-Z#0-9]+;"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return if (stripped.length <= maxChars) stripped else stripped.take(maxChars) + "…"
+    }
+
     /**
-     * 带早停的编辑距离（Levenshtein，单位代价）。
-     * 超过 [cap] 直接返回 cap + 1，避免给每个词算完整矩阵。
+     * 带早停的 Damerau-Levenshtein 距离（最优字符串对齐：允许相邻字符交换）。
+     *
+     * 加交换是有意的：`teh`→`the`、`recieve`→`receive` 这类调换是最常见的
+     * 手误，普通 Levenshtein 会给 2 分，把它们排到别的词后面。
+     * 超过 [cap] 直接返回 cap + 1。
      */
     fun distance(a: String, b: String, cap: Int = 2): Int {
         if (a == b) return 0
         if (abs(a.length - b.length) > cap) return cap + 1
+        var prev2 = IntArray(b.length + 1)
         var prev = IntArray(b.length + 1) { it }
         var cur = IntArray(b.length + 1)
         for (i in 1..a.length) {
@@ -490,14 +568,19 @@ object SpellCheck {
             var rowMin = cur[0]
             for (j in 1..b.length) {
                 val cost = if (a[i - 1] == b[j - 1]) 0 else 1
-                cur[j] = min(
+                var v = min(
                     min(cur[j - 1] + 1, prev[j] + 1),
                     prev[j - 1] + cost
                 )
-                if (cur[j] < rowMin) rowMin = cur[j]
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    v = min(v, prev2[j - 2] + 1)
+                }
+                cur[j] = v
+                if (v < rowMin) rowMin = v
             }
             if (rowMin > cap) return cap + 1
-            val tmp = prev
+            val tmp = prev2
+            prev2 = prev
             prev = cur
             cur = tmp
         }
@@ -506,4 +589,12 @@ object SpellCheck {
 
     /** 只认 ASCII 拉丁字母：中文/日文等非英文文本不参与拼写检查。 */
     private fun isLetter(c: Char): Boolean = c in 'a'..'z' || c in 'A'..'Z'
+
+    /** 该位置是不是 URL 开头（返回前缀长度，0 = 不是）。 */
+    private fun urlPrefixLength(s: String, i: Int): Int {
+        for (p in listOf("http://", "https://", "ftp://", "www.")) {
+            if (s.startsWith(p, i, ignoreCase = true)) return p.length
+        }
+        return 0
+    }
 }

@@ -62,33 +62,39 @@ data class CssStyle(
 
     companion object {
         /**
-         * 解析 CSS 文本：找每一行 `key: value`，去掉 `;` 和引号，后出现的覆盖前面的。
-         * 认得的键：font-family / font-size / color / background-color。
-         * （与 Pascal `LoadStyleFromFile` 同一实现口径，含它的局限。）
+         * 解析 CSS 文本：按 `;` 切成声明，找每条里的 `key: value`，去掉 `;` 和引号，
+         * 后出现的覆盖前面的。认得的键：font-family / font-size / color / background-color。
+         *
+         * 比 Pascal 的逐行实现稍宽一点：支持 `body { color: 1; }` 这种一行多声明
+         * 的写法（UI 里允许手改 CSS），但语义仍是「后出现的覆盖」，不假装是完整解析器。
          */
         fun parse(css: String, fallback: CssStyle = CssStyle()): CssStyle {
             var s = fallback
             for (raw in css.lineSequence()) {
                 val line = raw.trim()
                 if (line.isEmpty() || line.startsWith("/*") || line.startsWith("*") ||
-                    line.startsWith("//") || line.startsWith("{") || line.startsWith("}")
+                    line.startsWith("//") || line == "{" || line == "}"
                 ) {
                     continue
                 }
-                val p = line.indexOf(':')
-                if (p <= 0) continue
-                var key = line.substring(0, p).trim().lowercase()
-                if (key.startsWith(".")) continue
-                var value = line.substring(p + 1).trim()
-                value = value.replace(";", "").replace("\"", "").replace("'", "").trim()
-                when (key) {
-                    "font-family" -> if (value.isNotEmpty()) s = s.copy(fontName = value)
-                    "font-size" -> value.removeSuffix("px").trim().toIntOrNull()?.let {
-                        s = s.copy(fontSizePx = it)
+                for (segment in line.split(';')) {
+                    val p = segment.indexOf(':')
+                    if (p <= 0) continue
+                    var key = segment.substring(0, p).trim().lowercase()
+                    // "body { color" -> "color"；避免把选择器当成属性名
+                    key = key.substringAfterLast('{').trim()
+                    if (key.startsWith(".") || key.startsWith("[") || key.contains('{')) continue
+                    val valueText = segment.substring(p + 1).trim()
+                    val value = valueText.replace("\"", "").replace("'", "").trim()
+                    when (key) {
+                        "font-family" -> if (value.isNotEmpty()) s = s.copy(fontName = value)
+                        "font-size" -> value.removeSuffix("px").trim().toIntOrNull()?.let {
+                            s = s.copy(fontSizePx = it)
+                        }
+                        "color" -> value.toIntOrNull()?.let { s = s.copy(fontColor = it) }
+                        "background-color" -> value.toIntOrNull()?.let { s = s.copy(backgroundColor = it) }
+                        else -> Unit
                     }
-                    "color" -> value.toIntOrNull()?.let { s = s.copy(fontColor = it) }
-                    "background-color" -> value.toIntOrNull()?.let { s = s.copy(backgroundColor = it) }
-                    else -> Unit
                 }
             }
             return s.normalized()
@@ -165,11 +171,12 @@ class StylesheetStore(
         if (!f.isFile) return false
         val ok = runCatching { f.delete() }.getOrDefault(false)
         if (ok && currentName().equals(sanitize(name), ignoreCase = true)) {
-            if (iniFile != null) {
-                val data = runCatching { if (iniFile.isFile) iniFile.readBytes() else ByteArray(0) }
+            val ini = iniFile
+            if (ini != null) {
+                val data = runCatching { if (ini.isFile) ini.readBytes() else ByteArray(0) }
                     .getOrDefault(ByteArray(0))
                 val next = IniText.deleteKey(data, SECTION, "Current")
-                if (next.isNotEmpty()) commitFile(iniFile, next)
+                if (next.isNotEmpty()) commitFile(ini, next)
             }
             prefs?.let {
                 runCatching {

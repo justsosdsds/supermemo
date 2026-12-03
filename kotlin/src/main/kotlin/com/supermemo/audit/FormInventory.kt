@@ -57,8 +57,8 @@ object FormInventory {
         // ── 组 1：主窗口与导航 ──
         FormEntry("uSMMain", "TSMMain", "主窗口：菜单栏+工具栏+状态栏", 1, 454, 34, 110.3, Status.MIGRATED, "ui/MainScreen.kt + Main.kt（菜单/工具栏/视图切换）"),
         FormEntry("uStatBar", "TStatBar", "状态栏", 1, 9, 0, 2.0, Status.MIGRATED, "ui/StatusBar.kt"),
-        FormEntry("uAncestors", "TAncestors", "祖先元素导航", 1, 12, 0, 3.0, Status.PENDING, ""),
-        FormEntry("uBack", "TBack", "返回历史", 1, 8, 0, 2.5, Status.PENDING, ""),
+        FormEntry("uAncestors", "TAncestors", "祖先元素导航", 1, 12, 0, 3.0, Status.MIGRATED, "ui/extras/AncestorsBar.kt（面包屑；Postpone branch 未接线，记 Open）"),
+        FormEntry("uBack", "TBack", "返回历史", 1, 8, 0, 2.5, Status.MIGRATED, "ui/extras/BackStack.kt（原 Pascal 单元本身是空窗体，仅 TImage）"),
 
         // ── 组 2：集合管理 ──
         FormEntry("uLoginDialog", "TLoginDialog", "集合登录", 2, 5, 0, 1.5, Status.MERGED, "合并进「打开集合」流程（无密码集合）"),
@@ -82,7 +82,7 @@ object FormInventory {
         FormEntry("uElementFilter", "TElementFilter", "元素筛选", 5, 30, 0, 8.0, Status.MERGED, "合并进 ui/browser/BrowserFilter.kt"),
         FormEntry("uTitleEdit", "TTitleEdit", "编辑标题", 5, 6, 0, 1.5, Status.MERGED, "合并进右栏「属性」tab"),
         FormEntry("uHTMLForm", "THTMLForm", "HTML 导出", 5, 10, 0, 3.0, Status.MERGED, "engine/Exporter.kt（HTML 导出）"),
-        FormEntry("uHitEditor", "THitEditor", "命中区编辑", 5, 15, 0, 4.0, Status.PENDING, ""),
+        FormEntry("uHitEditor", "THitEditor", "命中区编辑", 5, 15, 0, 4.0, Status.MIGRATED, "ui/extras/HitEditor.kt（多边形/命中测试；不写组件参数，原版也只出脚本）"),
 
         // ── 组 6/7：学习（共用 uLearnForm） ──
         FormEntry("uLearnForm", "TLearnForm", "学习面板（Topic+Item）", 6, 120, 0, 40.0, Status.MIGRATED, "ui/learn/SessionScreen.kt（Q/A 会话）"),
@@ -98,8 +98,8 @@ object FormInventory {
 
         // ── 组 10：Auto-postpone ──
         FormEntry("uPostponeDlg", "TPostponeDlg", "推迟设置", 10, 18, 0, 14.9, Status.MIGRATED, "ui/workload/PostponeDialog.kt（模拟预览+确认）"),
-        FormEntry("uMercyForm", "TMercyForm", "仁慈重排", 10, 25, 0, 7.0, Status.PENDING, ""),
-        FormEntry("uMercyOptions", "TMercyOptions", "重排参数", 10, 15, 0, 4.0, Status.PENDING, ""),
+        FormEntry("uMercyForm", "TMercyForm", "仁慈重排", 10, 25, 0, 7.0, Status.MIGRATED, "ui/extras/MercyDialog.kt + engine/Mercy.kt"),
+        FormEntry("uMercyOptions", "TMercyOptions", "重排参数", 10, 15, 0, 4.0, Status.MIGRATED, "ui/extras/MercyDialog.kt（collection.ini [Mercy]，字节保真）"),
 
         // ── 组 11：学习队列 ──
         FormEntry("uSetPendingDlg", "TSetPendingDlg", "待学队列", 11, 7, 0, 2.7, Status.MIGRATED, "ui/priority/PendingDialog.kt"),
@@ -108,7 +108,7 @@ object FormInventory {
         // ── 组 12：Workload ──
         FormEntry("uWorkload", "TWorkload", "工作负载", 12, 20, 0, 6.0, Status.MIGRATED, "ui/workload/WorkloadChart.kt"),
         FormEntry("uWorkloadForm", "TWorkloadForm", "负载图表", 12, 15, 0, 5.0, Status.MIGRATED, "ui/workload/WorkloadChart.kt"),
-        FormEntry("uSimDlg", "TSimDlg", "学习模拟", 12, 25, 0, 8.0, Status.PENDING, ""),
+        FormEntry("uSimDlg", "TSimDlg", "学习模拟", 12, 25, 0, 8.0, Status.MIGRATED, "ui/extras/LearnSimDialog.kt + engine/LearnSim.kt（真实 Scheduler；非 alg17 矩阵）"),
 
         // ── 组 13：统计与历史 ──
         FormEntry("uStats", "TStats", "统计", 13, 30, 0, 9.0, Status.MIGRATED, "ui/stats/StatsScreen.kt"),
@@ -162,17 +162,17 @@ object FormInventory {
         FormEntry("uSleepForm", "TSleepForm", "睡眠优化（已排除）", 17, 96, 76, 24.8, Status.DROPPED),
         FormEntry("uSleepGraph", "TSleepGraph", "睡眠图", 17, 10, 0, 3.0, Status.DROPPED, "睡眠优化功能的配套图表"),
         FormEntry("uPlanDlg", "TPlanDlg", "计划", 17, 78, 0, 13.6, Status.MIGRATED, "ui/plan/PlanScreen.kt（月历+拖拽）"),
-        FormEntry("uPlanParamDlg", "TPlanParamDlg", "计划参数", 17, 10, 0, 2.7, Status.PENDING, ""),
+        FormEntry("uPlanParamDlg", "TPlanParamDlg", "计划参数", 17, 10, 0, 2.7, Status.MIGRATED, "ui/extras/PlanParamDialog.kt（Length/Margin/Method 存应用设置）"),
         FormEntry("uTaskManager", "TTaskManager", "任务管理", 17, 30, 0, 8.0, Status.MIGRATED, "ui/plan/TaskList.kt"),
-        FormEntry("uTasklistEditor", "TTasklistEditor", "任务列表", 17, 20, 0, 5.0, Status.PENDING, ""),
+        FormEntry("uTasklistEditor", "TTasklistEditor", "任务列表", 17, 20, 0, 5.0, Status.MIGRATED, "ui/extras/TasklistEditor.kt（registry/tasklist.dat 29B 真实格式）"),
         FormEntry("uQuestions", "TQuestions", "问卷", 17, 15, 0, 4.0, Status.DROPPED, "原版问卷（注册/用户调研），与本工程无关"),
         FormEntry("uQODDlg", "TQODDlg", "每日一问", 17, 12, 0, 3.5, Status.DROPPED, "「每日一问」，原版问卷类功能"),
         FormEntry("uContributions", "TContributions", "贡献", 17, 10, 0, 2.5, Status.DROPPED, "原版贡献者列表，与本工程无关"),
         FormEntry("uFAQDlg", "TFAQDlg", "FAQ", 17, 10, 0, 3.0, Status.DROPPED, "原版 FAQ，与本工程无关"),
         FormEntry("uPleaseDlg", "TPleaseDlg", "注册提示", 17, 7, 0, 5.4, Status.DROPPED, "原版注册提示，与本工程无关"),
         FormEntry("uRegistrationForm", "TRegistrationForm", "注册", 17, 10, 0, 3.7, Status.DROPPED, "原版注册表单，与本工程无关"),
-        FormEntry("uStylesheetEditor", "TStylesheetEditor", "样式表", 17, 15, 0, 4.5, Status.PENDING, ""),
-        FormEntry("uSpellDlg", "TSpellDlg", "拼写检查", 17, 12, 0, 3.0, Status.PENDING, ""),
+        FormEntry("uStylesheetEditor", "TStylesheetEditor", "样式表", 17, 15, 0, 4.5, Status.MIGRATED, "ui/extras/StylesheetEditor.kt（styles/<name>.css + collection.ini [Stylesheet]）"),
+        FormEntry("uSpellDlg", "TSpellDlg", "拼写检查", 17, 12, 0, 3.0, Status.MIGRATED, "ui/extras/SpellDialog.kt + engine/SpellCheck.kt（1666 词表 + Damerau≤2）"),
         FormEntry("uMsgDialog", "TMsgDialog", "消息", 17, 5, 0, 1.5, Status.MERGED, "合并进 ui/tools/CommonDialogs.kt"),
         FormEntry("uComponentEditor2", "TComponentEditor", "组件编辑", 17, 8, 0, 2.0, Status.MERGED, "ui/editor/ComponentPanel.kt"),
         FormEntry("uThemeTestDlg", "TThemeTestDlg", "主题测试", 17, 5, 0, 1.5, Status.DROPPED, "开发期主题测试窗体，非用户功能"),
