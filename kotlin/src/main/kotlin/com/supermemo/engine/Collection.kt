@@ -15,6 +15,7 @@ import com.supermemo.data.Int32ArrayFile
 import com.supermemo.data.TDateTime
 import com.supermemo.data.WorkloadFile
 import java.io.File
+import kotlin.jvm.JvmName
 
 /**
  * 集合存储 —— `CollectionReader` + `CollectionWriter` 的唯一实现。
@@ -258,6 +259,19 @@ class CollectionStore(override val root: String) : CollectionWriter {
         return textRegistry().memberText(rid)
     }
 
+    /**
+     * `elements/<slot>.HTM` —— 原版的正文显示快照（= smextract.BodyToElementHtml 形态，
+     * 即正文的换行已换成 `</P>\r\n<P>`）。给 UI / 阅读器直接显示用。
+     *
+     * @return 文件内容（UTF-8）；文件不存在 / 读失败 / slot 非法返回 null
+     */
+    fun elementHtml(slot: Int): String? {
+        if (slot < 1) return null
+        val f = File(rootDir, "elements${File.separator}$slot.HTM")
+        if (!f.isFile) return null
+        return runCatching { String(f.readBytes(), Charsets.UTF_8) }.getOrNull()
+    }
+
     /** 知识树（rootSlot 默认 1） */
     override fun buildTree(rootSlot: Int): TreeNode {
         val visited = HashSet<Int>()
@@ -362,12 +376,35 @@ class CollectionStore(override val root: String) : CollectionWriter {
     /**
      * 开一个事务。块内可以多次 put*，块正常结束才落盘（两阶段提交）；
      * 抛异常则全部丢弃，磁盘上的文件一个字节不动。
+     *
+     * 两个重载（原因见 [CollectionTxScope]）：
+     *   · 本函数 = `CollectionWriter` 接口签名（`TxScope.() -> T`）。对 Kotlin 调用方
+     *     **隐藏**（[DeprecationLevel.HIDDEN]），但仍是真正的 override —— 拿
+     *     `CollectionWriter` / `CollectionReader` 引用的阶段 1 代码照旧工作。
+     *   · [transaction]（下一函数，receiver = [CollectionTxScope]）是具体类型调用时
+     *     实际选中的那个，块里同时能调 TxScope + TxScope2 的方法。
      */
-    override fun <T> transaction(block: TxScope.() -> T): T {
+    @Deprecated(
+        "接口签名；具体类型请用 CollectionTxScope 重载（见 CollectionTxScope 的注释）",
+        level = DeprecationLevel.HIDDEN
+    )
+    override fun <T> transaction(block: TxScope.() -> T): T = runTransaction { tx -> tx.block() }
+
+    /**
+     * 事务重载：receiver 同时暴露 `TxScope` + `TxScope2`。
+     *
+     * `@JvmName` 只用来避开与上面 override 的 JVM 签名冲突（擦除后同为
+     * `transaction(Function1)`）；Kotlin 侧两个都叫 `transaction`。
+     */
+    @JvmName("transactionWithTxScope2")
+    fun <T> transaction(block: CollectionTxScope.() -> T): T = runTransaction { tx -> tx.block() }
+
+    /** 两个重载的共同实现：内存事务 → 两阶段提交 → 重载缓存。 */
+    private fun <T> runTransaction(block: (CollectionTxScope) -> T): T {
         ensureLoaded()
         val tx = TxScopeImpl(rootDir)
         val result = try {
-            tx.block()
+            block(tx)
         } catch (e: Throwable) {
             tx.discard()
             throw e

@@ -151,3 +151,44 @@ kotlin/
 | `testcontentsdead` | 5 | æ­»è¡Œæ ¡éªŒ |
 
 **Kotlin ä¾§è¦å†™ç­‰ä»·çš„æµ‹è¯•**ï¼Œç”¨åŒä¸€ä»½ EXTEST æ•°æ®ï¼Œå¯¹æ¯”åŒæ ·çš„æ–­è¨€ã€‚
+
+---
+
+## Æß¡¢½×¶Î 2 ¼Æ»®£¨½øĞĞÖĞ£©
+
+½×¶Î 1 ½»¸¶£ºÊı¾İ²ã + Ñ§Ï°ÒıÇæ + Ö÷Á÷³Ì½çÃæ + ÔÄ¶ÁÆ÷£¬161 µ¥²â + 30 ¶Ëµ½¶ËÈ«ÂÌ¡£
+½×¶Î 2 Ä¿±ê£º²¹Æë¹¦ÄÜ×é 4/6/7/11/12/13/14/15/16¡£
+
+### ÆõÔ¼À©Õ¹£¨lead£¬ÒÑÍê³É£©
+`core/Contracts2.kt` ĞÂÔö£º
+- `TxScope2`£¨9 ¸öĞ´·½·¨£©£º`putQueueOrder` / `putElementHtml` / `putReadPoint` /
+  `clearReadPoint` / `putHighlight` / `putPostponeCounters` / `putOutstanding` / `putOutstandingDay`
+- `LearningSession`£¨Item Q/A ·­Ãæ»á»°£©
+- `KnowledgeOrganizer`£¨Reference / Link / Concept£©
+- `StatsAndWorkload`£¨Í³¼Æ / ¸ºÔØ / Auto-postpone£©
+- `ImportExport` + `BackupService`
+
+### ²¢ĞĞ·Ö¹¤
+
+| Agent | Ä£¿é | ÎÄ¼şËùÓĞÈ¨ | ¹¦ÄÜ×é |
+|---|---|---|---|
+| **txscope2** | Ğ´Èë²ãÀ©Õ¹ | `engine/CollectionWriter.kt`, `engine/Collection.kt` | »ù´¡ |
+| **learning-flow** | Item ¸´Ï°»á»° | `engine/Session.kt`, `engine/ItemReview.kt`, `ui/learn/**` | 6/7/11 |
+| **knowledge-org** | ÖªÊ¶×éÖ¯ + Browser | `engine/{References,Links,Concepts,KnowledgeStore}.kt`, `ui/browser/**`, `ui/concept/**` | 4/14 |
+| **stats-workload** | Í³¼Æ + ÍÆ³Ù | `engine/{Statistics,PostponeService,StatsStore}.kt`, `ui/stats/**`, `ui/workload/**` | 9/10/12/13 |
+| **import-export** | µ¼Èëµ¼³ö + ±¸·İ | `engine/{Importer,Exporter,BackupService}.kt`, `ui/import/**` | 15/16 |
+
+### ½×¶Î 2 ÑéÊÕ±ê×¼
+
+Ã¿¸ö¹¦ÄÜ×é±ØĞë¹ı£º
+1. ĞÂ½çÃæÄÜÊµ¼ÊÖ´ĞĞ£¨°´Å¥ÕæµÄµ÷ÒıÇæ£©
+2. ½á¹û·ûºÏÄæÏò½áÂÛ£¨Óë Pascal ²àÊı¾İ¶ÔÕÕ£©
+3. Êı¾İÕıÈ·±£´æ£¨Ğ´ÅÌºóÖØ¶ÁÒ»ÖÂ£©
+4. ¹Ø±ÕÖØ¿ª×´Ì¬Ò»ÖÂ
+5. ²»Ëğ»µÖªÊ¶¿â£¨master ¼¯ºÏ¹şÏ£²»±ä£©
+6. ²»ÒıÈëÅÅ³Ì/ÀúÊ·´íÎó
+
+»ã×ÜÊ±Òª¸ø³ö£º
+- `run-tests.ps1` µÄ×ÜÊı£¨½×¶Î 1 »ùÏß 161£¬½×¶Î 2 Ó¦ÏÔÖøÔö¼Ó£©
+- ¶Ëµ½¶ËÑéÖ¤µÄÀ©Õ¹£¨`tools/E2eVerify.kt` Òª¼ÓĞÂÁ÷³Ì£©
+- ¸÷¹¦ÄÜ×éµÄÊµ²â½ØÍ¼

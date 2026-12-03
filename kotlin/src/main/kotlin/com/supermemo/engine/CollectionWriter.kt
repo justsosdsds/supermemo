@@ -1,12 +1,15 @@
 package com.supermemo.engine
 
+import com.supermemo.core.CollectionWriter
 import com.supermemo.core.TxScope
+import com.supermemo.core.TxScope2
 import com.supermemo.data.ByteIO
 import com.supermemo.data.CommitResult
 import com.supermemo.data.Compon
 import com.supermemo.data.ComponCodec
 import com.supermemo.data.ContentsBuffer
 import com.supermemo.data.EI
+import com.supermemo.data.ElementInfo
 import com.supermemo.data.ElementTable
 import com.supermemo.data.ElementTypeValues
 import com.supermemo.data.Int32ArrayFile
@@ -18,7 +21,23 @@ import com.supermemo.data.WorkloadFile
 import java.io.File
 
 /**
- * `TxScope` 的实现 —— 一次事务内的所有写操作。
+ * 事务块的完整接收者：阶段 1 的 [TxScope] + 阶段 2 的 [TxScope2]。
+ *
+ * ⚠ 为什么需要这个接口（而不是直接把 `TxScope2` 当 receiver）：
+ * `core/Contracts.kt` 的 `CollectionWriter.transaction` 签名是 `TxScope.() -> T`，
+ * 契约已冻结、不能改。`CollectionStore` 于是同时提供两个 `transaction`：
+ *   · `override fun transaction(block: TxScope.() -> T)`（接口实现，对调用方隐藏）；
+ *   · `fun transaction(block: CollectionTxScope.() -> T)`（具体类型调用走这个）。
+ * 这样 `store.transaction { putQueueOrder(...) ; createElement(...) }` 一个块里
+ * 两侧方法都能用，同时 `CollectionWriter.transaction { }`（接口静态视图）继续兼容。
+ *
+ * 实现 = [TxScopeImpl]（内部类）。调用方不要自己造事务对象，只经由
+ * [CollectionStore.transaction] 拿。
+ */
+interface CollectionTxScope : TxScope, TxScope2
+
+/**
+ * `CollectionTxScope` 的实现 —— 一次事务内的所有写操作。
  *
  * 转译来源（逐函数对照）：
  *   createElement   ← smbatchimp.CreateElement（= smwrite.NewElementRecord + InsertAsLastChild
@@ -36,9 +55,19 @@ import java.io.File
  *   ensureQueueConsistent ← smwrite.QueueAfterAddingSlot
  *   retireElement   ← smelwindlearn.LrnTopicDone（P0_SCHED_WRITEBACK.md §1.1 的 6 字节 diff）
  *
+ * 阶段 2 新增（TxScope2）：
+ *   putQueueOrder   ← 整条 priority.sub 写回（SMPWriteQueue 的成员护栏）
+ *   putElementHtml  ← smextract.BodyToElementHtml / smelwindcomp.ElWindWriteComponentsEx
+ *   putReadPoint    ← smelwindedit.EdReadPointSet + smcomponwr.SetReadPointInReserved
+ *   clearReadPoint  ← smelwindedit.EdReadPointClear
+ *   putHighlight    ← smelwindedit.EdWrapSelection 的**降级**形态（见方法注释）
+ *   putPostponeCounters ← smautopostpone（+49 / +53）
+ *   putOutstanding  ← smoutstanding.WriteCache（三个 .sub）
+ *   putOutstandingDay ← smoutstanding.SetCacheDay
+ *
  * 所有改动先落在内存，[commit] 一次两阶段提交；[discard] 丢弃（块抛异常时）。
  */
-internal class TxScopeImpl(rootDir: File) : TxScope {
+internal class TxScopeImpl(rootDir: File) : CollectionTxScope {
 
     private val files = TxFiles(rootDir)
     private val text = TxRegistry(files, "Text")
@@ -272,7 +301,22 @@ internal class TxScopeImpl(rootDir: File) : TxScope {
         storeElements()
     }
 
+    /**
+     * 写正文（= smelwindfmt.FmtWriteBody）：
+     *   1. 追加一个新 Text 成员（旧成员一个字节不动）；
+     *   2. 第一个 HTML 组件的 registryId 指向新成员（组长度不变 => 原地改 4 字节），
+     *      元素还没有组件时补一个 HTML 组件组并把 +6 指过去；
+     *   3. 同步 `elements/<slot>.HTM`（= ElWindWriteComponentsEx 的 WriteBody 分支）。
+     *
+     * ⚠ 第 3 步是阶段 2 补的：阶段 1 的 putBody 不写这个镜像文件
+     * （KOTLIN_A_DATA_CORE.md §10 第 18 条记录的已知缺口），原版一直会写。
+     * 现在 putBody / putHighlight 共用这一条路径。
+     */
     override fun putBody(slot: Int, body: String) {
+        writeBody(slot, body)
+    }
+
+    private fun writeBody(slot: Int, body: String) {
         val t = table()
         val e = t.infoOrNull(slot)
             ?: throw IllegalArgumentException("element slot $slot is beyond ElementInfo.dat (rows=${t.rows})")
@@ -302,6 +346,9 @@ internal class TxScopeImpl(rootDir: File) : TxScope {
             storeCompon()
             storeElements()
         }
+
+        // elements/<slot>.HTM：正文快照（BodyToElementHtml，UTF-8）
+        writeElementHtml(slot, body)
     }
 
     /**
@@ -460,7 +507,192 @@ internal class TxScopeImpl(rootDir: File) : TxScope {
         storeElements()
     }
 
+    // ══════════════════════════════════════════════════════════════════
+    //  TxScope2（阶段 2 的新写入能力）
+    // ══════════════════════════════════════════════════════════════════
+
+    /**
+     * 整条队列写回 `info/priority.sub`（= SMPWriteQueue 的成员护栏）。
+     *
+     * 校验（不通过就抛异常，事务整体回滚）：
+     *   · 长度必须 = 活元素数（空槽 / 死槽不占位）；
+     *   · 每个 id 必须是活元素；
+     *   · 不许重复（三条合起来 = 活元素的一个排列）。
+     */
+    override fun putQueueOrder(ids: List<Int>) {
+        val t = table()
+        val live = t.liveCount()
+        require(ids.size == live) {
+            "queue order must list all $live live elements, got ${ids.size}"
+        }
+        val seen = HashSet<Int>(ids.size * 2)
+        for ((position, id) in ids.withIndex()) {
+            require(id in 1..t.rows) {
+                "queue position $position refers to slot $id, outside 1..${t.rows}"
+            }
+            require(!t.isFree(id)) {
+                "queue position $position refers to slot $id, which is not a live element"
+            }
+            require(seen.add(id)) { "queue order lists slot $id more than once" }
+        }
+        queueIds = ids.toMutableList()
+        storeQueue()
+    }
+
+    /**
+     * 写 `elements/<slot>.HTM`（原版的正文显示快照）。
+     *
+     * 参数是**正文**（和 putBody 同一口径）：换行按
+     * `smextract.BodyToElementHtml` 换成 `</P>\r\n<P>`，UTF-8 落盘。
+     * 槽位没有对应文件时直接新建。
+     */
+    override fun putElementHtml(slot: Int, html: String) {
+        liveElement(slot, "putElementHtml")
+        writeElementHtml(slot, html)
+    }
+
+    /**
+     * 写阅读点（= smelwindedit.EdReadPointSet → smcomponwr.SetReadPointInReserved）。
+     *
+     * 偏移都在**组件组的参数块**里（组头 11 字节之后、组件之前），不是相对组起点；
+     * 字段宽度按 smcompon.pas 的 TSMReadPoint：+23 Scaled(u8) / +24 Start(i32) /
+     * +28 Length(u16) / +30 Component(u8) / +35 ScrollTop(i32)。
+     * 长度与组件号按原版夹取（Length 夹到 0..65535，Component 夹到 0..255）。
+     */
+    override fun putReadPoint(slot: Int, start: Int, length: Int, component: Int, scrollTop: Int) {
+        require(start >= 0) { "read point start must be >= 0, got $start" }
+        writeReadPoint(slot, start, length, component, scrollTop)
+    }
+
+    /**
+     * 清阅读点：四个数据字段全部置 0，Scaled(+23) 保持原版的 1。
+     * （原版 EdReadPointClear 用「Component = 0」表示没有阅读点。）
+     */
+    override fun clearReadPoint(slot: Int) {
+        writeReadPoint(slot, 0, 0, 0, 0)
+    }
+
+    /**
+     * 高亮写回（降级实现）。
+     *
+     * ⚠ **已知偏差（行为等价、字节不同）**：原版把高亮存在组件的 **format** 结构里，
+     * 我们没有解出 format 的结构。这里退化成「在正文 HTML 里给 [startChar, endChar)
+     * 包上 `<SPAN class=highlight>`」，再走和 [putBody] **完全相同**的写回路径：
+     * Text 新成员 + 第一个 HTML 组件的 registryId + `elements/<slot>.HTM`。
+     * 后果：正文与正文文件里多了 SPAN 标记，组件 format 一个字节不动。
+     *
+     * 偏移口径 = **可见字符（Unicode 码点）偏移**，与 extract / cloze 一致
+     * （只跳过 `<...>` 标签，不折叠空白、不解码实体；标记不会插进标签内部）。
+     *
+     * @param color 接口兼容保留：原版颜色在 format 里，降级形态没有可写的位置，
+     *              当前固定写 `class=highlight`（= 默认黄色高亮），颜色不落盘。
+     */
+    override fun putHighlight(slot: Int, startChar: Int, endChar: Int, color: String) {
+        require(startChar >= 0) { "highlight startChar must be >= 0, got $startChar" }
+        val e = liveElement(slot, "putHighlight")
+        val bodyId = if (e.componPos >= 0) {
+            ComponCodec.firstHtmlRegistryId(compon(), e.componPos)
+        } else {
+            0
+        }
+        require(bodyId > 0) { "putHighlight: element $slot has no HTML body component" }
+        val body = text.text(bodyId)
+        require(body.isNotEmpty()) { "putHighlight: element $slot has an empty body" }
+        val marked = Extractor.markSelection(body, startChar, endChar, HIGHLIGHT_CLASS)
+        writeBody(slot, marked)
+    }
+
+    /**
+     * 写推迟计数：元素记录 +49 TotalPostpones / +53 RecentPostpones（i32）。
+     * 原版 Auto-postpone 改的就是这两个字段（smautopostpone.pas）。
+     */
+    override fun putPostponeCounters(slot: Int, total: Int, recent: Int) {
+        liveElement(slot, "putPostponeCounters")
+        val t = table()
+        val rec = t.record(slot)
+        ByteIO.putI32(rec, EI.TOTAL_POSTPONES, total)
+        ByteIO.putI32(rec, EI.RECENT_POSTPONES, recent)
+        t.put(slot, rec)
+        storeElements()
+    }
+
+    /**
+     * 全量写 `info/Outstanding*.sub` 三个文件（= smoutstanding.WriteCache）：
+     *   · `OutstandingTopics.sub` = topics
+     *   · `OutstandingItems.sub`  = items
+     *   · `Outstanding.sub`       = **items ++ topics**（实测顺序：先 items 后 topics）
+     * 三个文件同一次两阶段提交（要么全换、要么全不动）。
+     */
+    override fun putOutstanding(topics: List<Int>, items: List<Int>) {
+        requireLiveSlots("putOutstanding topics", topics)
+        requireLiveSlots("putOutstanding items", items)
+        files.write(P_OUT_TOPICS, Int32ArrayFile.encode(topics))
+        files.write(P_OUT_ITEMS, Int32ArrayFile.encode(items))
+        files.write(P_OUT_ALL, Int32ArrayFile.encode(items + topics))
+    }
+
+    /**
+     * 写 `collection.ini` 的 `[Learning] Outstanding day`（= smoutstanding.SetCacheDay）。
+     * 字节保真：只替换该键的值，键名大小写与整个文件布局都不动（见 [CollectionIni]）。
+     */
+    override fun putOutstandingDay(dayIndex: Int) {
+        require(dayIndex >= 0) { "outstanding day index must be >= 0, got $dayIndex" }
+        files.write(P_INI, CollectionIni.setInteger(files.read(P_INI), "Learning", "Outstanding day", dayIndex))
+    }
+
     // ── 内部小工具 ──
+
+    /** 取活元素记录；越界 / 空槽都抛异常（事务回滚）。 */
+    private fun liveElement(slot: Int, what: String): ElementInfo {
+        val t = table()
+        val e = t.infoOrNull(slot)
+            ?: throw IllegalArgumentException("$what: element slot $slot is beyond ElementInfo.dat (rows=${t.rows})")
+        require(!e.isFree) { "$what: slot $slot is a free slot (titleId = -1)" }
+        return e
+    }
+
+    /** `elements/<slot>.HTM`：正文按 BodyToElementHtml 换成段落分隔，UTF-8。 */
+    private fun writeElementHtml(slot: Int, body: String) {
+        val html = Extractor.bodyToElementHtml(body)
+        files.write(P_ELEMENTS + slot + ".HTM", html.toByteArray(Charsets.UTF_8))
+    }
+
+    /**
+     * 写参数块里的阅读点（原版 SetReadPointInReserved）：长度不变 => compon.dat 原地覆盖。
+     */
+    private fun writeReadPoint(slot: Int, start: Int, length: Int, component: Int, scrollTop: Int) {
+        val e = liveElement(slot, "putReadPoint")
+        require(e.componPos >= 0) {
+            "putReadPoint: element $slot has no component group (+6 = -1); write a body first"
+        }
+        val data = compon().copyOf()
+        val group = ComponCodec.parseGroup(data, e.componPos)
+            ?: throw IllegalArgumentException(
+                "putReadPoint: no parsable component group for element $slot at +6 = ${e.componPos}"
+            )
+        require(group.skip >= READ_POINT_MIN_RESERVED) {
+            "putReadPoint: element $slot has a ${group.skip}-byte parameter block, " +
+                "need at least $READ_POINT_MIN_RESERVED"
+        }
+        val off = group.pos + GROUP_RESERVED_OFF
+        ByteIO.putU8(data, off + Compon.RP_SCALED, 1)
+        ByteIO.putI32(data, off + Compon.RP_START, start)
+        ByteIO.putU16(data, off + Compon.RP_LENGTH, length.coerceIn(0, 0xFFFF))
+        ByteIO.putU8(data, off + Compon.RP_COMPONENT, component.coerceIn(0, 0xFF))
+        ByteIO.putI32(data, off + Compon.RP_SCROLL, scrollTop)
+        componBytes = data
+        storeCompon()
+    }
+
+    /** 检查一组槽位都是活元素（写 Outstanding*.sub 前的护栏）。 */
+    private fun requireLiveSlots(what: String, ids: List<Int>) {
+        val t = table()
+        for (id in ids) {
+            require(id in 1..t.rows && !t.isFree(id)) {
+                "$what: slot $id is not a live element (rows=${t.rows})"
+            }
+        }
+    }
 
     /** 空集合（还没有任何记录）时的底稿：只把 +48 Forgetting index 设成默认 10。 */
     private fun defaultTemplate(): ByteArray {
@@ -491,6 +723,21 @@ internal class TxScopeImpl(rootDir: File) : TxScope {
     private companion object {
         const val HIST_SIZE = 39
 
+        /** 组头 11 字节之后的参数块起点（= smelwindedit.SME_GROUP_RES_OFF） */
+        const val GROUP_RESERVED_OFF = 11
+
+        /** 参数块至少要有这么多字节才放得下阅读点（= SME_RES_MIN = RP_SCROLL + 4） */
+        const val READ_POINT_MIN_RESERVED = 39
+
+        /** 高亮用的 CSS class（降级形态固定写这个） */
+        const val HIGHLIGHT_CLASS = "highlight"
+
+        const val P_ELEMENTS = "elements/"
+        const val P_INI = "collection.ini"
+        const val P_OUT_ALL = "info/Outstanding.sub"
+        const val P_OUT_ITEMS = "info/OutstandingItems.sub"
+        const val P_OUT_TOPICS = "info/OutstandingTopics.sub"
+
         const val P_INFO = "info/ElementInfo.dat"
         const val P_CONTENTS = "info/contents.dat"
         const val P_COMPON = "info/compon.dat"
@@ -498,5 +745,134 @@ internal class TxScopeImpl(rootDir: File) : TxScope {
         const val P_WORKLOAD = "info/workload.dat"
         const val P_HISTORY = "info/RepetitionHistory.dat"
         const val P_REPS = "info/repetitions.dat"
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════════
+//  TxScope2 桥：只有 CollectionWriter / TxScope 静态视图的调用方
+// ══════════════════════════════════════════════════════════════════════
+
+/**
+ * 把 [TxScope] 视图升级成 [TxScope2]。
+ *
+ * 为什么需要：`CollectionWriter.transaction { }` 的 receiver 静态类型是 `TxScope`
+ * （核心契约冻结），看不到阶段 2 的新方法。这几个扩展函数让
+ * `writer.transaction { putQueueOrder(ids) }` 在 **engine 包内** 直接可用
+ * （同包扩展无需 import；其他包请 `import com.supermemo.engine.putQueueOrder`）。
+ *
+ * 运行时要求底层事务对象实现了 [TxScope2]（`CollectionStore.transaction` 满足）；
+ * 只实现了 [TxScope] 的测试替身调用这些扩展会抛 [UnsupportedOperationException]。
+ */
+val TxScope.tx2: TxScope2
+    get() = this as? TxScope2
+        ?: throw UnsupportedOperationException(
+            "transaction scope ${this.javaClass.name} does not implement TxScope2"
+        )
+
+fun TxScope.putQueueOrder(ids: List<Int>) = tx2.putQueueOrder(ids)
+
+fun TxScope.putElementHtml(slot: Int, html: String) = tx2.putElementHtml(slot, html)
+
+fun TxScope.putReadPoint(slot: Int, start: Int, length: Int, component: Int, scrollTop: Int) =
+    tx2.putReadPoint(slot, start, length, component, scrollTop)
+
+fun TxScope.clearReadPoint(slot: Int) = tx2.clearReadPoint(slot)
+
+fun TxScope.putHighlight(slot: Int, startChar: Int, endChar: Int, color: String = "yellow") =
+    tx2.putHighlight(slot, startChar, endChar, color)
+
+fun TxScope.putPostponeCounters(slot: Int, total: Int, recent: Int) =
+    tx2.putPostponeCounters(slot, total, recent)
+
+fun TxScope.putOutstanding(topics: List<Int>, items: List<Int>) = tx2.putOutstanding(topics, items)
+
+fun TxScope.putOutstandingDay(dayIndex: Int) = tx2.putOutstandingDay(dayIndex)
+
+/**
+ * `collection.ini` 的**字节保真**小改器（只改一个整数值）。
+ *
+ * 为什么不用「读出来重写整个 ini」：原版 `TIniFile.WriteInteger` 会重排 / 丢注释；
+ * 阶段 2 的要求是「键名大小写保持原样，只改值，不要重排整个文件」。
+ * 实现按 ISO-8859-1（Latin-1）**1:1 往返**，任何 ANSI 字节都原样保留。
+ */
+internal object CollectionIni {
+
+    private data class Line(val text: String, val eol: String)
+
+    fun setInteger(bytes: ByteArray, section: String, key: String, value: Int): ByteArray {
+        val text = String(bytes, Charsets.ISO_8859_1)
+        val lines = splitLines(text)
+        val eol = if (text.contains("\r\n")) "\r\n" else "\n"
+        val valueText = value.toString()
+
+        val secIndex = lines.indexOfFirst { sectionNameOf(it.text)?.equals(section, ignoreCase = true) == true }
+        if (secIndex < 0) {
+            // 没有这个 section：按 TIniFile 的兜底追加到文件末尾
+            if (lines.isNotEmpty() && lines.last().eol.isEmpty()) {
+                lines[lines.size - 1] = lines.last().copy(eol = eol)
+            }
+            lines.add(Line("[$section]", eol))
+            lines.add(Line("$key=$valueText", eol))
+            return render(lines).toByteArray(Charsets.ISO_8859_1)
+        }
+
+        // section 的结束行 = 下一个 section 头（或文件尾）
+        var secEnd = lines.size
+        for (i in secIndex + 1 until lines.size) {
+            if (sectionNameOf(lines[i].text) != null) {
+                secEnd = i
+                break
+            }
+        }
+
+        for (i in secIndex + 1 until secEnd) {
+            val line = lines[i]
+            val eq = line.text.indexOf('=')
+            if (eq < 0) continue
+            if (!line.text.substring(0, eq).trim().equals(key, ignoreCase = true)) continue
+            // 只替换 '=' 之后的值：键名大小写 / 行首排版原样保留
+            lines[i] = line.copy(text = line.text.substring(0, eq + 1) + valueText)
+            return render(lines).toByteArray(Charsets.ISO_8859_1)
+        }
+
+        // 键不存在：插到 section 末尾（保持原有换行风格）
+        val insertAt = secEnd
+        if (insertAt > 0 && lines[insertAt - 1].eol.isEmpty()) {
+            lines[insertAt - 1] = lines[insertAt - 1].copy(eol = eol)
+        }
+        lines.add(insertAt, Line("$key=$valueText", eol))
+        return render(lines).toByteArray(Charsets.ISO_8859_1)
+    }
+
+    private fun splitLines(s: String): MutableList<Line> {
+        val out = ArrayList<Line>()
+        var i = 0
+        while (i < s.length) {
+            val start = i
+            while (i < s.length && s[i] != '\r' && s[i] != '\n') i++
+            val body = s.substring(start, i)
+            var eol = ""
+            if (i < s.length) {
+                if (s[i] == '\r' && i + 1 < s.length && s[i + 1] == '\n') {
+                    eol = "\r\n"
+                    i += 2
+                } else {
+                    eol = s[i].toString()
+                    i += 1
+                }
+            }
+            out.add(Line(body, eol))
+        }
+        return out
+    }
+
+    private fun render(lines: List<Line>): String = buildString {
+        for (line in lines) append(line.text).append(line.eol)
+    }
+
+    private fun sectionNameOf(line: String): String? {
+        val t = line.trim()
+        if (t.length < 2 || t[0] != '[' || t[t.length - 1] != ']') return null
+        return t.substring(1, t.length - 1).trim()
     }
 }

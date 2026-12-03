@@ -1,4 +1,4 @@
-﻿# ===== 编译产物 =====
+# ===== 编译产物 =====
 *.exe
 *.dll
 *.o
@@ -44,6 +44,11 @@ history/
 systems/
 elements/
 temp/
+
+# 上面 `stats/` 是给集合数据目录用的通配，但 Kotlin 的 UI 包也叫 stats
+# （kotlin/src/main/kotlin/com/supermemo/ui/stats）—— 把源码目录捞回来。
+!kotlin/src/main/kotlin/com/supermemo/ui/stats/
+!kotlin/src/main/kotlin/com/supermemo/ui/stats/**
 
 # ===== Python =====
 __pycache__/
