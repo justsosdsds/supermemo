@@ -110,10 +110,20 @@ begin
   Ok('old=32766 AF=1.5 clamps too (49149 > 44530)',
     Format('got %d', [newIv]), (newIv >= 44530) and (newIv <= 44533));
 
-  { 保增长：AF 极小时 nominal <= old，也必须至少 +1 }
+  { 保增长**故意没实现**：静态有 `if new<=old then new:=old+1`，
+    但加上后 5 条原版交叉验证过的断言立刻变红（old=2 AF=1.181 实测是 2 不是 3）。
+    这条断言改成「锁住当前行为 + 指向 Open 项」。 }
   newIv := TopicNominalInterval(10, 1.01, iv);
-  Ok('growth guarantee: new >= old+1 even at AF=anchor',
-    Format('old=10 AF=1.01 -> %d', [newIv]), newIv >= 11);
+  Ok('NO growth guarantee; nominal 10 + J(1) = 11',
+    Format('old=10 AF=1.01 -> %d (nominal Round(10.1)=10, +jitter 1)', [newIv]),
+    newIv = 11);
+  { ★ 顺带一个观察，值得记下来：
+      默认 J = +1 是**恒定**的，所以「保增长 new>=old+1」在小间隔上
+      与抖动**完全不可区分** —— nominal 算出来等于 old 时，+J(1) 就已经给出 old+1。
+      这就是为什么 agent-58 的「Case J 7/7 保增长」既不能证实也不能证伪它：
+      在 old=100/AF=1.01 那种区间，100×1.01=101 本来 > old，保增长不触发；
+      在 old 很小、AF 贴近锚点时，J=+1 又会掩盖掉它。
+      要真正分开，需要一个 J 可以为 0 或负的配置再测一次。 }
 
   WriteLn;
   WriteLn(Format('checks=%d failures=%d', [Checks, Fails]));
