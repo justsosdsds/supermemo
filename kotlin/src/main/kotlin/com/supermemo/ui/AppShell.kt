@@ -68,8 +68,17 @@ object AppShell {
     /** 启动参数：快速切换压测次数（0 = 关闭） */
     private var rapidSwitches = 0
 
-    fun launch(controller: AppController, stressSwitch: Int = 0, rapidSwitch: Int = 0) {
+    /** 启动参数：增量阅读闭环端到端（0 = 关闭；>0 = 章节点） */
+    private var e2eChapterSlot = 0
+
+    fun launch(
+        controller: AppController,
+        stressSwitch: Int = 0,
+        rapidSwitch: Int = 0,
+        e2eReadingSlot: Int = 0
+    ) {
         rapidSwitches = rapidSwitch
+        e2eChapterSlot = e2eReadingSlot
         SwingUtilities.invokeLater {
             val f = JFrame("SuperMemo · Kotlin 迁移版")
             frame = f
@@ -198,6 +207,7 @@ object AppShell {
 
             if (stressSwitch > 0) startSwitchStress(controller, stressSwitch)
             if (rapidSwitches > 0) startRapidStress(controller, rapidSwitches)
+            if (e2eChapterSlot > 0) startReadingE2e(controller, e2eChapterSlot)
         }
     }
 
@@ -328,6 +338,28 @@ object AppShell {
             println("[RAPID] 竞态丢弃次数 = ${sess.droppedCount}")
             println("[RAPID] RESULT=" + if (finalSlot == lastRequested) "PASS" else "FAIL(旧页面覆盖了新页面)")
         }.apply { isDaemon = true; name = "rapid-stress" }.start()
+    }
+
+    /** 增量阅读闭环端到端驱动 */
+    private fun startReadingE2e(controller: AppController, chapterSlot: Int) {
+        Thread {
+            var guard = 0
+            while (readerSession == null && guard < 600) { Thread.sleep(200); guard++ }
+            val sess = readerSession
+            val be = readerBackendRef
+            if (sess == null || be == null) {
+                println("[E2E] 阅读会话未就绪")
+                return@Thread
+            }
+            Thread.sleep(2500)   // 等首屏稳定
+            val ok = runCatching { ReadingE2e(controller, be, sess).run(chapterSlot) }
+                .getOrElse { e ->
+                    println("[E2E] 异常: " + e.javaClass.simpleName + ": " + e.message)
+                    e.printStackTrace()
+                    false
+                }
+            println("[E2E] 完成 ok=" + ok)
+        }.apply { isDaemon = true; name = "reading-e2e" }.start()
     }
 
     private fun collectSlots(controller: AppController): List<Int> {

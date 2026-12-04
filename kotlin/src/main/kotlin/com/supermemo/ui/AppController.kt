@@ -773,12 +773,49 @@ class AppController {
     // ── Extract / Cloze（用 Reader 回调来的字符偏移） ─────────
     fun extractSelection() {
         val sel = requireSelection() ?: return
-        runLearn("Extract") { e, s -> e.extract(s, sel.startChar, sel.endChar) }
+        val w = writer ?: run {
+            setStatus("「Extract」不可用：写事务未就绪", StatusLevel.WARN); return
+        }
+        // ★ 原文 Topic 的正文只是引用标记，切片必须用原文页文本，
+        //   否则码点偏移对不上（会把标记切片当摘录）。见 SourceResolver。
+        val base = sourceBaseHtml()
+        val r = runCatching {
+            com.supermemo.engine.Extractor.extract(
+                w, currentSlot, sel.startChar, sel.endChar, base
+            )
+        }.getOrElse { com.supermemo.core.LearnResult(false, currentSlot, "异常：${it.message}") }
+        applyResult("Extract", r)
+        if (r.ok) refreshTreeQuietly()
     }
 
     fun clozeSelection() {
         val sel = requireSelection() ?: return
-        runLearn("Cloze") { e, s -> e.cloze(s, sel.startChar, sel.endChar) }
+        val w = writer ?: run {
+            setStatus("「Cloze」不可用：写事务未就绪", StatusLevel.WARN); return
+        }
+        val base = sourceBaseHtml()
+        val r = runCatching {
+            com.supermemo.engine.Clozer.cloze(
+                w, currentSlot, sel.startChar, sel.endChar, base
+            )
+        }.getOrElse { com.supermemo.core.LearnResult(false, currentSlot, "异常：${it.message}") }
+        applyResult("Cloze", r)
+        if (r.ok) refreshTreeQuietly()
+    }
+
+    /** 当前元素若是 EPUB 原文 Topic，返回原文页正文 HTML（摘录/挖空的基准文本） */
+    private fun sourceBaseHtml(): String? {
+        val root = collectionPath ?: return null
+        val r = runCatching {
+            com.supermemo.reader.SourceResolver.htmlOf(java.io.File(root), bodyHtml)
+        }.getOrNull()
+        return r?.takeIf { it.isNotBlank() }
+    }
+
+    /** 摘录/挖空后刷新知识树（新子元素要出现在树里） */
+    private fun refreshTreeQuietly() {
+        childrenCache.clear()
+        revision += 1
     }
 
     /**

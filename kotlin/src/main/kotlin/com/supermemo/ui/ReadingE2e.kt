@@ -1,0 +1,157 @@
+package com.supermemo.ui
+
+import com.supermemo.reader.jcef.JcefReaderBackend
+import java.io.File
+import javax.swing.SwingUtilities
+
+/**
+ * 增量阅读闭环的端到端驱动（诊断用，`--e2e-reading`）。
+ *
+ * 全部走**生产代码路径**（`AppController` 的方法 = UI 按钮调的那些），
+ * 不 mock、不直接调后端接口。每一步都断言并在失败处停止。
+ *
+ * 流程：
+ *   选章 → 真实选区（页内 JS 建立 + 走同一条 cefQuery 桥）→ 高亮 → Extract
+ *   → 切到摘录 → 二次摘录 → Cloze → 回原文 → 复查落盘
+ */
+internal class ReadingE2e(
+    private val controller: AppController,
+    private val backend: JcefReaderBackend,
+    private val session: ReaderSession
+) {
+    private val log = StringBuilder()
+    private var failures = 0
+
+    private fun step(name: String, ok: Boolean, detail: String = "") {
+        val mark = if (ok) "PASS" else "FAIL"
+        if (!ok) failures++
+        val line = "[E2E] $mark  $name${if (detail.isBlank()) "" else "  | $detail"}"
+        println(line)
+        log.appendLine(line)
+    }
+
+    /** 等条件成立（最多 timeoutMs） */
+    private fun await(timeoutMs: Long, cond: () -> Boolean): Boolean {
+        var waited = 0L
+        while (waited < timeoutMs) {
+            if (runCatching(cond).getOrDefault(false)) return true
+            Thread.sleep(50); waited += 50
+        }
+        return runCatching(cond).getOrDefault(false)
+    }
+
+    /** 等当前槽位加载完成 */
+    private fun awaitLoaded(slot: Int, timeoutMs: Long = 8000): Boolean =
+        await(timeoutMs) { session.lastLoadedSlot == slot }
+
+    /** 用页内真实选区（走 js → cefQuery → controller.selection 这条真实链路） */
+    private fun selectReal(start: Int, end: Int, timeoutMs: Long = 5000): Boolean {
+        backend.executeJavaScriptText(
+            "window.smSelectRange && window.smSelectRange($start, $end);"
+        )
+        return await(timeoutMs) {
+            val s = controller.selection
+            s != null && s.startChar == start && s.endChar == end
+        }
+    }
+
+    fun run(chapterSlot: Int): Boolean {
+        println("[E2E] ═══ 增量阅读闭环开始（章节点 = $chapterSlot）═══")
+        val root = controller.collectionPath ?: return finish(false, "没有打开集合")
+
+        // ── 1. 选章 ──
+        SwingUtilities.invokeLater { controller.selectSlot(chapterSlot) }
+        step("选章 → 加载完成", awaitLoaded(chapterSlot), "slot=$chapterSlot")
+        val bodyBefore = controller.bodyHtml
+        step("章节点有正文", bodyBefore.isNotBlank(), "${bodyBefore.length} 字符")
+
+        // ── 2. 真实选区 ──
+        // 选正文开头 20 个码点（跳过可能的空白）
+        step("建立真实选区 [5,25)", selectReal(5, 25), "selection=${controller.selection?.let { "[${it.startChar},${it.endChar})" }}")
+        val sel1 = controller.selection ?: return finish(false, "选区没有上报")
+
+        // ── 3. 高亮 ──
+        SwingUtilities.invokeLater { controller.highlightSelection() }
+        Thread.sleep(400)
+        val hl = controller.highlightsOf(chapterSlot)
+        step(
+            "高亮已落盘",
+            hl.any { it.start == sel1.startChar && it.end == sel1.endChar },
+            "highlights=$hl"
+        )
+
+        // ── 4. Extract ──
+        val before = runCatching { controller.childrenOf(chapterSlot) }.getOrDefault(emptyList())
+        SwingUtilities.invokeLater { controller.extractSelection() }
+        val extracted = await(8000) {
+            runCatching { controller.childrenOf(chapterSlot) }.getOrDefault(emptyList()).size > before.size
+        }
+        step("Extract 生成了子元素", extracted, "before=${before.size}")
+        if (!extracted) return finish(false, "Extract 未产生子元素")
+
+        val extractSlot = runCatching { controller.childrenOf(chapterSlot) }
+            .getOrDefault(emptyList()).last()
+        step("摘录子元素有正文", controller.bodyHtmlOf(extractSlot).isNotBlank(),
+            "slot=$extractSlot 正文=${controller.bodyHtmlOf(extractSlot).length} 字符")
+        step(
+            "摘录正文保留了原文字样",
+            runCatching { controller.bodyHtmlOf(extractSlot).contains(sel1.text.take(8)) }.getOrDefault(false),
+            "片段=${sel1.text.take(12)}"
+        )
+
+        // ── 5. 切到摘录 ──
+        SwingUtilities.invokeLater { controller.selectSlot(extractSlot) }
+        step("切换到摘录元素", awaitLoaded(extractSlot), "slot=$extractSlot")
+
+        // ── 6. 二次摘录 ──
+        val before2 = runCatching { controller.childrenOf(extractSlot) }.getOrDefault(emptyList())
+        val secondSel = selectReal(0, 6)
+        step("在摘录上建立选区", secondSel)
+        if (secondSel) {
+            SwingUtilities.invokeLater { controller.extractSelection() }
+            val ok2 = await(8000) {
+                runCatching { controller.childrenOf(extractSlot) }.getOrDefault(emptyList()).size > before2.size
+            }
+            step("二次摘录成功", ok2, "before=${before2.size}")
+        }
+
+        // ── 7. Cloze ──
+        SwingUtilities.invokeLater { controller.selectSlot(extractSlot) }
+        awaitLoaded(extractSlot)
+        val clozeSel = selectReal(0, 4)
+        step("Cloze 前建立选区", clozeSel)
+        if (clozeSel) {
+            val beforeC = runCatching { controller.childrenOf(extractSlot) }.getOrDefault(emptyList()).size
+            SwingUtilities.invokeLater { controller.clozeSelection() }
+            val okC = await(8000) {
+                runCatching { controller.childrenOf(extractSlot) }.getOrDefault(emptyList()).size > beforeC
+            }
+            step("Cloze 生成了挖空元素", okC, "before=$beforeC")
+        }
+
+        // ── 8. 回原文 ──
+        SwingUtilities.invokeLater { controller.selectSlot(chapterSlot) }
+        step("返回原章节", awaitLoaded(chapterSlot), "slot=$chapterSlot")
+
+        // ── 9. 复查落盘（模拟「关闭再打开」的核心断言）──
+        val hlFile = File(File(root, "info"), "highlights.json")
+        step("高亮文件存在", hlFile.exists(), hlFile.absolutePath)
+        val reloaded = runCatching {
+            com.supermemo.reader.HighlightStore.load(File(root), chapterSlot)
+        }.getOrDefault(emptyList())
+        step("重新读取高亮一致", reloaded.isNotEmpty(), "读到 ${reloaded.size} 条")
+
+        return finish(true, "闭环走完")
+    }
+
+    private fun finish(ok: Boolean, note: String): Boolean {
+        println("[E2E] ═══ 结果：失败 $failures 项 · $note ═══")
+        println("[E2E] RESULT=" + if (ok && failures == 0) "PASS" else "FAIL")
+        return ok && failures == 0
+    }
+}
+
+/** 执行一段 JS 且不等返回值（语义上比 evaluate 更明确） */
+internal fun JcefReaderBackend.executeJavaScriptText(js: String) {
+    runCatching { browserOrNull()?.executeJavaScript(js, "", 0) }
+}

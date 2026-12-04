@@ -64,7 +64,10 @@ private fun runChromiumShell() {
     // 诊断：--stress-switch=N 连续切换 N 次并校验（0 = 关闭）
     val stress = argOpt("stress-switch")?.toIntOrNull() ?: 0
     val rapid = argOpt("stress-rapid")?.toIntOrNull() ?: 0
-    com.supermemo.ui.AppShell.launch(controller, stressSwitch = stress, rapidSwitch = rapid)
+    val e2e = argOpt("e2e-reading")?.toIntOrNull() ?: 0
+    com.supermemo.ui.AppShell.launch(
+        controller, stressSwitch = stress, rapidSwitch = rapid, e2eReadingSlot = e2e
+    )
 }
 
 /** 原 Compose 外壳（保留，作为降级与对照路径） */

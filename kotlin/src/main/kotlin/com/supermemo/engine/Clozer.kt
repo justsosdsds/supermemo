@@ -286,7 +286,13 @@ object Clozer {
         writer: CollectionWriter,
         slot: Int,
         startOffset: Int,
-        endOffset: Int
+        endOffset: Int,
+        /**
+         * 基准正文。**非空 = 用这份文本切片**，而不是 `writer.body(slot)`。
+         * 用于 EPUB 原文 Topic（正文是引用标记，真实文本在原文页）。
+         * 传了 baseHtml 时**不写回父元素正文**（避免覆盖引用标记）。
+         */
+        baseHtml: String? = null
     ): LearnResult {
         if (!writer.loaded) {
             return LearnResult(false, slot, "cloze: collection is not loaded")
@@ -296,7 +302,8 @@ object Clozer {
         if (!view.isTopic && !view.isItem) {
             return LearnResult(false, slot, "cloze: slot $slot is not a topic/item")
         }
-        val body = writer.body(slot)
+        val fromSource = !baseHtml.isNullOrBlank()
+        val body = if (fromSource) baseHtml!! else writer.body(slot)
         if (body.isEmpty()) {
             return LearnResult(false, slot, "cloze: slot $slot has an empty body")
         }
@@ -320,8 +327,9 @@ object Clozer {
                         "cloze: createElement returned slot $newSlot (A 模块未就绪？)"
                     )
                 }
-                // 父元素正文换成问题区形态（原版：父元素的第一个 HTML 组件指向 Q 正文）
-                putBody(slot, plan.questionText)
+                // 父元素正文换成问题区形态（原版：父元素的第一个 HTML 组件指向 Q 正文）。
+                // 原文 Topic 不写回 —— 正文是引用标记，覆盖掉就丢了原文关联。
+                if (!fromSource) putBody(slot, plan.questionText)
                 ensureQueueConsistent()
 
                 LearnResult(

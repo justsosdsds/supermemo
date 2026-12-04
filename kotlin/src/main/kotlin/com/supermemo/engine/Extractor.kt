@@ -380,7 +380,18 @@ object Extractor {
         writer: CollectionWriter,
         slot: Int,
         startOffset: Int,
-        endOffset: Int
+        endOffset: Int,
+        /**
+         * 基准正文。**非空 = 用这份文本切片，而不是 `writer.body(slot)`**。
+         *
+         * 用于 EPUB 原文 Topic：它的正文只是一行 `data-sm-source` 引用标记，
+         * 而用户在阅读器里看到的、选区偏移所依据的是真正的原文页。
+         * 传 null（默认）走原版口径 `writer.body(slot)`。
+         *
+         * 传了 baseHtml 时**不会**把 `<SPAN class=extract>` 写回父元素正文 ——
+         * 那会把引用标记覆盖成原文，破坏「原文与学习内容分离」。
+         */
+        baseHtml: String? = null
     ): LearnResult {
         if (!writer.loaded) {
             return LearnResult(false, slot, "extract: collection is not loaded")
@@ -390,7 +401,8 @@ object Extractor {
         if (!view.isTopic && !view.isItem) {
             return LearnResult(false, slot, "extract: slot $slot is not a topic/item")
         }
-        val body = writer.body(slot)
+        val fromSource = !baseHtml.isNullOrBlank()
+        val body = if (fromSource) baseHtml!! else writer.body(slot)
         if (body.isEmpty()) {
             return LearnResult(false, slot, "extract: slot $slot has an empty body")
         }
@@ -416,8 +428,9 @@ object Extractor {
                         "extract: createElement returned slot $newSlot (A 模块未就绪？)"
                     )
                 }
-                // 父元素正文保留阅读上下文（带 <SPAN class=extract> 标记）
-                putBody(slot, plan.markedBody)
+                // 父元素正文保留阅读上下文（带 <SPAN class=extract> 标记）。
+                // 原文 Topic 的情况**不写回** —— 正文是引用标记，不能覆盖成原文。
+                if (!fromSource) putBody(slot, plan.markedBody)
                 // 新元素并进 priority.sub，并顺手修队列缺口（P1 + P6）
                 ensureQueueConsistent()
 

@@ -223,6 +223,45 @@
   window.smScrollTop = function () { return Math.round(window.scrollY || 0); };
 
   /**
+   * 按**码点区间**在页面上建立真实选区，并立即上报。
+   *
+   * 用途：
+   *   · 端到端测试要复现「用户拖选」的真实路径（走同一条 cefQuery 桥）
+   *   · 「从摘录跳回原文位置」需要把区间重新选中并滚动过去
+   *
+   * 返回 true = 成功建立选区。
+   */
+  window.smSelectRange = function (start, end) {
+    try {
+      var a = pointOfCp(start);
+      var b = pointOfCp(end);
+      if (!a || !b) return false;
+      var r = document.createRange();
+      r.setStart(a.node, a.offset);
+      r.setEnd(b.node, b.offset);
+      var s = window.getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+      // 滚到选区可见
+      var el = a.node.parentElement;
+      if (el) el.scrollIntoView({ block: 'center' });
+      reportSelection();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+
+  /** 清空选区（并上报 clear） */
+  window.smClearSelection = function () {
+    try {
+      var s = window.getSelection();
+      if (s) s.removeAllRanges();
+      send({ kind: 'clear' });
+    } catch (e) {}
+  };
+
+  /**
    * 当前视口顶端对应的码点（用于阅读点持久化）。
    * 找第一个底边在视口内的文本节点，取其起点。
    */
