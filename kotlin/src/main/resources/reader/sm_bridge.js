@@ -1,0 +1,249 @@
+/* ═══════════════════════════════════════════════════════════════════
+ *  SuperMemo 阅读器页内桥（注入到每个阅读页面）
+ *
+ *  职责：
+ *    1. 选区 → 码点偏移（与 Kotlin 侧 Extractor 同口径）
+ *    2. 选区矩形（给宿主定位浮动工具条）
+ *    3. 高亮应用/清除（按码点区间包 <mark>）
+ *    4. 滚动位置读写（阅读点持久化）
+ *
+ *  安全：只有这一条 cefQuery 出口，只发固定形状的 JSON；
+ *        不暴露任何文件/网络/原生命令能力。
+ * ═══════════════════════════════════════════════════════════════════ */
+(function () {
+  if (window.__smBridgeInstalled) return;
+  window.__smBridgeInstalled = true;
+
+  var MARK_ATTR = 'data-sm-hl';
+
+  /* 阅读器样式：原文页是只读文件，不能改，所以由桥注入 */
+  (function injectStyle() {
+    try {
+      if (document.getElementById('sm-reader-style')) return;
+      var st = document.createElement('style');
+      st.id = 'sm-reader-style';
+      st.textContent = [
+        'html,body{max-width:100%;overflow-x:hidden;}',
+        'img,svg,video{max-width:100%;height:auto;}',
+        'table{max-width:100%;}',
+        '.highlight,span.highlight{background:#ffe082 !important;border-radius:2px;}',
+        'mark[data-sm-hl]{background:#ffe082;color:inherit;padding:0;border-radius:2px;}',
+        '::selection{background:#90caf9;}',
+        'body{-webkit-user-select:text;user-select:text;}'
+      ].join('');
+      (document.head || document.documentElement).appendChild(st);
+    } catch (e) {}
+  })();
+
+  /** 收集所有文本节点，按文档序 */
+  function textNodes() {
+    var out = [];
+    var walker = document.createTreeWalker(
+      document.body || document.documentElement,
+      NodeFilter.SHOW_TEXT,
+      {
+        acceptNode: function (n) {
+          var p = n.parentNode;
+          if (!p) return NodeFilter.FILTER_REJECT;
+          var tag = (p.nodeName || '').toLowerCase();
+          // 脚本/样式/不可见内容不计入正文偏移
+          if (tag === 'script' || tag === 'style' || tag === 'noscript') return NodeFilter.FILTER_REJECT;
+          return n.nodeValue && n.nodeValue.length ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        }
+      }
+    );
+    var n;
+    while ((n = walker.nextNode())) out.push(n);
+    return out;
+  }
+
+  /** 把 (node, offset) 换成全文码点偏移 */
+  function cpOfPoint(node, offset) {
+    var nodes = textNodes();
+    var acc = 0;
+    for (var i = 0; i < nodes.length; i++) {
+      var t = nodes[i];
+      if (t === node) {
+        var s = t.nodeValue.substring(0, offset);
+        return acc + Array.from(s).length;
+      }
+      acc += Array.from(t.nodeValue).length;
+    }
+    return acc;
+  }
+
+  /** 把全文码点偏移换成 (node, offset) */
+  function pointOfCp(cp) {
+    var nodes = textNodes();
+    var acc = 0;
+    for (var i = 0; i < nodes.length; i++) {
+      var t = nodes[i];
+      var cps = Array.from(t.nodeValue);
+      var len = cps.length;
+      if (cp <= acc + len) {
+        // 码点 → UTF-16 偏移
+        var u16 = cps.slice(0, Math.max(0, cp - acc)).join('').length;
+        return { node: t, offset: u16 };
+      }
+      acc += len;
+    }
+    if (nodes.length) {
+      var last = nodes[nodes.length - 1];
+      return { node: last, offset: last.nodeValue.length };
+    }
+    return null;
+  }
+
+  function send(obj) {
+    try {
+      if (typeof window.cefQuery === 'function') {
+        window.cefQuery({
+          request: JSON.stringify(obj),
+          onSuccess: function () {},
+          onFailure: function () {}
+        });
+      }
+    } catch (e) { /* 桥不可用时静默，不影响阅读 */ }
+  }
+
+  function reportSelection() {
+    var s = window.getSelection();
+    if (!s || s.rangeCount === 0) { send({ kind: 'clear' }); return; }
+    var txt = s.toString();
+    if (!txt || txt.length === 0) { send({ kind: 'clear' }); return; }
+
+    var r = s.getRangeAt(0);
+    var start = cpOfPoint(r.startContainer, r.startOffset);
+    var end = cpOfPoint(r.endContainer, r.endOffset);
+    if (end <= start) { send({ kind: 'clear' }); return; }
+
+    var holder = document.createElement('div');
+    try { holder.appendChild(r.cloneContents()); } catch (e) {}
+    var rect = r.getBoundingClientRect();
+
+    send({
+      kind: 'selection',
+      text: txt,
+      start: start,
+      end: end,
+      html: holder.innerHTML || '',
+      nodePath: '',
+      offset: r.startOffset,
+      cfi: '',
+      rect: {
+        x: Math.round(rect.left),
+        y: Math.round(rect.top),
+        w: Math.round(rect.width),
+        h: Math.round(rect.height)
+      }
+    });
+  }
+
+  document.addEventListener('mouseup', function () { setTimeout(reportSelection, 10); }, true);
+  document.addEventListener('keyup', function (e) {
+    if (e.shiftKey || e.key === 'a' || e.key === 'A') setTimeout(reportSelection, 10);
+  }, true);
+
+  /* ── 高亮 ───────────────────────────────────────────────────── */
+
+  function clearMarks() {
+    var marks = document.querySelectorAll('mark[' + MARK_ATTR + ']');
+    for (var i = 0; i < marks.length; i++) {
+      var m = marks[i];
+      var parent = m.parentNode;
+      if (!parent) continue;
+      while (m.firstChild) parent.insertBefore(m.firstChild, m);
+      parent.removeChild(m);
+      parent.normalize();
+    }
+  }
+
+  /** 给 [start,end) 码点区间包 <mark>。逐个文本节点处理，支持跨节点。 */
+  function markRange(start, end, color) {
+    var nodes = textNodes();
+    var acc = 0;
+    var jobs = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var t = nodes[i];
+      var cps = Array.from(t.nodeValue);
+      var len = cps.length;
+      var nodeStart = acc;
+      var nodeEnd = acc + len;
+      acc = nodeEnd;
+      if (nodeEnd <= start || nodeStart >= end) continue;
+      var from = Math.max(start, nodeStart) - nodeStart;
+      var to = Math.min(end, nodeEnd) - nodeStart;
+      var u16from = cps.slice(0, from).join('').length;
+      var u16to = cps.slice(0, to).join('').length;
+      jobs.push({ node: t, from: u16from, to: u16to });
+    }
+    // 从后往前替换，避免偏移失效
+    for (var j = jobs.length - 1; j >= 0; j--) {
+      var job = jobs[j];
+      try {
+        var range = document.createRange();
+        range.setStart(job.node, job.from);
+        range.setEnd(job.node, job.to);
+        var mark = document.createElement('mark');
+        mark.setAttribute(MARK_ATTR, '1');
+        mark.style.backgroundColor = color || '#ffe082';
+        mark.style.color = 'inherit';
+        mark.style.padding = '0';
+        mark.style.borderRadius = '2px';
+        range.surroundContents(mark);
+      } catch (e) { /* 单个区间失败不影响其它 */ }
+    }
+  }
+
+  window.smApplyHighlights = function (list) {
+    clearMarks();
+    if (!list) return;
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      markRange(m.s, m.e, m.c);
+    }
+  };
+
+  window.smClearHighlights = function () { clearMarks(); };
+
+  /* ── 滚动位置 ───────────────────────────────────────────────── */
+
+  window.smScrollTo = function (cp) {
+    var p = pointOfCp(cp);
+    if (!p) return;
+    try {
+      var r = document.createRange();
+      r.setStart(p.node, p.offset);
+      r.setEnd(p.node, p.offset);
+      var el = p.node.parentElement;
+      if (el) el.scrollIntoView({ block: 'center' });
+    } catch (e) {}
+  };
+
+  window.smScrollTop = function () { return Math.round(window.scrollY || 0); };
+
+  /**
+   * 当前视口顶端对应的码点（用于阅读点持久化）。
+   * 找第一个底边在视口内的文本节点，取其起点。
+   */
+  window.smTopCodepoint = function () {
+    var nodes = textNodes();
+    var acc = 0;
+    for (var i = 0; i < nodes.length; i++) {
+      var t = nodes[i];
+      var len = Array.from(t.nodeValue).length;
+      var el = t.parentElement;
+      if (el) {
+        var rect = el.getBoundingClientRect();
+        if (rect.bottom > 0) return acc;
+      }
+      acc += len;
+    }
+    return 0;
+  };
+
+  /* 报告初始状态（页面加载完） */
+  setTimeout(function () {
+    send({ kind: 'ready', scrollTop: Math.round(window.scrollY || 0) });
+  }, 50);
+})();

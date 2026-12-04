@@ -1,0 +1,365 @@
+package com.supermemo.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposePanel
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.supermemo.reader.jcef.JcefReaderBackend
+import com.supermemo.reader.jcef.ReaderStatus
+import com.supermemo.ui.theme.AppTheme
+import com.supermemo.ui.theme.Sp
+import java.awt.Dimension
+import java.awt.Point
+import java.io.File
+import javax.swing.JFrame
+import javax.swing.JWindow
+import javax.swing.SwingUtilities
+
+/**
+ * 一次阅读会话：把 JCEF 后端、当前元素、阅读点、选区工具条串起来。
+ *
+ * ── 章节切换 ──────────────────────────────────────────────────
+ *   · 轮询 `controller.currentSlot`，变化就切
+ *   · **复用同一个 CefBrowser**（只 loadURL，不重建）
+ *   · `generation` 计数防竞态：快速连点时，旧页面的 load 事件不会覆盖新页面
+ *
+ * ── 阅读点 ────────────────────────────────────────────────────
+ *   · 切走前从页面取 `smTopCodepoint()`，用 `putReadPoint` 落盘
+ *   · 切回来后用 `smScrollTo(cp)` 恢复
+ *
+ * ── 选区工具条 ────────────────────────────────────────────────
+ *   · 重量级 JCEF 会盖住轻量 Compose 浮层，所以用一个独立 `JWindow`
+ *   · 位置来自页内桥上报的选区矩形
+ */
+internal class ReaderSession(
+    private val controller: AppController,
+    private val backend: JcefReaderBackend,
+    private val frame: JFrame
+) {
+    @Volatile private var running = true
+
+    /** 每次切换 +1；异步回调据此判断是否已过期 */
+    @Volatile private var generation = 0
+
+    @Volatile private var currentSlot = -1
+
+    /** 已请求但尚未加载完成的目标槽位（竞态判定用） */
+    @Volatile private var pendingSlot = -1
+
+    /** 本会话里打开的文档（槽位 → 临时文件） */
+    private val docs = mutableMapOf<Int, String>()
+
+    private var popup: JWindow? = null
+
+    fun start() {
+        // 选区 → 控制器
+        backend.onSelection = { sel ->
+            SwingUtilities.invokeLater {
+                controller.onBrowserSelection(sel)
+                showSelectionPopup()
+            }
+        }
+        backend.onSelectionCleared = {
+            SwingUtilities.invokeLater {
+                controller.clearBrowserSelection()
+                hideSelectionPopup()
+            }
+        }
+
+        // 高亮变化 → 重画当前页
+        controller.onHighlightsChanged = { slot ->
+            if (slot == currentSlot) applyHighlightsToPage(slot)
+        }
+
+        // 槽位轮询
+        val t = Thread {
+            while (running) {
+                val s = runCatching { controller.currentSlot }.getOrDefault(-1)
+                if (s > 0 && s != currentSlot) {
+                    switchTo(s)
+                }
+                runCatching { Thread.sleep(120) }
+            }
+        }
+        t.isDaemon = true
+        t.name = "reader-slot-watch"
+        t.start()
+
+        // 首次加载
+        val s0 = runCatching { controller.currentSlot }.getOrDefault(0)
+        if (s0 > 0) switchTo(s0)
+    }
+
+    /** 切到某个槽位：保存旧阅读点 → 写新文档 → 加载 → 恢复阅读点 */
+    private fun switchTo(slot: Int) {
+        val previous = currentSlot
+        if (previous > 0 && previous != slot) {
+            saveReadPoint(previous)
+        }
+
+        generation += 1
+        val myGen = generation
+        pendingSlot = slot
+        currentSlot = slot
+
+        // 内容快照必须在调用线程拿（Compose state 读取安全）
+        val html = runCatching { controller.bodyHtml }.getOrDefault("")
+        val docId = "slot:$slot"
+
+        Thread {
+            val page = writeDoc(slot, html)
+            SwingUtilities.invokeLater {
+                if (myGen != generation) return@invokeLater   // 已被更新的切换取代
+                if (page == null) {
+                    controller.readerStatusText = "元素 $slot 无正文"
+                    return@invokeLater
+                }
+                docs[slot] = page
+                backend.load(docId, page, controller.collectionPath)
+                // 高亮与阅读点的应用交给 onPageLoaded()（由真实 LOADED 事件驱动），
+                // 这里不再用固定延迟猜时间。
+            }
+        }.apply { isDaemon = true; name = "reader-switch" }.start()
+    }
+
+    /**
+     * 把正文写成临时 HTML（带高亮样式 + 基线 CSS）。
+     *
+     * **两种文档来源**：
+     *   1. 普通元素：正文就是 HTML，写临时文件
+     *   2. EPUB 原文 Topic：正文只有一个引用标记
+     *      `<div data-sm-source="src1/ch1" data-sm-page="pages/ch1.xhtml"></div>`
+     *      → 直接加载 `sources/src1/pages/ch1.xhtml`，**不复制、不改写原文**
+     */
+    private fun writeDoc(slot: Int, html: String): String? {
+        if (html.isBlank()) return null
+
+        // 先看是不是原文引用
+        resolveSourcePage(html)?.let { return it }
+
+        return runCatching {
+            val dir = File(System.getProperty("java.io.tmpdir"), "sm19-reader")
+            dir.mkdirs()
+            val f = File(dir, "slot_$slot.html")
+            f.writeText(withReaderChrome(html), Charsets.UTF_8)
+            "file:///" + f.absolutePath.replace('\\', '/')
+        }.getOrNull()
+    }
+
+    /**
+     * 解析 `data-sm-source` / `data-sm-page` 标记，返回原文页的 file URL。
+     * 找不到或文件不存在时返回 null（退回普通 HTML 渲染）。
+     */
+    private fun resolveSourcePage(html: String): String? {
+        val root = runCatching { controller.collectionPath }.getOrNull() ?: return null
+        // 标记形状：data-sm-source="src1/ch2"（源 id + 章 id）
+        val ref = Regex("""data-sm-source\s*=\s*"([^"]+)"""").find(html)?.groupValues?.get(1)
+            ?: return null
+        val srcId = ref.substringBefore('/')
+        val chapterId = ref.substringAfter('/', "")
+        if (srcId.isBlank()) return null
+
+        val page = Regex("""data-sm-page\s*=\s*"([^"]+)"""").find(html)?.groupValues?.get(1)
+
+        // page 可能带 #锚点；没写 page 时按约定推 pages/<章 id>.xhtml
+        val pagePath = (page ?: if (chapterId.isNotBlank()) "pages/$chapterId.xhtml" else return null)
+            .substringBefore('#')
+
+        val f = File(File(File(root, "sources"), srcId), pagePath)
+        if (!f.exists()) return null
+        return "file:///" + f.absolutePath.replace('\\', '/')
+    }
+
+    /** 注入阅读样式：保证高亮、图片、表格在阅读区里好看且不越界 */
+    private fun withReaderChrome(html: String): String {
+        val style = """
+<style id="sm-reader-style">
+  html, body { max-width: 100%; overflow-x: hidden; }
+  img, svg, video { max-width: 100%; height: auto; }
+  table { max-width: 100%; }
+  .highlight, span.highlight { background: #ffe082 !important; border-radius: 2px; }
+  ::selection { background: #90caf9; }
+  body { -webkit-user-select: text; user-select: text; }
+</style>
+""".trimIndent()
+
+        // 有 <head> 就插进去，否则包一层
+        return if (html.contains("<head", ignoreCase = true)) {
+            html.replaceFirst(
+                Regex("<head[^>]*>", RegexOption.IGNORE_CASE),
+                "<head><meta charset=\"utf-8\">$style"
+            )
+        } else {
+            "<html><head><meta charset=\"utf-8\">$style</head><body>$html</body></html>"
+        }
+    }
+
+    /** 保存阅读点：问页面当前顶端码点 */
+    private fun saveReadPoint(slot: Int) {
+        val w = runCatching { controller.writer }.getOrNull() ?: return
+        val browser = runCatching { backend.browserOrNull() }.getOrNull() ?: return
+        val gen = generation
+        browser.executeJavaScript(
+            """
+            (function(){
+              try {
+                if (typeof window.cefQuery !== 'function') return;
+                window.cefQuery({
+                  request: JSON.stringify({
+                    kind: 'reading',
+                    slot: $slot,
+                    top: (window.smTopCodepoint ? window.smTopCodepoint() : 0),
+                    scrollTop: Math.round(window.scrollY || 0)
+                  }),
+                  onSuccess: function(){}, onFailure: function(){}
+                });
+              } catch(e) {}
+            })()
+            """.trimIndent(), "", 0
+        )
+        // 上一次上报的值（由 backend 记录）
+        val last = runCatching { backend.lastReading }.getOrNull() ?: return
+        if (last.slot != slot) return
+        runCatching {
+            // 阅读点：start=码点位置，length=0（不是选区），component=1（正文组件）
+            com.supermemo.reader.saveReadPoint(
+                w, slot,
+                com.supermemo.reader.ReadPoint(start = last.top, length = 0, component = 1, scrollTop = last.scrollTop)
+            )
+        }
+    }
+
+    /**
+     * 页面**真正**加载完成后调用（由 AppShell 在收到 LOADED 时触发）。
+     * 应用高亮 + 恢复阅读点；带一次重试，防桥脚本注入时序。
+     */
+    fun onPageLoaded() {
+        val slot = currentSlot
+        if (slot <= 0) return
+        val gen = generation
+        applyHighlightsToPage(slot)
+        restoreReadPoint(slot)
+        // 桥脚本注入有几百毫秒延迟，重试一次
+        Thread {
+            runCatching { Thread.sleep(900) }
+            if (gen == generation && slot == currentSlot) {
+                applyHighlightsToPage(slot)
+            }
+        }.apply { isDaemon = true; name = "reader-reapply" }.start()
+    }
+
+    /** 把该槽位已存的高亮画到页面上 */
+    private fun applyHighlightsToPage(slot: Int) {
+        val marks = runCatching { controller.highlightsOf(slot) }.getOrDefault(emptyList())
+        val json = marks.joinToString(",") { m ->
+            """{"s":${m.start},"e":${m.end},"c":"${m.color.replace("\"", "")}"}"""
+        }
+        backend.browserOrNull()?.executeJavaScript(
+            "setTimeout(function(){ window.smApplyHighlights && window.smApplyHighlights([$json]); }, 80);",
+            "", 0
+        )
+    }
+
+    /** 恢复阅读点：滚到上次位置 */
+    private fun restoreReadPoint(slot: Int) {
+        val rp = runCatching { controller.readingPointOf(slot) }.getOrNull() ?: return
+        if (rp.first <= 0 && rp.second <= 0) return
+        backend.browserOrNull()?.executeJavaScript(
+            "setTimeout(function(){ window.smScrollTo && window.smScrollTo(${rp.first}); }, 120);",
+            "", 0
+        )
+    }
+
+    // ── 选区工具条 ─────────────────────────────────────────────
+
+    private fun showSelectionPopup() {
+        val sel = controller.selection ?: return
+        if (sel.startChar >= sel.endChar) return
+        val rect = backend.lastSelectionRect ?: return
+
+        val f = frame
+        val loc = f.locationOnScreen
+        val centerInset = runCatching { backend.hostComponent?.locationOnScreen }.getOrNull()
+
+        // 页面坐标 → 屏幕坐标
+        val baseX = centerInset?.x ?: (loc.x + 280)
+        val baseY = centerInset?.y ?: (loc.y + 120)
+        val x = baseX + rect.x
+        val y = baseY + rect.y + rect.h + 8
+
+        val w = popup ?: JWindow(f).apply {
+            val cp = ComposePanel()
+            cp.setContent { SelectionActions(controller) }
+            add(cp)
+            popup = this
+        }
+        w.setSize(Dimension(430, 52))
+        // 别超出屏幕右边
+        val maxX = java.awt.Toolkit.getDefaultToolkit().screenSize.width - 440
+        w.setLocation(Point(minOf(x, maxX).coerceAtLeast(0), y.coerceAtLeast(0)))
+        w.isVisible = true
+    }
+
+    private fun hideSelectionPopup() {
+        popup?.isVisible = false
+    }
+
+    fun shutdown() {
+        running = false
+        saveReadPoint(currentSlot)
+        popup?.let { runCatching { it.dispose() } }
+        popup = null
+    }
+}
+
+/** 选区浮动工具条（放在 JWindow 里，避开 JCEF 的遮挡） */
+@Composable
+internal fun SelectionActions(controller: AppController) {
+    val colors = AppTheme.colors
+    val sel = controller.selection ?: return
+    Row(
+        Modifier.background(colors.surface).padding(horizontal = Sp.s, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(Sp.xs),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+    ) {
+        Text(
+            "选中 ${sel.text.codePointCount(0, sel.text.length)} 字",
+            fontSize = 10.sp,
+            color = colors.textSecondary
+        )
+        SmallAction("Extract") { controller.extractSelection() }
+        SmallAction("Cloze") { controller.clozeSelection() }
+        SmallAction("高亮", Color(0xFFF9A825)) { controller.highlightSelection() }
+        SmallAction("笔记") { controller.notesVisible = true }
+        Text(
+            "${sel.startChar}–${sel.endChar}",
+            fontSize = 9.sp,
+            color = colors.textDisabled
+        )
+    }
+}
+
+@Composable
+private fun SmallAction(label: String, tint: Color? = null, onClick: () -> Unit) {
+    val colors = AppTheme.colors
+    androidx.compose.material.Button(
+        onClick = onClick,
+        modifier = Modifier.padding(0.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            horizontal = 10.dp, vertical = 4.dp
+        ),
+        colors = androidx.compose.material.ButtonDefaults.buttonColors(
+            backgroundColor = tint ?: colors.primary
+        ),
+        elevation = null
+    ) {
+        Text(label, fontSize = 10.sp, color = Color.White)
+    }
+}

@@ -430,6 +430,28 @@ class AppController {
     /** 浮层宽度提示（个别宽对话框） */
     var overlayWidthHint by mutableStateOf<Int?>(null)
 
+    /** 笔记对话框可见性（本轮先接到浮层宿主） */
+    var notesVisible by mutableStateOf(false)
+
+    /**
+     * 读某个槽位已保存的阅读点：(顶端码点, 滚动值)。
+     * 直接读 `info/compon.dat`，与 Compose 阅读器同一口径。
+     */
+    fun readingPointOf(slot: Int): Pair<Int, Int>? {
+        val root = collectionPath ?: return null
+        return runCatching {
+            val rp = com.supermemo.reader.ReadPointCodec.readFromDisk(File(root), slot)
+                ?: return null
+            rp.start to rp.scrollTop
+        }.getOrNull()
+    }
+
+    /** 浏览器选区被清空 */
+    fun clearBrowserSelection() {
+        browserSelection = null
+        selection = null
+    }
+
     fun onBrowserSelection(sel: com.supermemo.core.DomSelection) {
         browserSelection = sel
         val len = sel.endCodepoint - sel.startCodepoint
@@ -753,11 +775,49 @@ class AppController {
         runLearn("Cloze") { e, s -> e.cloze(s, sel.startChar, sel.endChar) }
     }
 
-    /** 高亮：只在 UI 层标记（写回高亮需要组件级 API，D 模块到位后接） */
+    /**
+     * 高亮：持久化到 `info/highlights.json`，并通知渲染层重画。
+     *
+     * 为什么走 HighlightStore 而不是 `putHighlight`：
+     *   EPUB 原文页是只读资产（不得修改），且它的正文不在 Text 注册表里。
+     *   普通元素的原版口径（写 `<SPAN class=highlight>`）仍保留在 writer 里，
+     *   将来需要与原版互通时再补。
+     */
     fun highlightSelection() {
         val sel = requireSelection() ?: return
+        val root = collectionPath
+        if (root != null && currentSlot > 0) {
+            runCatching {
+                com.supermemo.reader.HighlightStore.add(
+                    java.io.File(root), currentSlot,
+                    com.supermemo.reader.HighlightStore.Mark(sel.startChar, sel.endChar)
+                )
+            }
+        }
         highlights = highlights + (currentSlot to (sel.startChar to sel.endChar))
-        setStatus("已标记高亮：${sel.text.take(30)}（${sel.text.length} 字）")
+        // 通知阅读会话把标记画到页面上
+        onHighlightsChanged?.invoke(currentSlot)
+        setStatus("已高亮并保存：${sel.text.take(30)}（${sel.text.length} 字）")
+    }
+
+    /** 渲染层订阅：高亮变化时重画（由 AppShell/ReaderSession 注册） */
+    var onHighlightsChanged: ((Int) -> Unit)? = null
+
+    /** 读某个槽位已存的高亮 */
+    fun highlightsOf(slot: Int): List<com.supermemo.reader.HighlightStore.Mark> {
+        val root = collectionPath ?: return emptyList()
+        return runCatching { com.supermemo.reader.HighlightStore.load(java.io.File(root), slot) }
+            .getOrDefault(emptyList())
+    }
+
+    /** 清除当前元素的高亮 */
+    fun clearSlotHighlights() {
+        val root = collectionPath ?: return
+        if (currentSlot <= 0) return
+        runCatching { com.supermemo.reader.HighlightStore.clearSlot(java.io.File(root), currentSlot) }
+        highlights = highlights.filterNot { it.first == currentSlot }.toSet()
+        onHighlightsChanged?.invoke(currentSlot)
+        setStatus("已清除本元素高亮")
     }
 
     var highlights by mutableStateOf<Set<Pair<Int, Pair<Int, Int>>>>(emptySet())

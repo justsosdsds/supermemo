@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="requires-network" content="MathJax 3 CDN（tex-mml-chtml.js）：公式排版需要网络；离线时保留 LaTeX 源文本">
+<title>MathJax 公式测试（需要网络）</title>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<style>
+  body { font-family: "Noto Serif SC", serif; max-width: 42em; margin: 2em auto; line-height: 1.8; }
+  .tex { background: #f5f5f5; padding: .15em .4em; border-radius: 3px; }
+  .offline-note { border-left: 4px solid #e63946; padding-left: .8em; color: #7a1f1f; }
+</style>
+</head>
+<body data-requires-network="mathjax-cdn">
+<h1>MathJax 公式测试（需要网络）</h1>
+<p class="offline-note">离线提示：本页公式由 MathJax CDN 渲染。离线打开时公式保持 LaTeX 源文本，
+需要网络（或本地 MathJax）才能排版成数学公式。本标注用于验证“不支持/需要网络”不被静默丢失。</p>
+<p>行内公式：<span class="tex">\(E = mc^2\)</span> 与
+<span class="tex">\(\frac{a+b}{2}\)</span>。</p>
+<p>块级公式：</p>
+<div class="tex">\[ \sqrt{x^2+y^2} = \sum_{i=1}^{n} T_i \]</div>
+<p>自制测试内容，不含受版权保护的正文。</p>
+</body>
+</html>

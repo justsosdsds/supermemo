@@ -95,6 +95,24 @@ class JcefReaderBackend(
     /** 选区回调（默认实现见 [selectionParser]） */
     @Volatile var onSelection: ((DomSelection) -> Unit)? = null
 
+    /** 最近一次上报的阅读位置（槽位 + 顶端码点 + 滚动值） */
+    data class ReadingInfo(val slot: Int, val top: Int, val scrollTop: Int)
+
+    @Volatile var lastReading: ReadingInfo? = null
+        private set
+
+    /** 暴露浏览器实例给宿主做 JS 调用（**不要外泄到业务层**） */
+    fun browserOrNull(): CefBrowser? = browser
+
+    /** 选区被清空（用户点了别处 / 空选区） */
+    @Volatile var onSelectionCleared: (() -> Unit)? = null
+
+    /** 最近一次选区在页面内的矩形（CSS 像素，相对视口左上角） */
+    @Volatile var lastSelectionRect: SelectionRect? = null
+        private set
+
+    private fun clearSelectionRect() { lastSelectionRect = null }
+
     /** 最近一次收到的原始选区 JSON（诊断） */
     @Volatile var lastRawSelection: String? = null
         private set
@@ -160,12 +178,38 @@ class JcefReaderBackend(
                         callback?.failure(-1, "rejected")
                         return true
                     }
+                    val kind = runCatching {
+                        Regex("\"kind\"\\s*:\\s*\"([a-z]+)\"").find(request)?.groupValues?.get(1)
+                    }.getOrNull()
+
+                    when (kind) {
+                        "clear" -> {
+                            clearSelectionRect()
+                            onSelectionCleared?.invoke()
+                            callback?.success("ok")
+                            return true
+                        }
+                        "ready" -> {
+                            emit(ReaderStatus.LOADED, "页面就绪")
+                            callback?.success("ok")
+                            return true
+                        }
+                        "reading" -> {
+                            runCatching { parseReading(request) }.getOrNull()?.let { lastReading = it }
+                            callback?.success("ok")
+                            return true
+                        }
+                        else -> { /* selection，走下面 */ }
+                    }
+
                     lastRawSelection = request
                     val sel = runCatching { parseSelection(request) }.getOrNull()
                     if (sel == null) {
                         callback?.failure(-2, "bad payload")
                         return true
                     }
+                    // 选区矩形（宿主用来定位浮动工具条）
+                    runCatching { parseRect(request) }.getOrNull()?.let { lastSelectionRect = it }
                     onSelection?.invoke(sel)
                     callback?.success("ok")
                     return true
@@ -233,7 +277,13 @@ class JcefReaderBackend(
                 }
 
                 override fun onLoadEnd(b: CefBrowser?, f: CefFrame?, httpStatusCode: Int) {
-                    if (f?.isMain == true) emit(ReaderStatus.LOADED, "页面加载完成", "HTTP $httpStatusCode")
+                    if (f?.isMain == true) {
+                        // 注入页内桥（选区偏移 / 高亮 / 滚动位置）
+                        bridgeScript()?.let { js ->
+                            b?.executeJavaScript(js, "", 0)
+                        }
+                        emit(ReaderStatus.LOADED, "页面加载完成", "HTTP $httpStatusCode")
+                    }
                 }
 
                 override fun onLoadError(
@@ -336,6 +386,47 @@ class JcefReaderBackend(
     }
 
     companion object {
+        /** 选区矩形（CSS 像素，相对页面视口） */
+        data class SelectionRect(val x: Int, val y: Int, val w: Int, val h: Int)
+
+        /** 桥脚本缓存（从 classpath 的 reader/sm_bridge.js 读一次） */
+        @Volatile private var bridgeCache: String? = null
+        @Volatile private var bridgeTried = false
+
+        fun bridgeScript(): String? {
+            if (bridgeTried) return bridgeCache
+            synchronized(this) {
+                if (bridgeTried) return bridgeCache
+                bridgeTried = true
+                bridgeCache = runCatching {
+                    JcefReaderBackend::class.java.classLoader
+                        ?.getResourceAsStream("reader/sm_bridge.js")
+                        ?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() }
+                }.getOrNull()
+                return bridgeCache
+            }
+        }
+
+        /** 从桥 payload 里取阅读位置 */
+        fun parseReading(json: String): ReadingInfo? {
+            fun n(k: String): Int? =
+                Regex("\"$k\"\\s*:\\s*(-?\\d+)").find(json)?.groupValues?.get(1)?.toIntOrNull()
+            val slot = n("slot") ?: return null
+            return ReadingInfo(slot, n("top") ?: 0, n("scrollTop") ?: 0)
+        }
+
+        /** 从桥 payload 里取选区矩形 */
+        fun parseRect(json: String): SelectionRect? {
+            val i = json.indexOf("\"rect\"")
+            if (i < 0) return null
+            fun f(k: String): Int? =
+                Regex("\"$k\"\\s*:\\s*(-?\\d+)").find(json.substring(i))?.groupValues?.get(1)?.toIntOrNull()
+            val x = f("x") ?: return null
+            val y = f("y") ?: return null
+            return SelectionRect(x, y, f("w") ?: 0, f("h") ?: 0)
+        }
+
         /**
          * 拦截非本地子资源请求（http/https 图片、字体、脚本等）。
          * `onBeforeResourceLoad` 返回 true = 取消请求，页面拿不到内容。

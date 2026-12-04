@@ -1,0 +1,328 @@
+{
+  "generator": "tools/corpus/gen_corpus.py",
+  "format": 1,
+  "documents": [
+    {
+      "id": 1,
+      "name": "01_epub3_flow.epub",
+      "kind": "epub",
+      "description": "EPUB3 流式：nav 多级目录（3 级 + 同页小节）、CSS、PNG、外部 SVG、脚注",
+      "chapters": 3,
+      "chapterTitles": [
+        "第一章 静夜思",
+        "第二章 登鹳雀楼",
+        "第三章 春晓"
+      ],
+      "files": [
+        {
+          "path": "01_epub3_flow.epub",
+          "bytes": 15172,
+          "sha256": "144b6cc140824d1add90005694f8300b6a9703707afb5ce8187b8a8614c90089"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "02_epub2_flow.epub",
+      "kind": "epub",
+      "description": "EPUB2 流式：NCX 嵌套 navPoint（3 级 + 同页小节），正文与 01 相同",
+      "chapters": 3,
+      "chapterTitles": [
+        "第一章 静夜思",
+        "第二章 登鹳雀楼",
+        "第三章 春晓"
+      ],
+      "files": [
+        {
+          "path": "02_epub2_flow.epub",
+          "bytes": 9268,
+          "sha256": "39600229a39078e033138533a975c653b42c54f750d88929dd9a6f05353c8619"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "03_fixed_layout.epub",
+      "kind": "epub",
+      "description": "固定版式 EPUB：rendition:layout=pre-paginated + 1200x800 绝对定位页",
+      "chapters": 2,
+      "chapterTitles": [
+        "第 1 页（固定版式）",
+        "第 2 页（固定版式）"
+      ],
+      "files": [
+        {
+          "path": "03_fixed_layout.epub",
+          "bytes": 28184,
+          "sha256": "5304e9ca81f3eb0437c2219e204227f78768907acf74b24235184f88cf284bc3"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "04_vertical_cn.epub",
+      "kind": "epub",
+      "description": "中文竖排：writing-mode/-epub-writing-mode: vertical-rl + text-orientation: upright",
+      "chapters": 2,
+      "chapterTitles": [
+        "卷一 静夜思（竖排）",
+        "卷二 登鹳雀楼（竖排）"
+      ],
+      "files": [
+        {
+          "path": "04_vertical_cn.epub",
+          "bytes": 3375,
+          "sha256": "a0a57c31a0664c5d9644253dbec6bd3b89cd8d7368f9f72bdeddc9dee8327f84"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "05_ruby.epub",
+      "kind": "epub",
+      "description": "注音：<ruby>漢<rt>かん</rt></ruby> + <rb>/<rt>/<rp> 结构",
+      "chapters": 2,
+      "chapterTitles": [
+        "第一章 注音（ruby / rt）",
+        "第二章 注音（rb / rp）"
+      ],
+      "files": [
+        {
+          "path": "05_ruby.epub",
+          "bytes": 2619,
+          "sha256": "06b5e145fd11b61e9a6397302b5f1439fea6d2276e2359423def3def8d06bd15"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "06_embedded_font.epub",
+      "kind": "epub",
+      "description": "内嵌字体：@font-face + 合成 TTF（10 张 OpenType 表、单字形、正确校验和）",
+      "chapters": 2,
+      "chapterTitles": [
+        "第一章 内嵌字体",
+        "第二章 字体回退"
+      ],
+      "files": [
+        {
+          "path": "06_embedded_font.epub",
+          "bytes": 6626,
+          "sha256": "36aac45e2ba90bb35ae5ad01890523cc929dd9db5ac420ea298aabe99a05d2d6"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "07_complex_table.epub",
+      "kind": "epub",
+      "description": "复杂表格：rowspan/colspan、嵌套表、thead/tbody/tfoot/caption",
+      "chapters": 1,
+      "chapterTitles": [
+        "第一章 复杂表格"
+      ],
+      "files": [
+        {
+          "path": "07_complex_table.epub",
+          "bytes": 2460,
+          "sha256": "759e0e1da58a953abba20c9cc0e565611d18c5adfa3a2b58a557fbc819b94288"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "08_mathml.epub",
+      "kind": "epub",
+      "description": "MathML：mfrac / msqrt / msup / msubsup / munderover 分式根号上下标",
+      "chapters": 1,
+      "chapterTitles": [
+        "第一章 MathML 公式"
+      ],
+      "files": [
+        {
+          "path": "08_mathml.epub",
+          "bytes": 2295,
+          "sha256": "06e3147a217669feb1ff36c60a3892e06f9f623b2006ea2353420e9531dc056f"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "09_mathjax_latex.html",
+      "kind": "html",
+      "description": "LaTeX 公式页：MathJax CDN script（导入时删除、不下载）+ 明确“需要网络”标注",
+      "chapters": 1,
+      "chapterTitles": [
+        "MathJax 公式测试（需要网络）"
+      ],
+      "files": [
+        {
+          "path": "09_mathjax_latex.html",
+          "bytes": 1259,
+          "sha256": "d9d2a2e8bb76f060cf30c6b519c607ffe9ca23d5d4aba3bb4b5e67a08e1fa2dd"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "10_svg.epub",
+      "kind": "epub",
+      "description": "SVG：内联 <svg>（linearGradient/circle/text）+ 外部 diagram.svg + PNG",
+      "chapters": 1,
+      "chapterTitles": [
+        "第一章 内联与外部 SVG"
+      ],
+      "files": [
+        {
+          "path": "10_svg.epub",
+          "bytes": 3545,
+          "sha256": "6fea77b1f8f32c92f71685fa218a268db056ebe7a400587f8a327e81928e38de"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "11_footnotes_links.epub",
+      "kind": "epub",
+      "description": "脚注与跨章链接：章内 #fn1/#fn2、章间 part2/ch2.xhtml#sec（应扁平化为 ch2.xhtml#sec）",
+      "chapters": 2,
+      "chapterTitles": [
+        "第一章 脚注与跨章链接",
+        "第二章 目标章节"
+      ],
+      "files": [
+        {
+          "path": "11_footnotes_links.epub",
+          "bytes": 2951,
+          "sha256": "fd7972b2941455fa056733a4e0471bb2f284bae63ecca1bf1328d4637f8aa9f5"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "12_html_bundle",
+      "kind": "html-dir",
+      "description": "HTML 本地关联资源：index.html + css/book.css + img/pic.png + img/icon.svg + fonts/smc.ttf（全相对路径）",
+      "chapters": 1,
+      "chapterTitles": [
+        "HTML 本地关联资源测试"
+      ],
+      "files": [
+        {
+          "path": "12_html_bundle/index.html",
+          "bytes": 684,
+          "sha256": "43dd5fddea142e136d4bac349da8de9e57fb70bbfc7350f5b1fac8039631bf16"
+        },
+        {
+          "path": "12_html_bundle/css/book.css",
+          "bytes": 293,
+          "sha256": "38b7fd6d1864b2356fcde227da89aca20f2c367f900b2c926a40abd60b944d1c"
+        },
+        {
+          "path": "12_html_bundle/img/pic.png",
+          "bytes": 14528,
+          "sha256": "7e721a4f8816f20bda14f215dae1469a70a904cc8c462e28de1bbe442cbfdb84"
+        },
+        {
+          "path": "12_html_bundle/img/icon.svg",
+          "bytes": 275,
+          "sha256": "2cfa249775f00f26790b86a4c316742715c19ff996936587383d0fe5de1c5777"
+        },
+        {
+          "path": "12_html_bundle/fonts/smc.ttf",
+          "bytes": 592,
+          "sha256": "8b22b6030f31f4c64d78063ee73e96c5144d1ebd7b98c9724757da3975b3cb1f"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "13_long_chapter.epub",
+      "kind": "epub",
+      "description": "长章节：单章正文 223643 字节（≥200 KB），260 段 + 结尾标记",
+      "chapters": 1,
+      "chapterTitles": [
+        "长章节（≥200 KB 正文）"
+      ],
+      "files": [
+        {
+          "path": "13_long_chapter.epub",
+          "bytes": 3750,
+          "sha256": "cc95458bca9f1c61d955e3bd27d7010c8642042671ec645272a07ffef2545fd9"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "14_large_book.epub",
+      "kind": "epub",
+      "description": "大型电子书：36 章、章间“下一章”链接、2 个资源，验证加载与切换性能",
+      "chapters": 36,
+      "chapterTitles": [
+        "第 01 章 自制测试章节",
+        "第 02 章 自制测试章节",
+        "第 03 章 自制测试章节",
+        "第 04 章 自制测试章节",
+        "第 05 章 自制测试章节",
+        "第 06 章 自制测试章节",
+        "第 07 章 自制测试章节",
+        "第 08 章 自制测试章节",
+        "第 09 章 自制测试章节",
+        "第 10 章 自制测试章节",
+        "第 11 章 自制测试章节",
+        "第 12 章 自制测试章节",
+        "第 13 章 自制测试章节",
+        "第 14 章 自制测试章节",
+        "第 15 章 自制测试章节",
+        "第 16 章 自制测试章节",
+        "第 17 章 自制测试章节",
+        "第 18 章 自制测试章节",
+        "第 19 章 自制测试章节",
+        "第 20 章 自制测试章节",
+        "第 21 章 自制测试章节",
+        "第 22 章 自制测试章节",
+        "第 23 章 自制测试章节",
+        "第 24 章 自制测试章节",
+        "第 25 章 自制测试章节",
+        "第 26 章 自制测试章节",
+        "第 27 章 自制测试章节",
+        "第 28 章 自制测试章节",
+        "第 29 章 自制测试章节",
+        "第 30 章 自制测试章节",
+        "第 31 章 自制测试章节",
+        "第 32 章 自制测试章节",
+        "第 33 章 自制测试章节",
+        "第 34 章 自制测试章节",
+        "第 35 章 自制测试章节",
+        "第 36 章 自制测试章节"
+      ],
+      "files": [
+        {
+          "path": "14_large_book.epub",
+          "bytes": 22292,
+          "sha256": "969d1897722013f1fb60392d3da03f2e20ae8c27c3c6355e132103d874d7babd"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "15_hostile.epub",
+      "kind": "epub",
+      "description": "恶劣输入：GB18030/UTF-16LE BOM/UTF-8 BOM 混编、缺 CSS、坏图片、120KB 超长行、300 层嵌套、中文文件名、音频占位",
+      "chapters": 4,
+      "chapterTitles": [
+        "第一章 GB18030 编码",
+        "第二章 UTF-16LE BOM",
+        "第三章 UTF-8 BOM",
+        "第四章 超长行与深嵌套"
+      ],
+      "files": [
+        {
+          "path": "15_hostile.epub",
+          "bytes": 5594,
+          "sha256": "f5db3a0f449b6f9c0d841de983643a8a4cd2771e0076206f0459cea9071e2861"
+        }
+      ]
+    }
+  ]
+}

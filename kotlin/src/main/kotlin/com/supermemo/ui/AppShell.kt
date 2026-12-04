@@ -60,6 +60,7 @@ object AppShell {
     private var frame: JFrame? = null
     private var overlayDialog: JDialog? = null
     private var readerBackendRef: JcefReaderBackend? = null
+    private var readerSession: ReaderSession? = null
 
     fun launch(controller: AppController) {
         SwingUtilities.invokeLater {
@@ -224,7 +225,9 @@ object AppShell {
                         host.add(comp, BorderLayout.CENTER)
                         host.revalidate()
                         host.repaint()
-                        loadCurrentDocument(controller, backend)
+                        val sess = ReaderSession(controller, backend, f)
+                        readerSession = sess
+                        sess.start()
                     }
                 }.apply { isDaemon = true; name = "cef-init" }.start()
             }
@@ -261,6 +264,10 @@ object AppShell {
             ReaderStatus.DISPOSED -> "内核已释放"
         }
         controller.readerStatusText = text
+        if (ev.status == ReaderStatus.LOADED) {
+            // 页面真正加载完 → 应用高亮、恢复阅读点
+            readerSession?.onPageLoaded()
+        }
         if (ev.status == ReaderStatus.FAILED) controller.readerStatusFailed = true
         if (ev.status == ReaderStatus.LOADED || ev.status == ReaderStatus.READY) {
             controller.readerStatusFailed = false
@@ -310,6 +317,12 @@ object AppShell {
                 val handled = when {
                     ctrl && e.keyCode == KeyEvent.VK_K -> { controller.paletteVisible = true; true }
                     ctrl && e.keyCode == KeyEvent.VK_COMMA -> { controller.settingsVisible = true; true }
+                    // ── 阅读/学习快捷键（与原文语义对齐）──
+                    ctrl && e.keyCode == KeyEvent.VK_H -> { controller.highlightSelection(); true }
+                    ctrl && e.keyCode == KeyEvent.VK_E -> { controller.extractSelection(); true }
+                    ctrl && shift && e.keyCode == KeyEvent.VK_C -> { controller.clozeSelection(); true }
+                    // Next repetition：Ctrl+Enter（学习队列推进）
+                    ctrl && e.keyCode == KeyEvent.VK_ENTER -> { controller.nextRepetition(); true }
                     ctrl && shift && e.keyCode == KeyEvent.VK_L -> {
                         controller.applyReaderBackend(
                             if (controller.readerBackend == ReaderBackendChoice.CHROMIUM)
@@ -344,6 +357,8 @@ object AppShell {
 
     fun shutdown(f: JFrame? = null) {
         val target = f ?: frame
+        readerSession?.let { runCatching { it.shutdown() } }
+        readerSession = null
         readerBackendRef?.let { runCatching { it.dispose() } }
         readerBackendRef = null
         overlayDialog?.let { runCatching { it.dispose() } }
@@ -359,26 +374,6 @@ object AppShell {
  * 把当前元素的 HTML 写进临时文件交给 JCEF。
  * **复用同一个 CefBrowser**：切章节只是再次 load，不重建浏览器。
  */
-private fun loadCurrentDocument(controller: AppController, backend: JcefReaderBackend) {
-    Thread {
-        runCatching {
-            val html = controller.bodyHtml
-            if (html.isBlank()) return@runCatching
-            val dir = java.io.File(System.getProperty("java.io.tmpdir"), "sm19-reader")
-            dir.mkdirs()
-            val f = File(dir, "slot_${controller.currentSlot}.html")
-            f.writeText(html, Charsets.UTF_8)
-            SwingUtilities.invokeLater {
-                backend.load(
-                    docId = "slot:${controller.currentSlot}",
-                    source = "file:///" + f.absolutePath.replace('\\', '/'),
-                    baseDir = controller.collectionPath
-                )
-            }
-        }
-    }.apply { isDaemon = true; name = "cef-load" }.start()
-}
-
 /** CEF 初始化期间的占位（显示真实的初始化状态） */
 @Composable
 private fun ReaderPlaceholder(controller: AppController) {

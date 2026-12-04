@@ -1,4 +1,4 @@
-﻿# run-kotlin-tests.ps1 -- Kotlin test entry point
+# run-kotlin-tests.ps1 -- Kotlin test entry point
 #
 # Why not `gradle test`:
 #   Under a Chinese-named path (F:\Projects\<CJK>\kotlin), Gradle's test worker
@@ -67,6 +67,17 @@ $tests = @(
     'com.supermemo.engine.TreeOpsTest',
     'com.supermemo.source.HtmlImportTest',
     'com.supermemo.source.EpubTest'
+    'com.supermemo.safety.MasterReadOnlyTest',
+    'com.supermemo.safety.DocumentImmutabilityTest',
+    'com.supermemo.safety.PersistenceTest',
+    'com.supermemo.safety.SourceIntegrityTest',
+    'com.supermemo.safety.BackupRestoreTest',
+    'com.supermemo.safety.CrashRecoveryTest',
+    'com.supermemo.safety.EncodingTest',
+    'com.supermemo.safety.StressTest',
+    'com.supermemo.safety.PathRobustnessTest',
+    'com.supermemo.corpus.CorpusFidelityTest',
+    'com.supermemo.corpus.HtmlCorpusFidelityTest'
 )
 
 # ---- run ------------------------------------------------------------------

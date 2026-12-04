@@ -1,0 +1,9 @@
+@charset "UTF-8";
+@font-face {
+  font-family: "SMCorpusSans";
+  src: url("../fonts/smc.ttf") format("truetype");
+}
+body { font-family: "SMCorpusSans", "Noto Serif SC", serif;
+       max-width: 42em; margin: 2em auto; line-height: 1.8; }
+.webfont { font-size: 1.2em; }
+img { max-width: 100%; }

@@ -1,0 +1,14 @@
+﻿{
+    "capturedAt":  "2026-12-04T18:09:19.1613156+08:00",
+    "capturedFrom":  "dir:C:\\Users\\25335\\AppData\\Local\\SuperMemoKotlin\\cef",
+    "files":  76,
+    "bytes":  325504975,
+    "sizes":  {
+                  "libcef.dll":  233558016,
+                  "jcef.dll":  1066496
+              },
+    "libcefSha256":  "189B46B93D7B58D7A9B18F30885183AE078EC39434B4C4B6C759012A6B17ED15",
+    "release_tag":  "jcef-ca49ada+cef-135.0.20+ge7de5c3+chromium-135.0.7049.85",
+    "platform":  "windows-amd64",
+    "release_url":  "https://github.com/jcefmaven/jcefbuild/releases/tag/1.0.66"
+}

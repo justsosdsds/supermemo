@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>HTML 本地关联资源测试</title>
+<link rel="stylesheet" href="css/book.css">
+</head>
+<body>
+<h1>HTML 本地关联资源测试</h1>
+<p>本页的 CSS、图片、SVG、字体全部以相对路径引用，用于验证本地资源全部落地、
+引用改写为 ../assets/... 且原文件逐字节不变。</p>
+<p class="webfont">内嵌字体段落：一（合成字体只映射 U+4E00，不保证常规字形覆盖）。</p>
+<p><img src="img/pic.png" alt="位图"/><img src="img/icon.svg" alt="SVG"/></p>
+<table>
+  <tr><th>键</th><th>值</th></tr>
+  <tr><td>alpha</td><td>1</td></tr>
+</table>
+</body>
+</html>
