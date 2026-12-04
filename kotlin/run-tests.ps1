@@ -64,7 +64,9 @@ $tests = @(
     'com.supermemo.engine.ExtrasTest',
     'com.supermemo.engine.FsrsTest',
     'com.supermemo.engine.FsrsFitTest',
-    'com.supermemo.engine.TreeOpsTest'
+    'com.supermemo.engine.TreeOpsTest',
+    'com.supermemo.source.HtmlImportTest',
+    'com.supermemo.source.EpubTest'
 )
 
 # ---- run ------------------------------------------------------------------
