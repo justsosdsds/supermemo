@@ -89,6 +89,9 @@ internal class ReaderSession(
             }
         }
 
+        // 阅读位置回报 → 落盘
+        backend.onReading = { info -> handleReading(info) }
+
         // 高亮变化 → 重画当前页
         controller.onHighlightsChanged = { slot ->
             if (slot == currentSlot) applyHighlightsToPage(slot)
@@ -221,11 +224,18 @@ internal class ReaderSession(
         }
     }
 
-    /** 保存阅读点：问页面当前顶端码点 */
+    /** 等待保存阅读点的槽位（-1 = 无） */
+    @Volatile private var pendingSaveSlot = -1
+
+    /**
+     * 保存阅读点：让页面算出当前顶端码点并上报，
+     * 真正的写盘在 [onReading] 回调里完成（异步链路，不能发完就立刻读值）。
+     */
     private fun saveReadPoint(slot: Int) {
-        val w = runCatching { controller.writer }.getOrNull() ?: return
+        if (slot <= 0) return
+        if (runCatching { controller.writer }.getOrNull() == null) return
         val browser = runCatching { backend.browserOrNull() }.getOrNull() ?: return
-        val gen = generation
+        pendingSaveSlot = slot
         browser.executeJavaScript(
             """
             (function(){
@@ -244,15 +254,22 @@ internal class ReaderSession(
             })()
             """.trimIndent(), "", 0
         )
-        // 上一次上报的值（由 backend 记录）
-        val last = runCatching { backend.lastReading }.getOrNull() ?: return
-        if (last.slot != slot) return
+    }
+
+    /** 页面回报阅读位置 → 落盘 */
+    private fun handleReading(info: JcefReaderBackend.ReadingInfo) {
+        val want = pendingSaveSlot
+        if (want <= 0 || info.slot != want) return
+        pendingSaveSlot = -1
+        val w = runCatching { controller.writer }.getOrNull() ?: return
         runCatching {
-            // 阅读点：start=码点位置，length=0（不是选区），component=1（正文组件）
             com.supermemo.reader.saveReadPoint(
-                w, slot,
-                com.supermemo.reader.ReadPoint(start = last.top, length = 0, component = 1, scrollTop = last.scrollTop)
+                w, info.slot,
+                com.supermemo.reader.ReadPoint(
+                    start = info.top, length = 0, component = 1, scrollTop = info.scrollTop
+                )
             )
+            println("[READPT] slot=" + info.slot + " top=" + info.top + " scroll=" + info.scrollTop)
         }
     }
 
@@ -296,6 +313,7 @@ internal class ReaderSession(
 
     /** 把该槽位已存的高亮画到页面上 */
     private fun applyHighlightsToPage(slot: Int) {
+        if (slot <= 0) return
         val marks = runCatching { controller.highlightsOf(slot) }.getOrDefault(emptyList())
         val json = marks.joinToString(",") { m ->
             """{"s":${m.start},"e":${m.end},"c":"${m.color.replace("\"", "")}"}"""
@@ -306,14 +324,39 @@ internal class ReaderSession(
         )
     }
 
-    /** 恢复阅读点：滚到上次位置 */
+    /**
+     * 恢复阅读点。
+     *
+     * 两层保证：
+     *   1. 按**码点**定位（跨不同视口尺寸也准），延迟 500ms 等布局完成；
+     *   2. 再补一次按**滚动值**兜底（同一页同一视口下像素级准确）。
+     * 各做两次，覆盖「首屏 layout 还没算完」的时序问题（实测会滚不动）。
+     */
     private fun restoreReadPoint(slot: Int) {
         val rp = runCatching { controller.readingPointOf(slot) }.getOrNull() ?: return
-        if (rp.first <= 0 && rp.second <= 0) return
-        backend.browserOrNull()?.executeJavaScript(
-            "setTimeout(function(){ window.smScrollTo && window.smScrollTo(${rp.first}); }, 120);",
-            "", 0
-        )
+        val cp = rp.first
+        val scroll = rp.second
+        if (cp <= 0 && scroll <= 0) return
+
+        val b = backend.browserOrNull() ?: return
+        val js = buildString {
+            append("(function(){")
+            if (cp > 0) {
+                append("[500,1500].forEach(function(d){")
+                append("setTimeout(function(){ try{ window.smScrollTo && window.smScrollTo($cp); }catch(e){} }, d);")
+                append("});")
+            }
+            if (scroll > 0) {
+                // 兜底：码点定位失效（或本来就只存了滚动值）时按像素恢复
+                append("[900,1900].forEach(function(d){")
+                append("setTimeout(function(){")
+                append(" if ((window.scrollY||0) === 0) window.scrollTo(0, $scroll);")
+                append("}, d);")
+                append("});")
+            }
+            append("})();")
+        }
+        b.executeJavaScript(js, "", 0)
     }
 
     // ── 选区工具条 ─────────────────────────────────────────────

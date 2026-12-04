@@ -288,18 +288,30 @@
 
   /**
    * 当前视口顶端对应的码点（用于阅读点持久化）。
-   * 找第一个底边在视口内的文本节点，取其起点。
+   *
+   * 找**第一个真正可见且占据空间**的文本节点，取其起点。
+   * 注意要跳过 `rect.height == 0` 的节点（<head>/<title>/隐藏元素），
+   * 否则会永远返回第一段的 0（实测踩过：top 恒为 0）。
    */
   window.smTopCodepoint = function () {
     var nodes = textNodes();
     var acc = 0;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 800;
     for (var i = 0; i < nodes.length; i++) {
       var t = nodes[i];
       var len = Array.from(t.nodeValue).length;
-      var el = t.parentElement;
-      if (el) {
-        var rect = el.getBoundingClientRect();
-        if (rect.bottom > 0) return acc;
+      // 纯空白节点不算（body 下的换行缩进永远是 0 偏移，会导致 top 恒为 0）
+      var hasText = /\S/.test(t.nodeValue);
+      if (hasText) {
+        try {
+          // 用 Range 取**文本自身**的矩形；不能用 parentElement，
+          // 否则 body 直属的空白节点会一直「可见」（实测踩过）
+          var range = document.createRange();
+          range.selectNodeContents(t);
+          var rect = range.getBoundingClientRect();
+          var visibleHeight = Math.min(rect.bottom, vh) - Math.max(rect.top, 0);
+          if (visibleHeight > 2) return acc;
+        } catch (e) { /* 忽略取矩形失败 */ }
       }
       acc += len;
     }

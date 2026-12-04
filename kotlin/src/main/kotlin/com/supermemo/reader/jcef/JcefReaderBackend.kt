@@ -101,6 +101,40 @@ class JcefReaderBackend(
     @Volatile var lastReading: ReadingInfo? = null
         private set
 
+    /**
+     * 阅读位置回调（页面经桥上报 `kind:'reading'` 时触发）。
+     *
+     * 为什么必须用回调：`saveReadPoint` 是「发 JS 请求 → 等页面算 → 上报」的
+     * 异步链路。发完请求立刻读 [lastReading] 拿到的是**上一次**的值（甚至为空），
+     * 会把阅读点存成 0（实测踩过）。
+     */
+    @Volatile var onReading: ((ReadingInfo) -> Unit)? = null
+
+    /** evalNumber 的等待者（一次只服务一个调用） */
+    @Volatile private var numWaiter: ((Double) -> Unit)? = null
+
+    /**
+     * 同步取一个 JS 数值表达式的结果（内部用「页面经桥回报 + 等待」实现）。
+     *
+     * 为什么要这样：JCEF 的 `executeJavaScript` 是异步的，拿不到返回值。
+     * 这里让页面把结果通过 cefQuery 送回来，调用方最多等 [timeoutMs]。
+     */
+    fun evalNumber(expr: String, timeoutMs: Long = 3000): Double? {
+        val b = browser ?: return null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val holder = java.util.concurrent.atomic.AtomicReference<Double?>(null)
+        numWaiter = { v -> holder.set(v); latch.countDown() }
+        b.executeJavaScript(
+            "(function(){ try { var v = ($expr); if (typeof window.cefQuery === 'function') " +
+                "window.cefQuery({request: JSON.stringify({kind:'num', v: v}), " +
+                "onSuccess:function(){}, onFailure:function(){}}); } catch(e){} })()",
+            "", 0
+        )
+        val ok = latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        numWaiter = null
+        return if (ok) holder.get() else null
+    }
+
     /** 暴露浏览器实例给宿主做 JS 调用（**不要外泄到业务层**） */
     fun browserOrNull(): CefBrowser? = browser
 
@@ -204,8 +238,18 @@ class JcefReaderBackend(
                             callback?.success("ok")
                             return true
                         }
+                        "num" -> {
+                            val v = Regex("\"v\"\\s*:\\s*(-?[0-9.]+)")
+                                .find(request)?.groupValues?.get(1)?.toDoubleOrNull()
+                            if (v != null) numWaiter?.invoke(v)
+                            callback?.success("ok")
+                            return true
+                        }
                         "reading" -> {
-                            runCatching { parseReading(request) }.getOrNull()?.let { lastReading = it }
+                            runCatching { parseReading(request) }.getOrNull()?.let {
+                                lastReading = it
+                                onReading?.invoke(it)
+                            }
                             callback?.success("ok")
                             return true
                         }

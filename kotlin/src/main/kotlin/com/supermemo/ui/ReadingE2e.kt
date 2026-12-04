@@ -201,6 +201,46 @@ internal class ReadingE2e(
             step("跨文档来回切换", okA && okB && okC, "slot=$chapterSlot -> $other -> $chapterSlot")
         }
 
+        // ── 15. 阅读点：滚到中间 → 切走（触发保存）→ 查磁盘 ──
+        SwingUtilities.invokeLater { controller.selectSlot(chapterSlot) }
+        awaitLoaded(chapterSlot)
+        backend.executeJavaScriptText("window.scrollTo(0, 240);")
+        Thread.sleep(900)
+        if (other != null) {
+            SwingUtilities.invokeLater { controller.selectSlot(other) }
+            awaitLoaded(other)
+            Thread.sleep(900)       // 给 saveReadPoint 的异步上报一点时间
+        }
+        val rp = runCatching { controller.readingPointOf(chapterSlot) }.getOrNull()
+        step("阅读点已写入 compon.dat", rp != null && (rp.first > 0 || rp.second > 0),
+            "slot=$chapterSlot top=${rp?.first} scroll=${rp?.second}")
+
+        // 切回来应当恢复：读回**实际**滚动值来断言（不是只看有没有下发）
+        SwingUtilities.invokeLater { controller.selectSlot(chapterSlot) }
+        awaitLoaded(chapterSlot)
+        Thread.sleep(3200)
+        val savedScroll = rp?.second ?: 0
+        val actualScroll = backend.evalNumber("window.smScrollTop && window.smScrollTop()")
+        step(
+            "切回后阅读位置真的恢复了",
+            savedScroll > 0 && actualScroll != null &&
+                kotlin.math.abs(actualScroll - savedScroll) <= 40,
+            "保存=$savedScroll 实际=$actualScroll"
+        )
+
+        // ── 16. 快捷键路径：页内 JS 派发真实 keydown（走同一条桥） ──
+        // 先建立选区
+        selectReal(5, 20)
+        val beforeKey = runCatching { controller.childrenOf(chapterSlot) }.getOrDefault(emptyList()).size
+        backend.executeJavaScriptText(
+            "document.dispatchEvent(new KeyboardEvent('keydown'," +
+                "{ctrlKey:true,keyCode:69,bubbles:true}));"   // Ctrl+E = Extract
+        )
+        val keyWorked = await(9000) {
+            runCatching { controller.childrenOf(chapterSlot) }.getOrDefault(emptyList()).size > beforeKey
+        }
+        step("快捷键 Ctrl+E 经页内桥触发 Extract", keyWorked, "before=$beforeKey")
+
         return finish(true, "闭环走完")
     }
 
