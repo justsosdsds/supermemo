@@ -47,16 +47,8 @@ fun ReaderHost(
     subtitle: String = "",
     backend: ReaderBackendChoice = ReaderBackendChoice.COMPOSE
 ) {
-    // Chromium 后端：交给 JCEF（高保真）；失败时它自己会显示原因，不会静默
-    if (backend == ReaderBackendChoice.CHROMIUM && html.isNotBlank()) {
-        com.supermemo.ui.reader.ChromiumReaderPane(
-            docId = "slot:$slot",
-            html = html,
-            baseDir = collectionRoot,
-            modifier = modifier
-        )
-        return
-    }
+    // Chromium 后端由 AppShell 的 JCEF 宿主接管（重量级组件不能在 Compose 树里）。
+    // 走到这里说明是 Compose 后端，或者宿主降级，统一用 Compose 渲染。
 
     val style = LocalReaderStyle.current
     Column(modifier.fillMaxSize()) {

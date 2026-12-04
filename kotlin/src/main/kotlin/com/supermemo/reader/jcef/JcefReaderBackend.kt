@@ -17,45 +17,67 @@ import org.cef.browser.CefMessageRouter
 import org.cef.callback.CefQueryCallback
 import org.cef.handler.CefDisplayHandlerAdapter
 import org.cef.handler.CefFocusHandlerAdapter
+import org.cef.handler.CefLoadHandler
+import org.cef.handler.CefResourceRequestHandlerAdapter
+import org.cef.handler.CefLifeSpanHandlerAdapter
+import org.cef.handler.CefLoadHandlerAdapter
 import org.cef.handler.CefMessageRouterHandlerAdapter
+import org.cef.handler.CefRequestHandlerAdapter
+import org.cef.misc.BoolRef
+import org.cef.network.CefRequest
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * 阅读器的真实生命周期状态。**状态栏只能根据这个显示**，
+ * 不能因为「用户选了 Chromium 后端」就说「高保真就绪」。
+ */
+enum class ReaderStatus {
+    IDLE,           // 还没开始
+    INITIALIZING,   // 正在初始化内核（可能在下 natives）
+    READY,          // 内核就绪，还没有文档
+    LOADING,        // 正在加载文档
+    LOADED,         // 文档已加载完成
+    FAILED,         // 失败（带原因）
+    DISPOSED        // 已释放
+}
+
+data class ReaderStatusEvent(
+    val status: ReaderStatus,
+    val message: String = "",
+    val detail: String = ""
+)
 
 /**
  * Chromium 阅读后端（JCEF）。
  *
- * ── 配置口径（2026-12-04 实测确定，别改错）─────────────────────────────
- * 官方 jcefsampleapp 验证过的最小可用组合：
+ * ── 配置口径（2026-12-04 实测，详见 hybrid 探针报告）──────────────────
+ *   1. `windowless_rendering_enabled = false` —— **必须显式设置**。
+ *      jcefmaven 默认 true(OSR)；与 windowed 浏览器不匹配时页面能渲染却收不到输入。
+ *   2. `createBrowser(url, osr=false, transparent=false)` —— 第 2 参是 osr。
+ *   3. 焦点处理（CefFocusHandlerAdapter + setFocus）不能省。
+ *   4. 不加自定义 Chromium flag。
  *
- *   1. `builder.getCefSettings().windowless_rendering_enabled = false`
- *      ← **必须显式设置**。jcefmaven 默认是 `true`（OSR），
- *        但我们要创建的是 windowed 浏览器；两者不一致时页面能渲染却收不到输入
- *        （我为此浪费了很久）。
- *   2. `client.createBrowser(url, osr = false, transparent = false)`
- *      ← 第 2 个参数是 osr，第 3 个是 transparent。别把顺序搞反。
- *   3. **焦点处理不能省**：`CefFocusHandlerAdapter` + `clearGlobalFocusOwner()`
- *      + `browser.setFocus(true)`。
- *   4. 不要随手加 `--disable-gpu` / `--disable-web-security` 这类 flag。
+ * ── 安全（EPUB / HTML 视为不可信输入）──────────────────────────────
+ *   · 只允许 `file:` 与 `about:` 导航，其它一律**在 onBeforeBrowse 里取消**
+ *   · 禁止弹出新窗口（onBeforePopup 返回 true）
+ *   · JS 桥只接受一条消息形状（选区 JSON），长度上限 64 KB，解析失败即丢弃
+ *   · 页面无法通过桥触发任何本地能力（桥里没有文件/网络/命令接口）
  *
- * ── 线程约束 ──────────────────────────────────────────────────────
- *   · CEF 初始化很慢（首次要下载 natives），**绝不能放在 Compose 主线程**
- *   · `executeJavaScript` 的回调在 CEF 线程，回传 UI 时自己切线程
+ * ── 线程 ──────────────────────────────────────────────────────────
+ *   · `initialize()` 阻塞，**必须在后台线程调用**
+ *   · `load()` / `evaluate*` 可以任意线程调（CFE 内部投递）
+ *   · 状态回调经 [onStatus] 投递，调用方自行切到 UI 线程
  */
 class JcefReaderBackend(
-    /** CEF natives 安装目录；null = 用用户缓存目录 */
-    private val installDir: File? = null,
-    /** 本地 JS 桥脚本（注入到每个页面） */
-    private val injectScripts: List<String> = emptyList()
+    private val installDir: File? = null
 ) : ReaderBackend {
 
     override val kind: ReaderBackendKind = ReaderBackendKind.CHROMIUM
 
     override val capabilities = ReaderCapabilities(
         richRendering = true,
-        editing = false,        // 编辑仍走 Compose 侧（Tiptap 未接入）
+        editing = false,
         selection = true,
         highlight = true,
         images = true,
@@ -67,134 +89,212 @@ class JcefReaderBackend(
     @Volatile override var currentDocId: String? = null
         private set
 
+    /** 状态回调（可能在 CEF 线程触发） */
+    @Volatile var onStatus: ((ReaderStatusEvent) -> Unit)? = null
+
+    /** 选区回调（默认实现见 [selectionParser]） */
+    @Volatile var onSelection: ((DomSelection) -> Unit)? = null
+
+    /** 最近一次收到的原始选区 JSON（诊断） */
+    @Volatile var lastRawSelection: String? = null
+        private set
+
     private var app: CefApp? = null
     private var client: CefClient? = null
     private var browser: CefBrowser? = null
 
-    /** JCEF 的 AWT 组件；Compose 侧用 SwingPanel 承载它 */
-    @Volatile var uiComponent: java.awt.Component? = null
+    /** 渲染器自己的宿主组件（Swing 用）。核心业务层不得依赖其具体类型。 */
+    @Volatile var hostComponent: java.awt.Component? = null
         private set
 
-    /** JS → Kotlin 的选区回调 */
-    @Volatile var onSelection: ((DomSelection) -> Unit)? = null
-
-    /** 最近一次收到的原始选区 JSON（诊断用） */
-    @Volatile var lastRawSelection: String? = null
-        private set
-
-    private val ready = CountDownLatch(1)
     private val disposed = AtomicBoolean(false)
 
-    /** 初始化 CEF（**阻塞**，必须在线程池里调） */
-    fun initialize(timeoutSec: Long = 300): Boolean {
-        val dir = installDir ?: defaultInstallDir()
-        dir.mkdirs()
-        val builder = CefAppBuilder()
-        builder.setInstallDir(dir)
-        // ★ 关键：windowed 模式必须显式关掉 OSR
-        builder.getCefSettings().windowless_rendering_enabled = false
-        builder.setAppHandler(object : MavenCefAppHandlerAdapter() {
-            override fun stateHasChanged(state: CefAppState?) {
-                if (state == CefAppState.TERMINATED) disposed.set(true)
-            }
-        })
-        // 不添加任何自定义 Chromium flag
+    /**
+     * 待加载的地址。
+     *
+     * 为什么需要：`createBrowser()` 只是登记，原生浏览器要等组件被显示后才真正创建。
+     * 在那之前调 `loadURL()`，请求会被丢掉（页面一直空白）。
+     * 所以先存起来，等 `CefLifeSpanHandler.onAfterCreated` 再真正加载。
+     */
+    @Volatile private var pendingUrl: String? = null
 
-        val a = builder.build()
-        app = a
-        val c = a.createClient()
-        client = c
+    /** 原生浏览器是否已创建（onAfterCreated 之后为 true） */
+    @Volatile private var nativeReady = false
 
-        // JS 桥：页面调 window.cefQuery({request: json, ...}) 时进这里
-        val router = CefMessageRouter.create()
-        router.addHandler(object : CefMessageRouterHandlerAdapter() {
-            override fun onQuery(
-                browser: CefBrowser?,
-                frame: CefFrame?,
-                queryId: Long,
-                request: String?,
-                persistent: Boolean,
-                callback: CefQueryCallback?
-            ): Boolean {
-                lastRawSelection = request
-                selectionParser?.let { parse ->
-                    runCatching { parse(request.orEmpty()) }.getOrNull()?.let { sel ->
-                        onSelection?.invoke(sel)
-                    }
-                }
-                callback?.success("ok")
-                return true
-            }
-        }, true)
-        c.addMessageRouter(router)
-
-        // 焦点处理（官方示例要求，缺了会拿不到键盘）
-        c.addFocusHandler(object : CefFocusHandlerAdapter() {
-            override fun onGotFocus(b: CefBrowser?) {
-                b?.setFocus(true)
-            }
-        })
-
-        val b = c.createBrowser("about:blank", false, false)
-        browser = b
-        uiComponent = b.uiComponent
-        ready.countDown()
-        return true
+    private fun emit(status: ReaderStatus, message: String = "", detail: String = "") {
+        onStatus?.invoke(ReaderStatusEvent(status, message, detail))
     }
 
-    /** 选区 JSON 解析器（由上层注入，避免这里依赖具体格式） */
-    @Volatile var selectionParser: ((String) -> DomSelection?)? = null
+    /** 初始化 CEF（**阻塞**，必须在后台线程调用） */
+    fun initialize(): Boolean {
+        if (disposed.get()) return false
+        emit(ReaderStatus.INITIALIZING, "正在初始化 Chromium 内核", "首次使用需下载约 310 MB")
+        return runCatching {
+            val dir = installDir ?: defaultInstallDir()
+            dir.mkdirs()
 
+            val builder = CefAppBuilder()
+            builder.setInstallDir(dir)
+            // ★ windowed 模式必须显式关掉 OSR
+            builder.getCefSettings().windowless_rendering_enabled = false
+            builder.setAppHandler(object : MavenCefAppHandlerAdapter() {
+                override fun stateHasChanged(state: CefAppState?) {
+                    if (state == CefAppState.TERMINATED) emit(ReaderStatus.DISPOSED, "内核已终止")
+                }
+            })
+            // 不加任何自定义 Chromium flag
+
+            val a = builder.build()
+            app = a
+            val c = a.createClient()
+            client = c
+
+            // ── JS 桥（唯一入口，严格限形）──
+            val router = CefMessageRouter.create()
+            router.addHandler(object : CefMessageRouterHandlerAdapter() {
+                override fun onQuery(
+                    browser: CefBrowser?, frame: CefFrame?, queryId: Long,
+                    request: String?, persistent: Boolean, callback: CefQueryCallback?
+                ): Boolean {
+                    if (request == null || request.length > MAX_BRIDGE_BYTES) {
+                        callback?.failure(-1, "rejected")
+                        return true
+                    }
+                    lastRawSelection = request
+                    val sel = runCatching { parseSelection(request) }.getOrNull()
+                    if (sel == null) {
+                        callback?.failure(-2, "bad payload")
+                        return true
+                    }
+                    onSelection?.invoke(sel)
+                    callback?.success("ok")
+                    return true
+                }
+            }, true)
+            c.addMessageRouter(router)
+
+            // ── 焦点 ──
+            c.addFocusHandler(object : CefFocusHandlerAdapter() {
+                override fun onGotFocus(b: CefBrowser?) { b?.setFocus(true) }
+            })
+
+            // ── 生命周期：禁止弹窗（EPUB 不可信）──
+            c.addLifeSpanHandler(object : CefLifeSpanHandlerAdapter() {
+                override fun onBeforePopup(
+                    browser: CefBrowser?, frame: CefFrame?, targetUrl: String?,
+                    targetFrameName: String?
+                ): Boolean {
+                    // 返回 true = 取消弹窗（EPUB 视为不可信输入）
+                    return true
+                }
+
+                override fun onAfterCreated(b: CefBrowser?) {
+                    nativeReady = true
+                    // 真正可以 loadURL 的时刻
+                    pendingUrl?.let { u ->
+                        pendingUrl = null
+                        b?.loadURL(u)
+                    }
+                }
+
+                override fun onBeforeClose(b: CefBrowser?) {
+                    nativeReady = false
+                }
+            })
+
+            // ── 请求：只允许本地 ──
+            c.addRequestHandler(object : CefRequestHandlerAdapter() {
+                override fun onBeforeBrowse(
+                    browser: CefBrowser?, frame: CefFrame?, request: CefRequest?,
+                    userGesture: Boolean, isRedirect: Boolean
+                ): Boolean {
+                    val url = request?.url ?: return false
+                    return !isAllowedUrl(url)   // true = 取消
+                }
+
+                override fun getResourceRequestHandler(
+                    browser: CefBrowser?, frame: CefFrame?, request: CefRequest?,
+                    isNavigation: Boolean, isDownload: Boolean, requestInitiator: String?,
+                    disableDefaultHandling: BoolRef?
+                ): org.cef.handler.CefResourceRequestHandler? {
+                    val url = request?.url ?: return null
+                    // 允许本地 / data:；其它（http/https/ws/...）交给拦截器取消
+                    if (isAllowedUrl(url) || url.startsWith("data:") || url.startsWith("blob:")) {
+                        return null
+                    }
+                    return blockedResourceHandler
+                }
+            })
+
+            // ── 真实加载状态 ──
+            c.addLoadHandler(object : CefLoadHandlerAdapter() {
+                override fun onLoadStart(b: CefBrowser?, f: CefFrame?, transitionType: CefRequest.TransitionType?) {
+                    if (f?.isMain == true) emit(ReaderStatus.LOADING, "正在加载页面")
+                }
+
+                override fun onLoadEnd(b: CefBrowser?, f: CefFrame?, httpStatusCode: Int) {
+                    if (f?.isMain == true) emit(ReaderStatus.LOADED, "页面加载完成", "HTTP $httpStatusCode")
+                }
+
+                override fun onLoadError(
+                    b: CefBrowser?, f: CefFrame?, errorCode: CefLoadHandler.ErrorCode?,
+                    errorText: String?, failedUrl: String?
+                ) {
+                    if (f?.isMain == true) {
+                        emit(ReaderStatus.FAILED, "页面加载失败", "${errorText ?: errorCode} @ $failedUrl")
+                    }
+                }
+            })
+
+            // ── 标题转发（上层可用于状态栏/窗口标题）──
+            c.addDisplayHandler(object : CefDisplayHandlerAdapter() {
+                override fun onTitleChange(b: CefBrowser?, title: String?) {
+                    onTitle?.invoke(title ?: "")
+                }
+            })
+
+            val b = c.createBrowser("about:blank", false, false)
+            browser = b
+            hostComponent = b.uiComponent
+            emit(ReaderStatus.READY, "内核就绪")
+            true
+        }.getOrElse { e ->
+            emit(ReaderStatus.FAILED, "内核初始化失败", "${e::class.java.simpleName}: ${e.message}")
+            false
+        }
+    }
+
+    @Volatile var onTitle: ((String) -> Unit)? = null
+
+    /**
+     * 加载/切换文档。**复用同一个 CefBrowser**（不做创建/销毁），
+     * 普通章节切换只是 `loadURL`。
+     */
     override fun load(docId: String, source: String, baseDir: String?) {
-        val b = browser ?: error("JCEF 未初始化")
+        val b = browser ?: run {
+            emit(ReaderStatus.FAILED, "加载失败", "浏览器尚未创建")
+            return
+        }
+        if (!isAllowedUrl(source)) {
+            emit(ReaderStatus.FAILED, "拒绝加载非本地地址", source)
+            return
+        }
         currentDocId = docId
-        b.loadURL(source)
-        // 注入桥脚本（等页面加载完）
-        injectScripts.forEach { js ->
-            Thread {
-                Thread.sleep(1200)
-                b.executeJavaScript(js, "", 0)
-            }.start()
+        emit(ReaderStatus.LOADING, "正在加载 $docId")
+        if (nativeReady) {
+            b.loadURL(source)
+        } else {
+            // 原生浏览器还没就绪：排队，等 onAfterCreated
+            pendingUrl = source
         }
     }
 
     override fun evaluate(script: String, onResult: (String?) -> Unit) {
-        val b = browser
-        if (b == null) { onResult(null); return }
-        // executeJavaScript 自带返回值是异步的，用 cefQuery 传回太绕；
-        // 这里用「注入一段把结果写进 document.title」的约定由上层读取 —— 见 evaluateText
-        b.executeJavaScript(script, b.url ?: "", 0)
+        browser?.executeJavaScript(script, "", 0)
         onResult(null)
     }
 
-    /**
-     * 需要拿返回值时用这个：把 JS 结果写进 `document.title`，
-     * 由 `CefDisplayHandler.onTitleChange` 侧读走。
-     */
-    fun evaluateText(script: String, timeoutMs: Long = 4000): String? {
-        val b = browser ?: return null
-        val latch = CountDownLatch(1)
-        val result = AtomicReference<String?>(null)
-        titleWaiter = { t -> result.set(t); latch.countDown() }
-        b.executeJavaScript(
-            "(function(){ try { var r = $script; document.title = 'SMRES:' + String(r); } " +
-                "catch(e) { document.title = 'SMERR:' + e.message; } })()",
-            "", 0
-        )
-        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-        titleWaiter = null
-        return result.get()
-    }
-
-    @Volatile private var titleWaiter: ((String) -> Unit)? = null
-
-    /** 供 CefDisplayHandler 调用：标题变化时回调 */
-    fun dispatchTitle(title: String) {
-        titleWaiter?.invoke(title)
-    }
-
     override fun selectionToOffsets(sel: DomSelection): SelectionOffsets {
-        // JS 侧已经按码点算好；这里做一次自检（文本长度必须对得上）
         val len = sel.endCodepoint - sel.startCodepoint
         val textLen = sel.text.codePointCount(0, sel.text.length)
         val ok = len == textLen && textLen > 0
@@ -208,11 +308,10 @@ class JcefReaderBackend(
     }
 
     override fun applyHighlights(marks: List<HighlightMark>) {
-        val b = browser ?: return
         val json = marks.joinToString(",") { m ->
-            """{"s":${m.startCodepoint},"e":${m.endCodepoint},"c":"${m.color}"}"""
+            """{"s":${m.startCodepoint},"e":${m.endCodepoint},"c":"${m.color.replace("\"", "")}"}"""
         }
-        b.executeJavaScript("window.smApplyHighlights && window.smApplyHighlights([$json]);", "", 0)
+        browser?.executeJavaScript("window.smApplyHighlights && window.smApplyHighlights([$json]);", "", 0)
     }
 
     override fun clearHighlights() {
@@ -225,20 +324,113 @@ class JcefReaderBackend(
 
     override fun dispose() {
         if (!disposed.compareAndSet(false, true)) return
+        hostComponent = null
+        nativeReady = false
+        pendingUrl = null
         runCatching { browser?.close(true) }
+        browser = null
         runCatching { CefApp.getInstance().dispose() }
         app = null
         client = null
-        browser = null
-        uiComponent = null
+        emit(ReaderStatus.DISPOSED, "已释放")
     }
 
     companion object {
-        /** 默认 natives 目录：%LOCALAPPDATA%\SuperMemoKotlin\cef */
+        /**
+         * 拦截非本地子资源请求（http/https 图片、字体、脚本等）。
+         * `onBeforeResourceLoad` 返回 true = 取消请求，页面拿不到内容。
+         */
+        private val blockedResourceHandler: CefResourceRequestHandlerAdapter =
+            object : CefResourceRequestHandlerAdapter() {
+                override fun onBeforeResourceLoad(
+                    browser: CefBrowser?, frame: CefFrame?, request: CefRequest?
+                ): Boolean {
+                    val url = request?.url ?: return true
+                    return !(isAllowedUrl(url) || url.startsWith("data:") || url.startsWith("blob:"))
+                }
+            }
+
+        /** JS 桥单条消息上限 */
+        const val MAX_BRIDGE_BYTES = 64 * 1024
+
+        /** 只允许本地与 about: —— EPUB/HTML 视为不可信输入 */
+        fun isAllowedUrl(url: String): Boolean {
+            val u = url.trim().lowercase()
+            return u.startsWith("file:") || u == "about:blank" || u.startsWith("about:blank#") ||
+                u.startsWith("data:text/html")
+        }
+
         fun defaultInstallDir(): File {
             val base = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
                 ?: System.getProperty("user.home")
             return File(base, "SuperMemoKotlin/cef")
+        }
+
+        /**
+         * 解析选区 JSON。**只认这一种形状**，其它一律返回 null。
+         * 字段：text / start / end / html / nodePath / offset / cfi
+         */
+        fun parseSelection(json: String): DomSelection? {
+            fun str(key: String): String? {
+                val k = "\"$key\""
+                val i = json.indexOf(k)
+                if (i < 0) return null
+                val colon = json.indexOf(':', i + k.length)
+                if (colon < 0) return null
+                var j = colon + 1
+                while (j < json.length && json[j].isWhitespace()) j++
+                if (j >= json.length || json[j] != '"') return null
+                j++
+                val sb = StringBuilder()
+                while (j < json.length) {
+                    val c = json[j]
+                    if (c == '\\' && j + 1 < json.length) {
+                        val n = json[j + 1]
+                        when (n) {
+                            'n' -> sb.append('\n'); 't' -> sb.append('\t'); 'r' -> sb.append('\r')
+                            'b' -> sb.append('\b'); 'f' -> sb.append('\u000C')
+                            '"' -> sb.append('"'); '\\' -> sb.append('\\'); '/' -> sb.append('/')
+                            'u' -> {
+                                if (j + 5 < json.length) {
+                                    val hex = json.substring(j + 2, j + 6)
+                                    hex.toIntOrNull(16)?.let { sb.append(it.toChar()) }
+                                    j += 6; continue
+                                }
+                            }
+                            else -> sb.append(n)
+                        }
+                        j += 2
+                        continue
+                    }
+                    if (c == '"') break
+                    sb.append(c)
+                    j++
+                }
+                return sb.toString()
+            }
+
+            fun num(key: String): Int? {
+                val k = "\"$key\""
+                val i = json.indexOf(k)
+                if (i < 0) return null
+                val colon = json.indexOf(':', i + k.length)
+                if (colon < 0) return null
+                return Regex("""-?\d+""").find(json, colon)?.value?.toIntOrNull()
+            }
+
+            val text = str("text") ?: return null
+            val start = num("start") ?: return null
+            val end = num("end") ?: return null
+            if (text.length > MAX_BRIDGE_BYTES) return null
+            return DomSelection(
+                text = text,
+                startCodepoint = start,
+                endCodepoint = end,
+                html = str("html").orEmpty(),
+                startNodePath = str("nodePath").orEmpty(),
+                startOffsetInNode = num("offset") ?: 0,
+                cfi = str("cfi").orEmpty()
+            )
         }
     }
 }

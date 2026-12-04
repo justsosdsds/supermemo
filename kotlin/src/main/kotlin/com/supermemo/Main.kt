@@ -41,9 +41,31 @@ fun argOpt(name: String): String? {
         ?.takeIf { it.isNotEmpty() }
 }
 
-fun main(args: Array<String>) = application {
-    // 把 args 传给 argOpt（Compose application 的作用域里拿不到 args）
+fun main(args: Array<String>) {
+    // 把 args 传给 argOpt
     System.setProperty("sm19.args", args.joinToString(" "))
+
+    // ── 宿主选择 ──────────────────────────────────────────────
+    // Chromium 后端必须用 JFrame 外壳（重量级 JCEF 组件无法放进 Compose 树），
+    // Compose 后端仍走原来的 Compose Window。两条路共享同一个 AppController。
+    if (argOpt("reader") == "chromium") {
+        runChromiumShell()
+        return
+    }
+    runComposeShell()
+}
+
+/** A 方案：JFrame 外壳 + JCEF 阅读区 + ComposePanel 侧栏 */
+private fun runChromiumShell() {
+    val controller = AppController()
+    argOpt("open")?.takeIf { it.isNotBlank() }?.let { controller.openCollection(it) }
+    argOpt("slot")?.toIntOrNull()?.let { if (it > 0) controller.selectSlot(it) }
+    controller.applyReaderBackend(com.supermemo.ui.ReaderBackendChoice.CHROMIUM)
+    com.supermemo.ui.AppShell.launch(controller)
+}
+
+/** 原 Compose 外壳（保留，作为降级与对照路径） */
+private fun runComposeShell() = application {
     val controller = remember { AppController() }
 
     LaunchedEffect(Unit) {

@@ -411,6 +411,43 @@ class AppController {
     private val childrenCache = HashMap<Int, List<Int>>()
 
     // ── 状态栏 ────────────────────────────────────────────────
+    // ── JCEF 阅读器真实状态（由 AppShell 从 ReaderStatusEvent 写入）──
+    /**
+     * 状态栏显示的内核/加载文案。**只在真实事件到达时更新**，
+     * 不能因为「用户切换了后端」就写「已就绪」。
+     */
+    var readerStatusText by mutableStateOf("内核未启动")
+
+    /** 最近一次是否正确加载（false 时状态栏用错误色） */
+    var readerStatusFailed by mutableStateOf(false)
+
+    /** 浏览器侧最近一次选区（Extract / Cloze 用） */
+    var browserSelection by mutableStateOf<com.supermemo.core.DomSelection?>(null)
+
+    /** 浏览器选区对应的校验结果（码点一致性） */
+    var browserSelectionVerified by mutableStateOf(true)
+
+    /** 浮层宽度提示（个别宽对话框） */
+    var overlayWidthHint by mutableStateOf<Int?>(null)
+
+    fun onBrowserSelection(sel: com.supermemo.core.DomSelection) {
+        browserSelection = sel
+        val len = sel.endCodepoint - sel.startCodepoint
+        val textLen = sel.text.codePointCount(0, sel.text.length)
+        browserSelectionVerified = len == textLen && textLen > 0
+        selection = Selection(startChar = sel.startCodepoint, endChar = sel.endCodepoint, text = sel.text)
+    }
+
+    /** 是否有任何浮层可见（AppShell 用它决定 JDialog 显示/隐藏） */
+    fun anyOverlayVisible(): Boolean =
+        paletteVisible || settingsVisible || aboutVisible || intervalRequest != null ||
+            optionsVisible || registryVisible || webImportVisible || spreadVisible ||
+            importVisible || exportVisible || backupVisible || postponeVisible ||
+            sessionVisible || fsrsPanelVisible || mercyVisible || learnSimVisible ||
+            tasklistVisible || hitEditorVisible || stylesheetVisible || spellVisible ||
+            planParamVisible || analysisVisible || scriptVisible || fileBrowserVisible ||
+            mailImportVisible || layoutVisible || localizationVisible
+
     var status by mutableStateOf("未打开集合 · 请从欢迎页选择或打开一个 SuperMemo 集合")
         private set
     var statusLevel by mutableStateOf(StatusLevel.INFO)
