@@ -80,6 +80,33 @@ internal class ReadingE2e(
             "highlights=$hl"
         )
 
+        // ── 3b. 改色 ──
+        SwingUtilities.invokeLater { controller.recolorCurrentHighlight("#a5d6a7") }
+        Thread.sleep(600)
+        val recolored = controller.highlightsOf(chapterSlot)
+            .firstOrNull { it.start == sel1.startChar && it.end == sel1.endChar }
+        step(
+            "改高亮颜色生效",
+            recolored?.color == "#a5d6a7",
+            "实际=${recolored?.color}"
+        )
+        // 重读磁盘（模拟重启）
+        val recoloredFromDisk = runCatching {
+            com.supermemo.reader.HighlightStore.load(File(root), chapterSlot)
+        }.getOrDefault(emptyList()).firstOrNull { it.start == sel1.startChar }
+        step("改色已持久化", recoloredFromDisk?.color == "#a5d6a7", "磁盘=${recoloredFromDisk?.color}")
+
+        // ── 3c. 取消高亮 ──
+        SwingUtilities.invokeLater { controller.removeCurrentHighlight() }
+        Thread.sleep(600)
+        val afterRemove = controller.highlightsOf(chapterSlot)
+            .none { it.start == sel1.startChar && it.end == sel1.endChar }
+        step("取消高亮生效", afterRemove, "剩余=${controller.highlightsOf(chapterSlot)}")
+
+        // 恢复一条高亮，供后文「重启恢复」与整章摘录时使用
+        SwingUtilities.invokeLater { controller.highlightSelection() }
+        Thread.sleep(400)
+
         // ── 4. Extract ──
         val before = runCatching { controller.childrenOf(chapterSlot) }.getOrDefault(emptyList())
         SwingUtilities.invokeLater { controller.extractSelection() }
@@ -163,6 +190,33 @@ internal class ReadingE2e(
             com.supermemo.reader.NoteStore.load(File(root), chapterSlot)
         }.getOrDefault(emptyList())
         step("笔记可重新读取", notesBack.any { it.id == note?.id }, "共 ${notesBack.size} 条")
+
+        // ── 10b. 笔记修改 & 删除 ──
+        if (note != null) {
+            runCatching { com.supermemo.reader.NoteStore.update(File(root), note.id, "改过的笔记内容", null) }
+            val edited = runCatching {
+                com.supermemo.reader.NoteStore.load(File(root), chapterSlot)
+                    .firstOrNull { it.id == note.id }
+            }.getOrNull()
+            step("笔记可修改", edited?.text == "改过的笔记内容", "实际=${edited?.text}")
+
+            // 再加一条，然后只删这一条，确认删除只影响目标
+            val extra = runCatching {
+                com.supermemo.reader.NoteStore.add(
+                    File(root), chapterSlot, sel1.startChar, sel1.endChar,
+                    "待删除的笔记", "", "#fff59d"
+                )
+            }.getOrNull()
+            runCatching { extra?.let { com.supermemo.reader.NoteStore.delete(File(root), it.id) } }
+            val left = runCatching {
+                com.supermemo.reader.NoteStore.load(File(root), chapterSlot)
+            }.getOrDefault(emptyList())
+            step(
+                "笔记可删除且不误删其它",
+                extra != null && left.any { it.id == note.id } && left.none { it.id == extra.id },
+                "剩余=${left.size} 条"
+            )
+        }
 
         // ── 11. 学习队列 / 会话 ──
         val due = runCatching { controller.dueSlotsForSession() }.getOrDefault(emptyList())
