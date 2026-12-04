@@ -496,6 +496,8 @@ object AppShell {
             "nextRepetition" -> controller.nextRepetition()
             "palette" -> controller.paletteVisible = true
             "backToOrigin" -> controller.jumpToSourceOrigin()
+            "prevChapter" -> controller.prevChapter()
+            "nextChapter" -> controller.nextChapter()
             "toggleBackend" -> {
                 val next = if (controller.readerBackend == ReaderBackendChoice.CHROMIUM)
                     ReaderBackendChoice.COMPOSE else ReaderBackendChoice.CHROMIUM
@@ -666,6 +668,9 @@ object AppShell {
                     ctrl && e.keyCode == KeyEvent.VK_K -> { controller.paletteVisible = true; true }
                     ctrl && e.keyCode == KeyEvent.VK_COMMA -> { controller.settingsVisible = true; true }
                     // ── 阅读/学习快捷键（与原文语义对齐）──
+                    // 章节导航：Ctrl+PageUp / Ctrl+PageDown
+                    ctrl && e.keyCode == KeyEvent.VK_PAGE_UP -> { controller.prevChapter(); true }
+                    ctrl && e.keyCode == KeyEvent.VK_PAGE_DOWN -> { controller.nextChapter(); true }
                     ctrl && e.keyCode == KeyEvent.VK_H -> { controller.highlightSelection(); true }
                     ctrl && e.keyCode == KeyEvent.VK_E -> { controller.extractSelection(); true }
                     // Ctrl+Shift+O：跳回摘录的原文位置

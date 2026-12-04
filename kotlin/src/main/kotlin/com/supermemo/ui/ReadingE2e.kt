@@ -406,6 +406,29 @@ internal class ReadingE2e(
             "before=$ivB after=${runCatching { controller.elementOf(chapterSlot)?.interval }.getOrNull()}"
         )
 
+        // ── 20. 章节导航：下一章 / 上一章 ──
+        SwingUtilities.invokeLater { controller.selectSlot(chapterSlot) }
+        awaitLoaded(chapterSlot)
+        Thread.sleep(400)
+        val siblings = runCatching { controller.childrenOf(controller.rootSlot) }
+            .getOrDefault(emptyList()).filter { it > 0 }
+        step("能列出同级章节", siblings.size >= 2, "siblings=$siblings")
+
+        SwingUtilities.invokeLater { controller.nextChapter() }
+        Thread.sleep(900)
+        val afterNext = runCatching { controller.currentSlot }.getOrDefault(-1)
+        val expectNext = siblings.getOrNull(siblings.indexOf(chapterSlot) + 1) ?: -1
+        step(
+            "下一章跳到同级后继",
+            afterNext == expectNext,
+            "从 $chapterSlot 到 $afterNext（期望 $expectNext）"
+        )
+
+        SwingUtilities.invokeLater { controller.prevChapter() }
+        Thread.sleep(900)
+        val afterPrev = runCatching { controller.currentSlot }.getOrDefault(-1)
+        step("上一章回到原章节", afterPrev == chapterSlot, "从 $afterNext 回到 $afterPrev")
+
         return finish(true, "闭环走完")
     }
 

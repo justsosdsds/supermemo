@@ -541,6 +541,7 @@ evision 的 setter 是 private，
         element = null
         bodyHtml = ""
         childrenCache.clear()
+        parentCache.clear()
         expanded = emptySet()
 
         val root = detectRoot()
@@ -583,6 +584,7 @@ evision 的 setter 是 private，
         rootSlot = 0
         expanded = emptySet()
         childrenCache.clear()
+        parentCache.clear()
         revision++
         setStatus("已关闭集合")
     }
@@ -593,6 +595,7 @@ evision 的 setter 是 private，
             return
         }
         childrenCache.clear()
+        parentCache.clear()
         refreshCollectionMeta()
         if (currentSlot > 0) selectSlot(currentSlot, quiet = true)
         engine = ServiceLocator.engineFor(opened?.writer)
@@ -927,6 +930,7 @@ evision 的 setter 是 private，
     /** 摘录/挖空后刷新知识树（新子元素要出现在树里） */
     private fun refreshTreeQuietly() {
         childrenCache.clear()
+        parentCache.clear()
         revision += 1
     }
 
@@ -1249,6 +1253,75 @@ evision 的 setter 是 private，
     }
 
     /** 返回上一个元素（对应原版 uBack 的 Back） */
+    // ── 章节导航：上一章 / 下一章 ────────────────────────────────
+    //
+    //  语义：在当前元素的**同级兄弟**里前后移动（= 同层的上一篇/下一篇）。
+    //  这正是 EPUB 分章导入后「上一章/下一章」该有的行为，
+    //  与 goBack/goForward（浏览历史）是两回事。
+
+    /** 父节点缓存（树结构变动时随 childrenCache 一起清） */
+    private val parentCache = HashMap<Int, Int>()
+
+    /** 求某个槽位的父节点；找不到返回 0。走 childrenOf，带缓存。 */
+    private fun parentOfSlot(slot: Int): Int {
+        if (slot <= 0) return 0
+        parentCache[slot]?.let { return it }
+        val root = rootSlot
+        if (root <= 0) return 0
+        val queue = ArrayDeque<Int>()
+        val seen = HashSet<Int>()
+        queue.add(root)
+        seen.add(root)
+        var guard = 0
+        while (queue.isNotEmpty() && guard < 5000) {
+            guard++
+            val cur = queue.removeFirst()
+            val kids = runCatching { childrenOf(cur) }.getOrDefault(emptyList())
+            for (k in kids) {
+                if (k <= 0) continue
+                parentCache.putIfAbsent(k, cur)
+                if (k == slot) return cur
+                if (seen.add(k)) queue.add(k)
+            }
+        }
+        return 0
+    }
+
+    /** 当前元素在父节点下的兄弟列表（没有父/孤立时返回空） */
+    private fun siblingList(slot: Int): List<Int> {
+        val root = collectionPath ?: return emptyList()
+        val parent = parentOfSlot(slot)
+        val anchorSlot = if (parent > 0) parent else rootSlot
+        if (anchorSlot <= 0) return emptyList()
+        return runCatching { childrenOf(anchorSlot) }.getOrDefault(emptyList())
+            .filter { it > 0 }
+    }
+
+    /** 跳到同级的下一个元素；已在末尾则提示 */
+    fun nextChapter() = moveSibling(+1)
+
+    /** 跳到同级的上一个元素 */
+    fun prevChapter() = moveSibling(-1)
+
+    private fun moveSibling(delta: Int) {
+        val cur = currentSlot
+        if (cur <= 0) { setStatus("没有选中元素", StatusLevel.WARN); return }
+        val sibs = siblingList(cur)
+        if (sibs.size <= 1) {
+            setStatus("当前元素没有同级兄弟（可能只有一个）", StatusLevel.INFO); return
+        }
+        val idx = sibs.indexOf(cur)
+        if (idx < 0) {
+            setStatus("当前元素不在同级列表里", StatusLevel.WARN); return
+        }
+        val target = idx + delta
+        if (target !in sibs.indices) {
+            setStatus(if (delta > 0) "已经是最后一个" else "已经是第一个", StatusLevel.INFO)
+            return
+        }
+        selectSlot(sibs[target])
+    }
+
     fun goBack() {
         val t = backStack.back() ?: return
         selectSlotNoPush(t)
