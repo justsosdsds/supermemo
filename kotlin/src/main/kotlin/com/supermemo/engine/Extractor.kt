@@ -440,11 +440,15 @@ object Extractor {
                 continue
             }
             if (count >= charOffset) return i
-            // 注意：**不**把 `&amp;` 当一个字符。
+            // 注意 1：**不**把 `&amp;` 当一个字符。
             // [stripTags] 只去掉 `<...>`、不解码实体，所以 `&amp;` 占 5 个字符；
             // 这里必须沿用同一口径，否则偏移会错位（实测踩过）。
+            // 注意 2：必须按**码点**推进。emoji（如 😀 = U+1F600）在 UTF-16 里占 2 个单元，
+            // 而浏览器侧的 `Array.from(...).length` 与 Kotlin 的 codePointCount 都算 1 个。
+            // 若这里按 UTF-16 单元 +1，含 emoji 的正文会整体错位。
+            val cp = html.codePointAt(i)
             count += 1
-            i += 1
+            i += Character.charCount(cp)
         }
         return n
     }

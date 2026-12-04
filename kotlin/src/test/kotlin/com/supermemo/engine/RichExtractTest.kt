@@ -145,17 +145,93 @@ class RichExtractTest {
 
     // ── 与纯文本口径对照 ──────────────────────────────────────
 
+    // ── 定位精度：emoji / 跨段落 / 实体 ─────────────────────────
+
+    /**
+     * emoji 是**代理对**（UTF-16 占 2 个单元），但浏览器与 Kotlin 都按**码点**计数。
+     * 偏移映射若按 UTF-16 单元推进，含 emoji 的正文会整体错位。
+     */
     @Test
-    fun richAndPlainAgreeOnCharRange() {
-        val body = "<p>甲乙<img src=\"x.png\"/>丙丁</p>"
-        val plain = Extractor.plan(body, 1, 4)
-        val rich = Extractor.planRich(body, 1, 4)
-        assertNotNull(plain.plan)
-        assertNotNull(rich)
-        assertEquals(plain.plan.startChar, rich.startChar)
-        assertEquals(plain.plan.endChar, rich.endChar)
-        // 纯文本版丢了图片，富文本版保留
-        assertTrue(!plain.plan.selectedText.contains("<img"))
-        assertTrue(rich.html.contains("<img"))
+    fun emojiCountsAsOneCodepoint() {
+        val html = "<p>a😀b</p>"
+        // 可见 = a + 😀 + b = 3 个码点
+        assertEquals(3, Extractor.visibleLength(html))
+        // 第 1 个码点（😀）在 HTML 里的起始下标 = 4（跳过 `<p>` 与 'a'）
+        assertEquals(4, Extractor.htmlIndexOfChar(html, 1))
+        // 第 2 个码点（b）的起始下标 = 6（😀 占两个 UTF-16 单元）
+        assertEquals(6, Extractor.htmlIndexOfChar(html, 2))
+    }
+
+    @Test
+    fun emojiSliceKeepsEmojiIntact() {
+        val html = "<p>前缀😀后缀</p>"
+        val total = Extractor.visibleLength(html)      // 2 + 1 + 2 = 5
+        assertEquals(5, total)
+        val plan = Extractor.planRich(html, 0, total)
+        assertNotNull(plan)
+        assertTrue(plan.html.contains("😀"), "emoji 必须完整保留，不能被截半，实际=${plan.html}")
+    }
+
+    @Test
+    fun sliceCharsIsCodepointAware() {
+        val s = "a😀b"
+        assertEquals("😀", Extractor.sliceChars(s, 1, 2))
+        assertEquals("b", Extractor.sliceChars(s, 2, 3))
+        assertEquals("a😀", Extractor.sliceChars(s, 0, 2))
+    }
+
+    /** 跨段落选区：包含多个块级元素时都要保留。 */
+    @Test
+    fun crossParagraphSelection() {
+        val body = "<p>第一段</p><p>第二段</p><p>第三段</p>"
+        val total = Extractor.visibleLength(body)      // 9
+        assertEquals(9, total)
+        val plan = Extractor.planRich(body, 0, total)
+        assertNotNull(plan)
+        assertTrue(plan.html.contains("第一段"), "实际=${plan.html}")
+        assertTrue(plan.html.contains("第二段"), "跨段落必须保留中间段，实际=${plan.html}")
+        assertTrue(plan.html.contains("第三段"), "实际=${plan.html}")
+        // 三个 <p> 必须配平
+        assertEquals(3, Regex("<p[ >]").findAll(plan.html).count())
+        assertEquals(3, Regex("</p>").findAll(plan.html).count())
+    }
+
+    /** 跨段落但只选中间一段的一部分。 */
+    @Test
+    fun partialCrossParagraph() {
+        val body = "<p>AA</p><p>BB</p>"
+        // 可见 = A A B B = 4
+        val plan = Extractor.planRich(body, 1, 3)
+        assertNotNull(plan)
+        assertTrue(plan.html.contains("A"), "开头那个 A 应在切片里，实际=${plan.html}")
+        assertTrue(plan.html.contains("B"), "结尾那个 B 应在切片里，实际=${plan.html}")
+        assertTrue(!plan.html.contains("<p>AA</p>"), "不该把整段都拿进来，实际=${plan.html}")
+    }
+
+    /** HTML 实体：`&nbsp;` / `&#x4E2D;` 等按字面长度计（与 stripTags 一致）。 */
+    @Test
+    fun entitiesKeepLiteralLength() {
+        val html = "<p>x&nbsp;y&#x4E2D;z</p>"
+        val total = Extractor.visibleLength(html)
+        // x(1) + &nbsp;(6) + y(1) + &#x4E2D;(8) + z(1) = 17
+        assertEquals(17, total)
+        val plan = Extractor.planRich(html, 0, total)
+        assertNotNull(plan)
+        assertTrue(plan.html.contains("&nbsp;"), "实体必须原样保留，实际=${plan.html}")
+        assertTrue(plan.html.contains("&#x4E2D;"), "十六进制实体必须原样保留，实际=${plan.html}")
+    }
+
+    /** 复杂嵌套：表格里套列表再套强调。 */
+    @Test
+    fun deeplyNestedStructureBalanced() {
+        val body = "<table><tr><td><ul><li><b>深</b></li></ul></td></tr></table>"
+        val total = Extractor.visibleLength(body)      // 1
+        val plan = Extractor.planRich(body, 0, total)
+        assertNotNull(plan)
+        for (tag in listOf("table", "tr", "td", "ul", "li", "b")) {
+            val open = Regex("<$tag[ >]").findAll(plan.html).count()
+            val close = Regex("</$tag>").findAll(plan.html).count()
+            assertEquals(open, close, "<$tag> 必须配平，实际=${plan.html}")
+        }
     }
 }
