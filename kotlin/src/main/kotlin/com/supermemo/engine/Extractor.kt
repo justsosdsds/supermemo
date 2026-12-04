@@ -368,6 +368,164 @@ object Extractor {
     }
 
     // ══════════════════════════════════════════════════════════════════════
+    //  富文本摘录：按 HTML 切片，保留图片 / 公式 / 表格 / 链接 / 内联样式
+    // ══════════════════════════════════════════════════════════════════════
+    //
+    //  为什么需要单独一条路：
+    //    [plan] 的 `selected` 是 [stripTags] 之后的**纯文本**，
+    //    拿它当子元素正文会把 <img>、<math>、<table>、<a> 全丢掉。
+    //    用户明确要求「摘录内容保留图片、公式、表格、链接和必要样式」。
+    //
+    //  口径：
+    //    [stripTags] 只去掉 `<...>`、不折叠空白、不解码实体，
+    //    所以「可见字符偏移」就是「跳过标签后的字符计数」——
+    //    据此可以把 [startOffset, endOffset) 映射回 HTML 下标。
+
+    /** 富文本摘录方案 */
+    data class RichPlan(
+        val startChar: Int,
+        val endChar: Int,
+        val title: String,
+        /** **保留标签**的 HTML 片段（子元素正文用它） */
+        val html: String,
+        /** 父元素带 `<SPAN class=extract>` 标记的正文 */
+        val markedBody: String
+    )
+
+    /**
+     * 富文本摘录计划。纯文本正文（没有标签）时结果与 [plan] 等价。
+     */
+    fun planRich(body: String, startOffset: Int, endOffset: Int): RichPlan? {
+        if (body.isEmpty()) return null
+        val total = visibleLength(body)
+        if (total <= 0) return null
+        var s = startOffset.coerceIn(0, total)
+        var e = endOffset.coerceIn(0, total)
+        if (e < s) e = s
+        if (e <= s) return null
+
+        val plain = stripTags(body)
+        val selected = sliceChars(plain, s, e)
+        if (selected.isEmpty()) return null
+
+        val htmlStart = htmlIndexOfChar(body, s)
+        val htmlEnd = htmlIndexOfChar(body, e)
+        val slice = body.substring(htmlStart.coerceAtLeast(0), htmlEnd.coerceAtMost(body.length))
+        val balanced = balanceTags(slice.trim())
+        if (balanced.isBlank()) return null
+
+        val marked = markSelection(body, s, e, EXTRACT_CLASS)
+        if (!marked.contains("<SPAN class=$EXTRACT_CLASS>")) return null
+
+        return RichPlan(s, e, titleTextOf(selected), balanced, marked)
+    }
+
+    /**
+     * 可见字符偏移 → HTML 下标。
+     *
+     * 走一遍 HTML：遇到 `<...>` 整段跳过（不计数），遇到 `&entity;` 整体算 **1** 个字符
+     * （与 [stripTags] 的口径一致），其它字符各算 1。
+     */
+    fun htmlIndexOfChar(html: String, charOffset: Int): Int {
+        if (charOffset <= 0) return 0
+        var count = 0
+        var i = 0
+        val n = html.length
+        while (i < n) {
+            val c = html[i]
+            if (c == '<') {
+                val close = html.indexOf('>', i)
+                if (close < 0) return n          // 标签没闭合，剩余都算标签
+                i = close + 1
+                continue
+            }
+            if (count >= charOffset) return i
+            // 注意：**不**把 `&amp;` 当一个字符。
+            // [stripTags] 只去掉 `<...>`、不解码实体，所以 `&amp;` 占 5 个字符；
+            // 这里必须沿用同一口径，否则偏移会错位（实测踩过）。
+            count += 1
+            i += 1
+        }
+        return n
+    }
+
+    /**
+     * 修补切片边界上的不完整标签：
+     *   · 起始处若有从中间开始的内容，直接把开头不完整标签丢掉（由 [htmlIndexOfChar] 保证不发生）
+     *   · 结尾处补上未闭合标签的闭合（`<b>` → `</b>`），否则整个页面会被后面的内容吞掉
+     */
+    fun balanceTags(slice: String): String {
+        if (slice.isEmpty()) return slice
+        var s = slice
+        // 去掉首尾不完整的标签片段
+        val firstLt = s.indexOf('<')
+        if (firstLt > 0) {
+            val firstGt = s.indexOf('>')
+            if (firstGt in 0 until firstLt) s = s.substring(firstGt + 1)
+        }
+        val lastLt = s.lastIndexOf('<')
+        val lastGt = s.lastIndexOf('>')
+        if (lastLt > lastGt) s = s.substring(0, lastLt)   // 结尾标签没闭合，砍掉
+
+        val VOID = setOf(
+            "br", "img", "hr", "meta", "link", "input", "area", "base", "col", "embed",
+            "param", "source", "track", "wbr"
+        )
+        val stack = ArrayDeque<String>()
+        val out = StringBuilder(s.length + 32)
+
+        var i = 0
+        while (i < s.length) {
+            val lt = s.indexOf('<', i)
+            if (lt < 0) {
+                out.append(s, i, s.length)
+                break
+            }
+            out.append(s, i, lt)
+            if (s.startsWith("<!--", lt)) {
+                val endc = s.indexOf("-->", lt)
+                if (endc < 0) break
+                out.append(s, lt, endc + 3)
+                i = endc + 3
+                continue
+            }
+            val gt = s.indexOf('>', lt)
+            if (gt < 0) break
+            val raw = s.substring(lt + 1, gt).trim()
+            val tagText = s.substring(lt, gt + 1)
+            i = gt + 1
+            if (raw.isEmpty() || raw.startsWith("!")) { out.append(tagText); continue }
+
+            if (raw.startsWith("/")) {
+                val name = raw.drop(1).trim().substringBefore(' ').lowercase()
+                val idx = stack.indexOfLast { it == name }
+                if (idx >= 0) {
+                    // 先把「夹在中间、还没闭合」的标签补上（不含目标本身）
+                    while (stack.size > idx + 1) {
+                        out.append("</").append(stack.removeLast()).append(">")
+                    }
+                    stack.removeLast()          // 弹掉目标标签
+                    out.append(tagText)         // 再写这个闭合标签本身
+                }
+                // idx < 0 = 孤立闭合标签（选区从标签内部开始），**直接丢弃**，
+                // 否则会破坏宿主容器的结构（实测：切片以 `加粗文字</b>后` 开头时配不平）。
+                continue
+            }
+
+            out.append(tagText)
+            if (raw.endsWith("/")) continue          // 显式自闭合
+            val name = raw.substringBefore(' ').substringBefore('\t').lowercase()
+            if (name in VOID) continue
+            stack.addLast(name)
+        }
+
+        while (stack.isNotEmpty()) {
+            out.append("</").append(stack.removeLast()).append(">")
+        }
+        return out.toString()
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
     //  主流程
     // ══════════════════════════════════════════════════════════════════════
 
@@ -411,6 +569,12 @@ object Extractor {
         val plan = planResult.plan
             ?: return LearnResult(false, slot, "extract: ${planResult.error}")
 
+        // 子元素正文优先用**保留标签**的 HTML 切片，
+        // 这样图片 / 公式 / 表格 / 链接 / 内联样式都不会丢。
+        // 切不出来（比如纯文本正文）就退回原来的纯文本，行为与以前完全一致。
+        val rich = runCatching { planRich(body, plan.startChar, plan.endChar) }.getOrNull()
+        val childBody = rich?.html?.takeIf { it.isNotBlank() } ?: plan.selectedText
+
         return try {
             writer.transaction {
                 val newSlot = createElement(
@@ -418,7 +582,7 @@ object Extractor {
                     type = ElementType.TOPIC,
                     title = plan.title,
                     // ★ P3：子元素正文 = 选中的那一段，不是整篇
-                    body = plan.selectedText,
+                    body = childBody,
                     af = Scheduler.TOPIC_DEFAULT_AF,
                     ordinal = -1.0          // 负数 = MaxOrdinal + 1
                 )

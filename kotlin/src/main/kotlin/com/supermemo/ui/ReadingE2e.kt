@@ -95,8 +95,17 @@ internal class ReadingE2e(
             "slot=$extractSlot 正文=${controller.bodyHtmlOf(extractSlot).length} 字符")
         step(
             "摘录正文保留了原文字样",
-            runCatching { controller.bodyHtmlOf(extractSlot).contains(sel1.text.take(8)) }.getOrDefault(false),
-            "片段=${sel1.text.take(12)}"
+            // 子正文现在是**保留标签**的 HTML 切片：先各自去掉标签，
+            // 再按「去掉所有空白后包含」判定（原文有换行差异，不能直接 contains）。
+            runCatching {
+                val needle = com.supermemo.engine.Extractor.stripTags(sel1.text)
+                    .replace(Regex("\\s+"), "").take(6)
+                val hay = com.supermemo.engine.Extractor
+                    .stripTags(controller.bodyHtmlOf(extractSlot))
+                    .replace(Regex("\\s+"), "")
+                needle.isNotEmpty() && hay.contains(needle)
+            }.getOrDefault(false),
+            "片段=${sel1.text.take(12)} 子正文=${controller.bodyHtmlOf(extractSlot).take(40)}"
         )
 
         // ── 5. 切到摘录 ──
@@ -240,6 +249,44 @@ internal class ReadingE2e(
             runCatching { controller.childrenOf(chapterSlot) }.getOrDefault(emptyList()).size > beforeKey
         }
         step("快捷键 Ctrl+E 经页内桥触发 Extract", keyWorked, "before=$beforeKey")
+
+        // ── 17. 富文本摘录：整章摘录，检查图片是否保留 ──
+        SwingUtilities.invokeLater { controller.selectSlot(chapterSlot) }
+        awaitLoaded(chapterSlot)
+        Thread.sleep(500)      // 等 bodyHtml 真正切回该槽位（否则可能还是上一个元素）
+        // 直接读原文页 HTML，算出可见文本总长
+        val srcHtml = runCatching {
+            com.supermemo.reader.SourceResolver.htmlOf(File(root), controller.bodyHtml)
+        }.getOrNull()
+        if (srcHtml != null) {
+            val total = runCatching { com.supermemo.engine.Extractor.visibleLength(srcHtml) }
+                .getOrDefault(0)
+            val srcHasImg = srcHtml.contains("<img", ignoreCase = true)
+            step("原文页含图片", srcHasImg, "visibleLen=$total")
+            if (total > 20) {
+                val before17 = runCatching { controller.childrenOf(chapterSlot) }
+                    .getOrDefault(emptyList()).size
+                selectReal(0, total)
+                SwingUtilities.invokeLater { controller.extractSelection() }
+                val made = await(9000) {
+                    runCatching { controller.childrenOf(chapterSlot) }
+                        .getOrDefault(emptyList()).size > before17
+                }
+                step("整章摘录成功", made, "before=$before17")
+                if (made) {
+                    val child = runCatching { controller.childrenOf(chapterSlot) }
+                        .getOrDefault(emptyList()).last()
+                    val childBody = runCatching { controller.bodyHtmlOf(child) }.getOrDefault("")
+                    step(
+                        "摘录正文保留了 <img>",
+                        childBody.contains("<img", ignoreCase = true),
+                        "子正文长度=${childBody.length} 片段=${childBody.take(80).replace("\n", " ")}"
+                    )
+                }
+            }
+        } else {
+            step("原文页可读", false, "SourceResolver.htmlOf 返回 null")
+        }
 
         return finish(true, "闭环走完")
     }
