@@ -288,6 +288,31 @@ internal class ReadingE2e(
             step("原文页可读", false, "SourceResolver.htmlOf 返回 null")
         }
 
+        // ── 18. 从摘录跳回原文位置 ──
+        SwingUtilities.invokeLater { controller.selectSlot(extractSlot) }
+        awaitLoaded(extractSlot)
+        Thread.sleep(600)
+        val anchored = runCatching {
+            val lib = com.supermemo.source.SourceLibraryImpl(File(root), controller.writer)
+            lib.anchorOf(extractSlot)
+        }.getOrNull()
+        step(
+            "摘录记录了原文锚点",
+            anchored != null,
+            "anchor=${anchored?.sourceId}/${anchored?.chapterId} " +
+                "[${anchored?.startCodepoint},${anchored?.endCodepoint})"
+        )
+
+        SwingUtilities.invokeLater { controller.jumpToSourceOrigin() }
+        val jumped = await(8000) {
+            runCatching { controller.currentSlot }.getOrDefault(-1) == chapterSlot
+        }
+        step("Ctrl+Shift+O 跳回原章", jumped, "current=${controller.currentSlot} 期望=$chapterSlot")
+        val jumpConsumed = await(4000) {
+            runCatching { controller.pendingJumpTo }.getOrNull() == null
+        }
+        step("跳转请求已被阅读区消费", jumpConsumed)
+
         return finish(true, "闭环走完")
     }
 

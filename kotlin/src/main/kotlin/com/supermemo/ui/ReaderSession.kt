@@ -285,6 +285,7 @@ internal class ReaderSession(
         val gen = generation
         applyHighlightsToPage(slot)
         restoreReadPoint(slot)
+        handlePendingJump(slot)
         // 桥脚本注入有几百毫秒延迟，重试一次
         Thread {
             runCatching { Thread.sleep(900) }
@@ -309,6 +310,26 @@ internal class ReaderSession(
             if (myGen != generation) return@invokeLater
             backend.load("external", url, null)
         }
+    }
+
+    /**
+     * 处理「跳回原文」：若 [AppController.pendingJumpTo] 指向刚加载的槽位，
+     * 就把对应码点区间选中并滚动过去。
+     */
+    private fun handlePendingJump(slot: Int) {
+        val pend = runCatching { controller.pendingJumpTo }.getOrNull() ?: return
+        if (pend.first != slot) return
+        val (from, to) = pend.second
+        controller.pendingJumpTo = null
+        val b = backend.browserOrNull() ?: return
+        // 延迟一点，等页面布局完成（与阅读点恢复同样的时序问题）
+        b.executeJavaScript(
+            "(function(){[400,1100].forEach(function(d){setTimeout(function(){" +
+                "try{ window.smSelectRange && window.smSelectRange($from, $to); }catch(e){}" +
+                "}, d);});})()",
+            "", 0
+        )
+        println("[JUMP] 已下发跳转 slot=" + slot + " [" + from + "," + to + ")")
     }
 
     /** 把该槽位已存的高亮画到页面上 */

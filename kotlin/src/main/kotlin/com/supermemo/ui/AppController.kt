@@ -798,13 +798,26 @@ evision 的 setter 是 private，
         // ★ 原文 Topic 的正文只是引用标记，切片必须用原文页文本，
         //   否则码点偏移对不上（会把标记切片当摘录）。见 SourceResolver。
         val base = sourceBaseHtml()
+        // ★ 引用必须在 applyResult 之前取：applyResult 会把当前元素切到新摘录，
+        //   之后再读 bodyHtml 拿到的是摘录内容，parseRef 必然失败（实测踩过）。
+        val sourceRef = runCatching {
+            com.supermemo.reader.SourceResolver.parseRef(bodyHtml)
+        }.getOrNull()
         val r = runCatching {
             com.supermemo.engine.Extractor.extract(
                 w, currentSlot, sel.startChar, sel.endChar, base
             )
         }.getOrElse { com.supermemo.core.LearnResult(false, currentSlot, "异常：${it.message}") }
         applyResult("Extract", r)
-        if (r.ok) refreshTreeQuietly()
+        if (r.ok) {
+            refreshTreeQuietly()
+            // 把新摘录挂到原文位置，供「跳回原文」使用
+            if (sourceRef != null) {
+                r.newSlot?.takeIf { it > 0 }?.let { child ->
+                    bindSourceAnchor(sourceRef, child, sel.startChar, sel.endChar)
+                }
+            }
+        }
     }
 
     fun clozeSelection() {
@@ -820,6 +833,86 @@ evision 的 setter 是 private，
         }.getOrElse { com.supermemo.core.LearnResult(false, currentSlot, "异常：${it.message}") }
         applyResult("Cloze", r)
         if (r.ok) refreshTreeQuietly()
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //  原文定位：摘录 ↔ 原文双向关联
+    // ══════════════════════════════════════════════════════════
+
+    /** 最近一次「跳回原文」的目标（AppShell 用它滚动/选中） */
+    var pendingJumpTo: Pair<Int, Pair<Int, Int>>? = null
+
+    /**
+     * 把新摘录出来的元素挂到原文位置上。
+     *
+     * 只在「从原文页摘录」时记录：普通元素的摘录不需要原文锚点。
+     */
+    private fun bindSourceAnchor(ref: Pair<String, String>, childSlot: Int, start: Int, end: Int) {
+        val root = collectionPath ?: return
+        val (srcId, pagePath) = ref
+        val chapterId = pagePath.substringAfterLast('/', "").substringBeforeLast('.')
+        runCatching {
+            val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), writer)
+            lib.bindAnchor(
+                com.supermemo.core.SourceAnchor(
+                    sourceId = srcId,
+                    chapterId = chapterId,
+                    startCodepoint = start,
+                    endCodepoint = end,
+                    slot = childSlot
+                )
+            )
+            println(
+                "[ANCHOR] child=" + childSlot + " " + srcId + "/" + chapterId +
+                    " [" + start + "," + end + ") err=" + lib.lastError
+            )
+        }.onFailure { e ->
+            println("[ANCHOR] 异常: " + e.javaClass.simpleName + ": " + e.message)
+        }
+    }
+
+    /**
+     * 从当前元素跳回它的原文位置。
+     *
+     * 逻辑：
+     *   1. 查 `SourceAnchor`（摘录时记录的）
+     *   2. 找到该章对应的 Topic 槽位
+     *   3. 切过去，并把 [pendingJumpTo] 交给阅读宿主去滚动/选中
+     */
+    fun jumpToSourceOrigin() {
+        val root = collectionPath ?: run {
+            setStatus("没有打开集合", StatusLevel.WARN); return
+        }
+        val slot = currentSlot
+        if (slot <= 0) { setStatus("没有选中元素", StatusLevel.WARN); return }
+
+        val lib = runCatching {
+            com.supermemo.source.SourceLibraryImpl(java.io.File(root), writer)
+        }.getOrNull()
+        if (lib == null) { setStatus("原文库不可用", StatusLevel.WARN); return }
+
+        val anchor = runCatching { lib.anchorOf(slot) }.getOrNull()
+        if (anchor == null) {
+            setStatus("该元素没有记录原文来源（只有从原文页摘录的元素才有）", StatusLevel.WARN)
+            return
+        }
+
+        val doc = runCatching { lib.source(anchor.sourceId) }.getOrNull()
+        val chapter = doc?.chapters?.firstOrNull { it.id == anchor.chapterId }
+        val target = chapter?.topicSlot ?: 0
+        if (target <= 0) {
+            setStatus(
+                "找不到来源章节的 Topic（chapterId=${anchor.chapterId}）",
+                StatusLevel.WARN
+            )
+            return
+        }
+
+        pendingJumpTo = target to (anchor.startCodepoint to anchor.endCodepoint)
+        selectSlot(target)
+        setStatus(
+            "跳回原文：章节 #$target · 位置 [${anchor.startCodepoint},${anchor.endCodepoint})"
+        )
     }
 
     /** 当前元素若是 EPUB 原文 Topic，返回原文页正文 HTML（摘录/挖空的基准文本） */
