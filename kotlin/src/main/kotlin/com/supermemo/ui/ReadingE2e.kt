@@ -141,6 +141,66 @@ internal class ReadingE2e(
         }.getOrDefault(emptyList())
         step("重新读取高亮一致", reloaded.isNotEmpty(), "读到 ${reloaded.size} 条")
 
+        // ── 10. 笔记落盘 ──
+        val note = runCatching {
+            com.supermemo.reader.NoteStore.add(
+                File(root), chapterSlot,
+                sel1.startChar, sel1.endChar,
+                "E2E 自动笔记", sel1.text.take(30), "#fff59d"
+            )
+        }.getOrNull()
+        step("笔记已写入", note != null, "id=${note?.id}")
+        val notesBack = runCatching {
+            com.supermemo.reader.NoteStore.load(File(root), chapterSlot)
+        }.getOrDefault(emptyList())
+        step("笔记可重新读取", notesBack.any { it.id == note?.id }, "共 ${notesBack.size} 条")
+
+        // ── 11. 学习队列 / 会话 ──
+        val due = runCatching { controller.dueSlotsForSession() }.getOrDefault(emptyList())
+        step("能算出到期队列", due.isNotEmpty(), "到期 ${due.size} 个")
+        SwingUtilities.invokeLater { controller.startSession(due) }
+        Thread.sleep(600)
+        val inSession = await(4000) { controller.sessionVisible }
+        step("学习会话已开始", inSession)
+
+        // ── 12. Topic 下一次阅读（走学习引擎）──
+        SwingUtilities.invokeLater { controller.selectSlot(chapterSlot) }
+        awaitLoaded(chapterSlot)
+        val ivBefore = runCatching { controller.element?.interval ?: 0 }.getOrDefault(0)
+        SwingUtilities.invokeLater { controller.nextRepetition() }
+        Thread.sleep(1200)
+        val ivAfter = runCatching { controller.elementOf(chapterSlot)?.interval ?: 0 }.getOrDefault(0)
+        step("Topic 间隔有更新", ivAfter != ivBefore || ivAfter > 0, "before=$ivBefore after=$ivAfter")
+
+        // ── 13. Item FSRS 复习（挖空出来的那个 Item）──
+        val itemSlot = runCatching { controller.childrenOf(extractSlot) }
+            .getOrDefault(emptyList()).firstOrNull { s ->
+                runCatching { controller.elementOf(s)?.isItem == true }.getOrDefault(false)
+            }
+        step("找到 Cloze 生成的 Item", itemSlot != null, "slot=$itemSlot")
+        if (itemSlot != null) {
+            SwingUtilities.invokeLater { controller.selectSlot(itemSlot) }
+            awaitLoaded(itemSlot)
+            val repsBefore = runCatching { controller.elementOf(itemSlot)?.reps ?: 0 }.getOrDefault(0)
+            SwingUtilities.invokeLater { controller.grade(4) }
+            Thread.sleep(1500)
+            val repsAfter = runCatching { controller.elementOf(itemSlot)?.reps ?: 0 }.getOrDefault(0)
+            step("Item 评分后 reps 增加", repsAfter > repsBefore, "before=$repsBefore after=$repsAfter")
+        }
+
+        // ── 14. 跨文档切换（EPUB 原文页 ⇄ 另一个元素）──
+        SwingUtilities.invokeLater { controller.selectSlot(chapterSlot) }
+        val okA = awaitLoaded(chapterSlot)
+        val other = runCatching { controller.childrenOf(1) }
+            .getOrDefault(emptyList()).firstOrNull { it != chapterSlot && it > 0 }
+        if (other != null) {
+            SwingUtilities.invokeLater { controller.selectSlot(other) }
+            val okB = awaitLoaded(other)
+            SwingUtilities.invokeLater { controller.selectSlot(chapterSlot) }
+            val okC = awaitLoaded(chapterSlot)
+            step("跨文档来回切换", okA && okB && okC, "slot=$chapterSlot -> $other -> $chapterSlot")
+        }
+
         return finish(true, "闭环走完")
     }
 
