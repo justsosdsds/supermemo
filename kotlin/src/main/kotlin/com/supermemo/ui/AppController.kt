@@ -411,6 +411,18 @@ class AppController {
     var revision by mutableStateOf(0)
         private set
 
+    /**
+     * 公开的版本号递增入口。
+     *
+     * 为什么不让外部直接 
+evision += 1：
+evision 的 setter 是 private，
+     * 跨文件做 += 会让 Kotlin 2.0 生成「跨文件合成访问器」并触发
+     * SyntheticAccessorLowering should not attempt to modify other files 断言
+     * （实测：NotesDialog.kt 里写 controller.revision += 1 直接编译崩溃）。
+     */
+    fun bumpRevision() { revision += 1 }
+
     private val childrenCache = HashMap<Int, List<Int>>()
 
     // ── 状态栏 ────────────────────────────────────────────────
@@ -433,8 +445,11 @@ class AppController {
     /** 浮层宽度提示（个别宽对话框） */
     var overlayWidthHint by mutableStateOf<Int?>(null)
 
-    /** 笔记对话框可见性（本轮先接到浮层宿主） */
+    /** 笔记对话框可见性 */
     var notesVisible by mutableStateOf(false)
+
+    /** 高亮管理对话框可见性 */
+    var highlightsVisible by mutableStateOf(false)
 
     /**
      * 读某个槽位已保存的阅读点：(顶端码点, 滚动值)。
@@ -471,7 +486,8 @@ class AppController {
             sessionVisible || fsrsPanelVisible || mercyVisible || learnSimVisible ||
             tasklistVisible || hitEditorVisible || stylesheetVisible || spellVisible ||
             planParamVisible || analysisVisible || scriptVisible || fileBrowserVisible ||
-            mailImportVisible || layoutVisible || localizationVisible
+            mailImportVisible || layoutVisible || localizationVisible ||
+            notesVisible || highlightsVisible
 
     var status by mutableStateOf("未打开集合 · 请从欢迎页选择或打开一个 SuperMemo 集合")
         private set
@@ -854,6 +870,50 @@ class AppController {
         val root = collectionPath ?: return emptyList()
         return runCatching { com.supermemo.reader.HighlightStore.load(java.io.File(root), slot) }
             .getOrDefault(emptyList())
+    }
+
+    /** 把覆盖当前选区的高亮改成指定颜色（没有就新增一条） */
+    fun recolorCurrentHighlight(color: String) {
+        val root = collectionPath ?: return
+        val sel = selection ?: run {
+            setStatus("请先选中文字再改高亮颜色", StatusLevel.WARN); return
+        }
+        runCatching {
+            val marks = com.supermemo.reader.HighlightStore.load(java.io.File(root), currentSlot)
+            val hit = marks.any { it.start < sel.endChar && sel.startChar < it.end }
+            if (hit) {
+                com.supermemo.reader.HighlightStore.recolorAt(
+                    java.io.File(root), currentSlot, sel.startChar, color
+                )
+            } else {
+                com.supermemo.reader.HighlightStore.add(
+                    java.io.File(root), currentSlot,
+                    com.supermemo.reader.HighlightStore.Mark(sel.startChar, sel.endChar, color)
+                )
+            }
+        }
+        onHighlightsChanged?.invoke(currentSlot)
+        setStatus("已改高亮颜色：$color")
+    }
+
+    /** 取消覆盖当前选区的高亮 */
+    fun removeCurrentHighlight() {
+        val root = collectionPath ?: return
+        val sel = selection ?: run {
+            setStatus("请先选中文字再取消高亮", StatusLevel.WARN); return
+        }
+        val removed = runCatching {
+            val before = com.supermemo.reader.HighlightStore.load(java.io.File(root), currentSlot)
+            com.supermemo.reader.HighlightStore.removeRange(
+                java.io.File(root), currentSlot, sel.startChar, sel.endChar
+            )
+            before.size
+        }.getOrDefault(0)
+        onHighlightsChanged?.invoke(currentSlot)
+        setStatus(
+            if (removed > 0) "已取消高亮" else "该位置没有高亮",
+            if (removed > 0) StatusLevel.OK else StatusLevel.INFO
+        )
     }
 
     /** 清除当前元素的高亮 */

@@ -73,14 +73,19 @@ object AppShell {
     /** 启动参数：增量阅读闭环端到端（0 = 关闭；>0 = 章节点） */
     private var e2eChapterSlot = 0
 
+    /** 外壳是否还在跑（浮层监控线程的循环条件，不能用 frame.isDisplayable 判断） */
+    @Volatile private var shellRunning = true
+
     fun launch(
         controller: AppController,
         stressSwitch: Int = 0,
         rapidSwitch: Int = 0,
-        e2eReadingSlot: Int = 0
+        e2eReadingSlot: Int = 0,
+        openDialog: String = ""
     ) {
         rapidSwitches = rapidSwitch
         e2eChapterSlot = e2eReadingSlot
+        shellRunning = true
         SwingUtilities.invokeLater {
             val f = JFrame("SuperMemo · Kotlin 迁移版")
             frame = f
@@ -210,6 +215,19 @@ object AppShell {
             if (stressSwitch > 0) startSwitchStress(controller, stressSwitch)
             if (rapidSwitches > 0) startRapidStress(controller, rapidSwitches)
             if (e2eChapterSlot > 0) startReadingE2e(controller, e2eChapterSlot)
+            // 诊断：启动后直接打开某个浮层，便于截图核验（notes / highlights）
+            if (openDialog.isNotBlank()) {
+                Thread {
+                    Thread.sleep(6000)
+                    SwingUtilities.invokeLater {
+                        when (openDialog) {
+                            "notes" -> controller.notesVisible = true
+                            "highlights" -> controller.highlightsVisible = true
+                        }
+                        println("[SHELL] 打开浮层: " + openDialog)
+                    }
+                }.apply { isDaemon = true }.start()
+            }
         }
     }
 
@@ -523,18 +541,22 @@ object AppShell {
     private fun startOverlayWatcher(controller: AppController) {
         val t = Thread {
             var last = false
-            while (frame != null && frame!!.isDisplayable) {
+            // 注意：不能用 frame.isDisplayable 作循环条件 ——
+            // 这里是在 setVisible(true) **之前**启动的，那时 isDisplayable 还是 false，
+            // 线程会立刻退出，导致浮层永远不弹（实测踩过）。
+            while (shellRunning) {
                 Thread.sleep(120)
                 val any = runCatching { controller.anyOverlayVisible() }.getOrDefault(false)
                 if (any != last) {
                     last = any
+                    println("[SHELL] 浮层可见性 -> $any")
                     SwingUtilities.invokeLater {
                         overlayDialog?.let { d ->
                             if (any) {
-                                controller.overlayWidthHint?.let { w ->
-                                    if (w > 800) d.setSize(w, d.height) 
+                                if (!d.isVisible) {
+                                    d.setVisible(true)
+                                    d.toFront()
                                 }
-                                if (!d.isVisible) d.setVisible(true)
                             } else {
                                 d.isVisible = false
                             }
@@ -604,6 +626,7 @@ object AppShell {
     }
 
     fun shutdown(f: JFrame? = null) {
+        shellRunning = false
         val target = f ?: frame
         readerSession?.let { runCatching { it.shutdown() } }
         readerSession = null

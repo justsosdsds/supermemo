@@ -80,8 +80,10 @@ private fun runChromiumShell() {
     val stress = argOpt("stress-switch")?.toIntOrNull() ?: 0
     val rapid = argOpt("stress-rapid")?.toIntOrNull() ?: 0
     val e2e = argOpt("e2e-reading")?.toIntOrNull() ?: 0
+    val openDialog = argOpt("open-dialog") ?: ""
     com.supermemo.ui.AppShell.launch(
-        controller, stressSwitch = stress, rapidSwitch = rapid, e2eReadingSlot = e2e
+        controller, stressSwitch = stress, rapidSwitch = rapid,
+        e2eReadingSlot = e2e, openDialog = openDialog
     )
 }
 

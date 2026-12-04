@@ -48,6 +48,12 @@ fun AppOverlays(
     controller: AppController,
     onBrowse: () -> Unit = {}
 ) {
+    if (controller.notesVisible) {
+        NotesDialog(controller) { controller.notesVisible = false }
+    }
+    if (controller.highlightsVisible) {
+        HighlightsDialog(controller) { controller.highlightsVisible = false }
+    }
             // ── 浮层：命令面板 / 设置 / 关于 / 间隔输入 ──
             if (controller.paletteVisible) {
                 CommandPalette(controller = controller, onBrowse = onBrowse)

@@ -63,6 +63,26 @@ object HighlightStore {
         return emptyList()
     }
 
+    /** 改颜色：把与 [start,end) 有交叠的标记换成新颜色 */
+    fun recolorAt(collectionRoot: File, slot: Int, offset: Int, color: String): List<Mark> {
+        val all = loadAll(collectionRoot).toMutableMap()
+        val cur = all[slot].orEmpty().map { m ->
+            if (offset in m.start until m.end) m.copy(color = color) else m
+        }
+        all[slot] = cur
+        saveAll(collectionRoot, all)
+        return cur
+    }
+
+    /** 删掉与 [start,end) 有交叠的全部标记（按区间取消） */
+    fun removeRange(collectionRoot: File, slot: Int, start: Int, end: Int): List<Mark> {
+        val all = loadAll(collectionRoot).toMutableMap()
+        val cur = all[slot].orEmpty().filterNot { it.start < end && start < it.end }
+        all[slot] = cur
+        saveAll(collectionRoot, all)
+        return cur
+    }
+
     fun saveAll(collectionRoot: File, all: Map<Int, List<Mark>>) {
         runCatching {
             val f = fileOf(collectionRoot)

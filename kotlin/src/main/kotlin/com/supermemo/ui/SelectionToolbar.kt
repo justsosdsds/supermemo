@@ -6,6 +6,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -91,6 +96,20 @@ fun SelectionToolbar(controller: AppController, modifier: Modifier = Modifier) {
                     text = "高亮",
                     tint = AppTheme.colors.warning,
                     onClick = { controller.highlightSelection() }
+                )
+                // 色板：改色 / 取消（点同色 = 换成该色；点「×」= 删掉覆盖当前位置的标记）
+                HIGHLIGHT_COLORS.forEach { (hex, _) ->
+                    Box(
+                        Modifier
+                            .size(14.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(parseColor(hex))
+                            .clickable { controller.recolorCurrentHighlight(hex) }
+                    )
+                }
+                SecondaryButton(
+                    text = "取消高亮",
+                    onClick = { controller.removeCurrentHighlight() }
                 )
                 Spacer(Modifier.width(2.dp))
                 Text(
