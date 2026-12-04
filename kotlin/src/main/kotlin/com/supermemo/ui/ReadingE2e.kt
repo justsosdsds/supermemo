@@ -367,6 +367,45 @@ internal class ReadingE2e(
         }
         step("跳转请求已被阅读区消费", jumpConsumed)
 
+        // ── 19. 剩余快捷键：Ctrl+Shift+C（Cloze）/ Ctrl+Enter（Next repetition）──
+        // 在摘录元素上按 Ctrl+Shift+C
+        SwingUtilities.invokeLater { controller.selectSlot(extractSlot) }
+        awaitLoaded(extractSlot)
+        Thread.sleep(500)
+        if (selectReal(0, 4)) {
+            val beforeC = runCatching { controller.childrenOf(extractSlot) }
+                .getOrDefault(emptyList()).size
+            backend.executeJavaScriptText(
+                "document.dispatchEvent(new KeyboardEvent('keydown'," +
+                    "{ctrlKey:true,shiftKey:true,keyCode:67,bubbles:true}));"   // Ctrl+Shift+C
+            )
+            val clozeByKey = await(9000) {
+                runCatching { controller.childrenOf(extractSlot) }
+                    .getOrDefault(emptyList()).size > beforeC
+            }
+            step("快捷键 Ctrl+Shift+C 触发 Cloze", clozeByKey, "before=$beforeC")
+        } else {
+            step("快捷键 Ctrl+Shift+C 触发 Cloze", false, "选区建立失败")
+        }
+
+        // 在章节点上按 Ctrl+Enter（Next repetition）
+        SwingUtilities.invokeLater { controller.selectSlot(chapterSlot) }
+        awaitLoaded(chapterSlot)
+        Thread.sleep(500)
+        val ivB = runCatching { controller.elementOf(chapterSlot)?.interval ?: 0 }.getOrDefault(0)
+        backend.executeJavaScriptText(
+            "document.dispatchEvent(new KeyboardEvent('keydown'," +
+                "{ctrlKey:true,keyCode:13,bubbles:true}));"                     // Ctrl+Enter
+        )
+        val ivChanged = await(9000) {
+            runCatching { controller.elementOf(chapterSlot)?.interval ?: 0 }.getOrDefault(0) != ivB
+        }
+        step(
+            "快捷键 Ctrl+Enter 触发 Next repetition",
+            ivChanged,
+            "before=$ivB after=${runCatching { controller.elementOf(chapterSlot)?.interval }.getOrNull()}"
+        )
+
         return finish(true, "闭环走完")
     }
 

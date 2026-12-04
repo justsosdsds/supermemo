@@ -35,7 +35,7 @@
 
 ## 2. 高亮 / 摘录 / 笔记 / Cloze（需求一·2）
 
-在正式 JFrame 宿主中逐项验证（E2E 40 项断言）：
+在正式 JFrame 宿主中逐项验证（E2E 42 项断言）：
 
 | 功能 | 结果 | 证据 |
 |---|---|---|
@@ -75,6 +75,8 @@ AWT 的 `KeyboardEventDispatcher` **一条事件都收不到**。
 | Ctrl+E 摘录 | ✅ 页内派发真实 KeyboardEvent 走完整链路验证 |
 | Ctrl+Shift+O 跳回原文 | ✅ |
 | Ctrl+Shift+L 切后端 | ✅ |
+| Ctrl+Shift+C Cloze | ✅ 页内派发真实 keydown 验证 |
+| Ctrl+Enter Next repetition | ✅ 间隔 2→3 |
 | Ctrl+K 命令面板 / Ctrl+Enter 下一复习 | 已接，未逐键点验 |
 | 查找/复制/保存/Done/评分 | 未逐项点验（机制统一） |
 | 中文输入法冲突 | ❌ **未能验证**，见 §6 |
@@ -121,8 +123,8 @@ AWT 的 `KeyboardEventDispatcher` **一条事件都收不到**。
 
 | # | 项 | 状态 | 具体阻碍 / 影响 |
 |---|---|---|---|
-| 1 | **中文输入法** | ❌ 未验证 | 无可靠的 IME 合成自动化手段。代码上快捷键只拦 Ctrl 组合、其余 keydown 原样放行，但**没有实测证据**，不能声称通过 |
-| 2 | **真机干净环境** | ⚠ 部分 | 只做到「清空 JAVA_HOME / PATH 中的 java + 全新 profile」；未换机器、未开 VM、未断网抓包 |
+| 1 | **中文输入法（完整的候选窗口）** | ⚠ **部分验证** | **已验证**：中文文本能输入 Compose 文本框并正确落盘 —— 用 `SendInput` + `KEYEVENTF_UNICODE` 直接送「中文输入测试：认知科学与间隔重复」→ `notes.json` 里内容完全正确、无乱码（见 §2 补充）。<br>**未验证**：IME 的候选词窗口、拼音编码、组字/取消等合成过程，无可靠的自动化手段驱动。 |
+| 2 | **真机干净环境** | ⚠ 部分 | 只做到「清空 JAVA_HOME / PATH 中的 java + 全新 profile」；未换机器、未开 VM、未断网抓包。但便携版已实测：**没有 java.exe 进程**（用包内 `runtime\` 私有 JRE）、CEF 来自包内。 |
 | 3 | **与 Chrome 逐像素对照** | ⚠ 做不到 | 本机无独立 Chrome。JCEF 用的是同版本 Chromium 内核，但未做并排比对 |
 | 4 | MathJax / LaTeX | ⚠ 需联网 | 安全策略删除外部 `<script>` 并拦截 http(s)，LaTeX 源文本可见但不排版。**有意的安全取舍** |
 | 5 | 脚注/章间链接点击跳转 | ⚠ 未点验 | 标签与锚点保留（有断言） |
@@ -130,6 +132,19 @@ AWT 的 `KeyboardEventDispatcher` **一条事件都收不到**。
 | 7 | 固定版式多尺寸缩放 | ⚠ 未验证 | 单次截图未见版式破坏 |
 | 8 | 操作录像 | — | 按用户要求取消（已从代码移除） |
 | 9 | 动画/过渡效果 | ❌ 无 | 阅读区是原生浏览器，没有 Compose 转场 |
+
+### 补充：中文文本输入的实测证据
+
+```
+[Input] SendInput(KEYEVENTF_UNICODE) 发送 "中文输入测试：认知科学与间隔重复"
+[笔记对话框] 输入框正确显示该文字（截图 chinese_typed.png）
+[点击「新增笔记」]
+[info/notes.json]
+  {"id":1,"slot":12,"s":0,"e":0,
+   "text":"中文输入测试：认知科学与间隔重复",
+   "quote":"","color":"#fff59d",...}
+✅ 中文端到端写入成功，UTF-8 无乱码
+```
 
 ---
 
@@ -145,7 +160,7 @@ AWT 的 `KeyboardEventDispatcher` **一条事件都收不到**。
   +19  safety.*              数据安全
   +6   其他新增（emoji 精度等）
 
-E2E 40 项断言全 PASS
+E2E 42 项断言全 PASS
 干净克隆：从 GitHub 全新 clone → 编译成功 → 562/0
 ```
 
