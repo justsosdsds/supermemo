@@ -55,6 +55,10 @@ fun main(args: Array<String>) = application {
             "queue" -> controller.view = com.supermemo.ui.MainView.QUEUE
             "plan" -> controller.view = com.supermemo.ui.MainView.PLAN
         }
+        when (argOpt("reader")) {
+            "chromium" -> controller.applyReaderBackend(com.supermemo.ui.ReaderBackendChoice.CHROMIUM)
+            "compose" -> controller.applyReaderBackend(com.supermemo.ui.ReaderBackendChoice.COMPOSE)
+        }
     }
 
     Window(
@@ -177,6 +181,13 @@ fun main(args: Array<String>) = application {
                     } else {
                         controller.startSession(slots)
                     }
+                }
+                Separator()
+                Item("阅读器：Chromium 高保真", enabled = controller.hasCollection) {
+                    controller.applyReaderBackend(com.supermemo.ui.ReaderBackendChoice.CHROMIUM)
+                }
+                Item("阅读器：Compose 渲染", enabled = controller.hasCollection) {
+                    controller.applyReaderBackend(com.supermemo.ui.ReaderBackendChoice.COMPOSE)
                 }
                 Separator()
                 Item("显示 FSRS 面板（右栏）") {

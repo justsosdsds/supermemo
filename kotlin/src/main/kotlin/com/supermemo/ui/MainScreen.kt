@@ -243,7 +243,8 @@ fun MainScreen(
                                             collectionRoot = controller.collectionPath,
                                             writer = controller.writer,
                                             title = controller.element?.title.orEmpty(),
-                                            subtitle = controller.collectionName
+                                            subtitle = controller.collectionName,
+                                            backend = controller.readerBackend
                                         )
                                         SelectionToolbar(
                                             controller = controller,

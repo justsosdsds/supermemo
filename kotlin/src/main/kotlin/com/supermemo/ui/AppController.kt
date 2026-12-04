@@ -150,6 +150,36 @@ class AppController {
     var fsrsScheduler by mutableStateOf<com.supermemo.engine.FsrsScheduler?>(null)
         private set
 
+    // ── 阅读器后端（Compose 自绘 / Chromium 内核）──────────────
+    /**
+     * 阅读区用哪个渲染后端。
+     *
+     * · [ReaderBackendChoice.CHROMIUM]：JCEF（Chromium），高保真 —— CSS/表格/SVG/字体/公式
+     * · [ReaderBackendChoice.COMPOSE] ：现有 Compose 块级渲染（保底，不需要下载 CEF）
+     */
+    var readerBackend by mutableStateOf(loadReaderBackend())
+        private set
+
+    fun applyReaderBackend(choice: ReaderBackendChoice) {
+        readerBackend = choice
+        runCatching { prefsReader().put("backend", choice.name) }
+        setStatus(
+            when (choice) {
+                ReaderBackendChoice.CHROMIUM -> "阅读器已切到 Chromium（高保真）"
+                ReaderBackendChoice.COMPOSE -> "阅读器已切回 Compose 渲染"
+            },
+            StatusLevel.OK
+        )
+        revision += 1
+    }
+
+    internal fun prefsReader(): java.util.prefs.Preferences =
+        java.util.prefs.Preferences.userNodeForPackage(AppController::class.java).node("reader")
+
+    private fun loadReaderBackend(): ReaderBackendChoice = runCatching {
+        ReaderBackendChoice.valueOf(prefsReader().get("backend", ReaderBackendChoice.COMPOSE.name))
+    }.getOrDefault(ReaderBackendChoice.COMPOSE)
+
     /**
      * 当前 Item 走哪套记忆算法（持久化在 HKCU Preferences 的 fsrs 节点）。
      * private set 必须留着：ar 的自动 setter 会和下面的 [setSchedulerMode] 撞 JVM 签名。
@@ -1067,4 +1097,12 @@ enum class RightTab(val label: String) {
     CONCEPT("概念"),
     COMPONENTS("组件"),
     FSRS("FSRS")
+}
+
+/** 阅读区渲染后端 */
+enum class ReaderBackendChoice(val label: String) {
+    /** 现有 Compose 块级渲染（保底，无需下载 CEF） */
+    COMPOSE("Compose 渲染"),
+    /** JCEF / Chromium（高保真） */
+    CHROMIUM("Chromium 高保真")
 }

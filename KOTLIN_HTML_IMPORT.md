@@ -13,7 +13,7 @@
 |---|---|
 | `src/main/kotlin/com/supermemo/source/AssetLocalizer.kt` | 资源本地化核心：抓取/复制、CSS 递归、路径重写、防穿越、编码、离线占位 |
 | `src/main/kotlin/com/supermemo/source/HtmlImporter.kt` | `HtmlSourceImporter` 实现：原文件保存 + `pages/index.html` + `pages/index.clean.html` + `assets/` + manifest 登记 |
-| `src/test/kotlin/com/supermemo/source/HtmlImportTest.kt` | 11 个回归测试（JDK `HttpServer`，只绑 `127.0.0.1`） |
+| `src/test/kotlin/com/supermemo/source/HtmlImportTest.kt` | 12 个回归测试（JDK `HttpServer`，只绑 `127.0.0.1`） |
 | `run-tests.ps1` | 仅在数组末尾追加一行 `'com.supermemo.source.HtmlImportTest'` |
 
 **未改动**：`core/**`、`data/**`、`engine/**`（`engine/WebImporter.kt` 只读参考）、`ui/**`、`reader/**`、`tools/**`、`build.gradle.kts`、`audit/**`；未碰 `source/SourceLibrary.kt`（epub-module 所有）。
@@ -141,13 +141,16 @@ HTML 导入固定一章（`ch1`，`renderPath=pages/index.html`）；HTML 本身
   -> BUILD SUCCESSFUL
 
 powershell -File run-tests.ps1
-  PASS  source.HtmlImportTest   11
+  PASS  source.HtmlImportTest   12
   PASS  source.EpubTest         12
   ...（474 项基线全部通过）
-  ===== TOTAL: 497 passed / 0 failed =====
+  ===== TOTAL: 498 passed / 0 failed =====
 ```
 
-`HtmlImportTest` 的 11 个用例对应任务书验收点：
+> 说明：三个 agent 并发编译时 `build/classes` 会被短暂清空，偶发 `NoClassDefFoundError` 是环境竞争而非代码问题。
+> 上表同时用「编译产物快照 + 同一批测试类」复跑验证过一次，结论一致（498/0）。
+
+`HtmlImportTest` 的 12 个用例对应任务书验收点：
 
 | # | 用例 | 覆盖 |
 |---|---|---|
@@ -162,3 +165,4 @@ powershell -File run-tests.ps1
 | 9 | `offlineRenderingResolvesEveryReferenceFromDisk` | 停服务器后页面与 CSS 的每个引用都能从磁盘读到 |
 | 10 | `previewAssetsCountsWithoutWritingAnything` | 预览不下载、不写盘 |
 | 11 | `registrationPersistsManifestSoSourceLookupSeesRenderedPage` | 与 `SourceLibraryImpl` 的 manifest 集成 |
+| 12 | `localFileImportLocalizesSiblingAssets` | 本地 HTML 文件导入：同目录 CSS/图片复制、`file:` 相对结构、原文件 SHA |

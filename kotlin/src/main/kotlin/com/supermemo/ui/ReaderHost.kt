@@ -44,8 +44,20 @@ fun ReaderHost(
     collectionRoot: String? = null,
     writer: CollectionWriter? = null,
     title: String = "",
-    subtitle: String = ""
+    subtitle: String = "",
+    backend: ReaderBackendChoice = ReaderBackendChoice.COMPOSE
 ) {
+    // Chromium 后端：交给 JCEF（高保真）；失败时它自己会显示原因，不会静默
+    if (backend == ReaderBackendChoice.CHROMIUM && html.isNotBlank()) {
+        com.supermemo.ui.reader.ChromiumReaderPane(
+            docId = "slot:$slot",
+            html = html,
+            baseDir = collectionRoot,
+            modifier = modifier
+        )
+        return
+    }
+
     val style = LocalReaderStyle.current
     Column(modifier.fillMaxSize()) {
         if (html.isBlank()) {
