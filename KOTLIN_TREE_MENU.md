@@ -192,6 +192,68 @@ object TreeClipboard {
 
 存完整子树（类型/标题/正文/children），不是系统文本剪贴板；状态栏提示“已复制 N 个元素”。
 
+### 5.4 子菜单位置（bug 修复记录：分隔符空标签项）
+
+**现象**：用户截图里右键 `Tools` 的子菜单**下漂约 3 行**，没有和 `Tools` 这一行对齐；`Export`（前面分隔符更多）偏得更明显。
+
+**根因**：菜单里的分隔符是**独立空标签项**：
+
+```kotlin
+ContextMenuItem("", separatorBefore = true)
+```
+
+而 `TreeContextMenu.kt` 算子菜单 Y 时把每个前置项都当成一整行：
+
+```kotlin
+// ❌ 旧算法：分隔符也 +25dp，再 +7dp 线
+var top = 4.dp
+for (i in 0 until index) {
+    top += 25.dp
+    if (items[i].separatorBefore) top += 7.dp
+}
+```
+
+但 `MenuColumn` 渲染纯分隔项时只画 7dp 的线，然后 `return@forEachIndexed`，**不占 25dp 行高**：
+
+```kotlin
+if (item.separatorBefore) { 画 7dp 线 }
+if (item.label.isEmpty() && item.separatorBefore) return@forEachIndexed
+```
+
+所以**每个分隔符都多算 25dp**。`Tools` 前面有 3 个分隔符 → 多 75dp ≈ 3 行，正好对上用户截图。
+
+**修法**（已合入）：
+
+```kotlin
+var top = 4.dp
+for (i in 0 until index) {
+    val it = items[i]
+    val pureSeparator = it.label.isEmpty() && it.separatorBefore
+    if (pureSeparator) {
+        top += 7.dp                  // 只有分隔线，不占行
+    } else {
+        top += 25.dp                 // 普通行
+        if (it.separatorBefore) top += 7.dp
+    }
+}
+openTop = top
+```
+
+同时子菜单用 `Modifier.offset(y = openTop)` 定位（不要用 `localToRoot` 测量：Compose Desktop 的 `Popup` 是独立图层/独立窗口，
+`localToRoot` 拿到的是主窗口坐标，会把子菜单整体往下漂）。**Y 累加时必须跳过纯分隔符的 25dp 行高。**
+
+**复验截图**（屏幕抓取，非 PrintWindow）：
+
+| 文件 | 验证点 |
+|---|---|
+| `v_submenu_new.png` | New（前面 0 个分隔符）子菜单顶边与 New 行对齐 |
+| `v_submenu_view.png` | View（0 个）对齐 |
+| `v_submenu_export.png` | Export（前面 4 个分隔符）对齐，不再下漂 |
+| `v_submenu_tools.png` | **Tools（前面 3 个分隔符）对齐 —— 用户报的位置** |
+
+> 这些图用 `C:\sm19probe\capture_tree_menu.ps1` 生成：`SetCursorPos + mouse_event` 在菜单项上点击后，
+> 用 `CopyFromScreen` 抓**整个屏幕区域**（`Popup` 是独立窗口，`PrintWindow(主HWND)` 抓不到它）。
+
 ---
 
 ## 6. 测试（TreeOpsTest.kt，9 组）
@@ -223,6 +285,10 @@ object TreeClipboard {
 | `k_tree_new_topic.png` | 真点 New → Topic 后的结果：树里多出 `New topic`，状态栏 `New → Topic：槽位 13`，活元素 12→13 |
 | `k_tree_copy_raw.png` | Copy 真的执行：状态栏 `已复制 11 个元素` |
 | `k_tree_base.png` | 未开菜单的基线 |
+| `v_submenu_new.png` | 复验：New 子菜单与 New 行对齐 |
+| `v_submenu_view.png` | 复验：View 子菜单与 View 行对齐 |
+| `v_submenu_export.png` | 复验：Export（4 个前置分隔符）对齐 |
+| `v_submenu_tools.png` | **复验：Tools（3 个前置分隔符）对齐，修复“下漂 3 行”** |
 
 截图过程：用 `C:\sm19probe\capture_tree_menu.ps1` 启动 `com.supermemo.MainKt`（`SM_COLLECTION=C:\sm19probe\KT_MENU_SHOT_1`），
 `SetCursorPos + mouse_event` 在树行上发右键，再 `CopyFromScreen` 截主窗口。**不写 `C:\supermemo\systems\`**。
@@ -246,6 +312,7 @@ object TreeClipboard {
 - 本任务新增：**TreeOpsTest 9 项，全绿**
 - 合计 **474 passed / 0 failed**；`compileKotlin`、`compileTestKotlin` 均 BUILD SUCCESSFUL。
 - 运行日志：`C:\sm19probe\tree_tests.log`；编译日志：`C:\sm19probe\tree_compile5.log`、`tree_test_compile.log`。
+- 子菜单 Y 修复（§5.4）后**复跑**：`474 passed / 0 failed`，日志 `C:\sm19probe\tree_tests_after_submenu_fix.log`。
 
 UI 运行时烟测（截图 `k_tree_new_topic.png` / `k_tree_copy_raw.png`）：
 - 右键 → New → Topic：新元素落盘，槽位 13，活元素 13，树刷新；
