@@ -2,9 +2,11 @@ package com.supermemo.safety
 
 import com.supermemo.core.ImportKind
 import com.supermemo.core.ImportRequest
+import com.supermemo.core.SourceKind
 import com.supermemo.engine.CollectionStore
 import com.supermemo.engine.ImportText
 import com.supermemo.engine.Importer
+import com.supermemo.source.SourceLibraryImpl
 import java.io.File
 import java.nio.charset.Charset
 import kotlin.test.AfterTest
@@ -107,5 +109,41 @@ class EncodingTest {
         assertEquals(firstLine, view.title)
         assertTrue(view.body.contains(secondLine), "正文：${view.body}")
         assertUtf8Htm(root, view.slot)
+    }
+
+    /**
+     * 回归：最小 HTML 导入路径遇到「GB18030 且无 <meta charset>」时，
+     * `original.*` 必须逐字节不变，页面按原编码写回后中文必须完整。
+     *
+     * 历史问题：`SourceLibraryImpl.TextCodec` 无声明时默认 UTF-8，页面写成带
+     * U+FFFD 的 UTF-8（中文全丢）。当前实现先严格试 UTF-8、失败回退 GB18030。
+     */
+    @Test
+    fun gb18030HtmlImportKeepsOriginalAndReadablePage() {
+        val root = SafetyTestSupport.freshCopy()
+        val srcDir = SafetyTestSupport.tempDir()
+        val gb = Charset.forName("GB18030")
+        val htmlText =
+            "<html><head><title>中文标题</title></head>" +
+                "<body><p>第二段正文内容</p></body></html>"
+        val html = File(srcDir, "gb18030.html").also { it.writeBytes(htmlText.toByteArray(gb)) }
+        val srcHash = SafetyTestSupport.sha256(html)
+
+        val lib = SourceLibraryImpl(root)
+        val doc = assertNotNull(lib.importSource(html, SourceKind.HTML), "导入失败：${lib.lastError}")
+        val dir = lib.sourceDir(doc.sourceId)
+        val original = dir.listFiles()!!.single { it.isFile && it.name.startsWith("original.") }
+        assertEquals(srcHash, SafetyTestSupport.sha256(original),
+            "original.* 必须与 GB18030 源文件逐字节相同")
+
+        val page = File(dir, doc.chapters.single().renderPath)
+        val bytes = page.readBytes()
+        val asUtf8 = String(bytes, Charsets.UTF_8)
+        // 页面允许按原编码写回；只要按正确编码解出来没有 U+FFFD 且中文完整即可
+        val text = if (asUtf8.contains('\uFFFD')) String(bytes, gb) else asUtf8
+        assertFalse(text.contains('\uFFFD'), "页面按原编码解码后仍出现替换符：$text")
+        assertTrue(text.contains("中文标题"), "页面标题中文丢失：$text")
+        assertTrue(text.contains("第二段正文内容"), "页面正文中文丢失：$text")
+        assertTrue(lib.verify().isEmpty(), "GB18030 HTML 导入后原文库自检失败：${lib.verify()}")
     }
 }

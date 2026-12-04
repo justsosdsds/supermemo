@@ -1329,8 +1329,21 @@ internal object TextCodec {
             val name = m.groupValues[1]
             runCatching { return java.nio.charset.Charset.forName(name) }
         }
-        return Charsets.UTF_8
+        // 无声明：先**严格**试 UTF-8，失败再回退 GB18030。
+        // 直接默认 UTF-8 会让未声明的 GB18030 页面整段乱码（实测：正文变 U+FFFD）。
+        if (isValidUtf8(bytes)) return Charsets.UTF_8
+        return runCatching { java.nio.charset.Charset.forName("GB18030") }
+            .getOrDefault(Charsets.UTF_8)
     }
+
+    /** 严格 UTF-8 校验（遇到非法字节即 false，不做替换） */
+    private fun isValidUtf8(bytes: ByteArray): Boolean = runCatching {
+        val dec = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+        dec.decode(java.nio.ByteBuffer.wrap(bytes))
+        true
+    }.getOrDefault(false)
 
     fun decode(bytes: ByteArray): DecodedText {
         val bom = when {
@@ -1472,8 +1485,17 @@ internal object RefRewriter {
         var v = raw.trim()
         if (v.isEmpty()) return null
         if (v.startsWith("#")) return null
-        if (v.startsWith("//")) return null
-        if (SCHEME.containsMatchIn(v)) return null
+        if (v.startsWith("//")) {
+            // 协议相对外链：同样不能静默
+            missing.add(raw.trim())
+            return null
+        }
+        if (SCHEME.containsMatchIn(v)) {
+            // 远程资源：**不静默保留**，记进 missing 让上层产出 warning。
+            // 引用本身不改写（保留可追溯性），运行时网络请求由 CEF 侧拦截。
+            missing.add(raw.trim())
+            return null
+        }
         v = v.replace("&amp;", "&").replace("&#38;", "&").replace("&#x26;", "&")
 
         val hashIdx = v.indexOf('#')
