@@ -48,6 +48,13 @@ temp/
 # 上面 `stats/` 是给集合数据目录用的通配，但 Kotlin 的 UI 包也叫 stats
 # （kotlin/src/main/kotlin/com/supermemo/ui/stats）—— 把源码目录捞回来。
 !kotlin/src/main/kotlin/com/supermemo/ui/stats/
+# 同理：registry/ 也是集合数据目录名，但 Kotlin 的 UI 包叫 registry
+# （kotlin/src/main/kotlin/com/supermemo/ui/registry）。
+# 2026-12-04 发现这 4 个源文件曾被整包忽略、从未进过 git：
+#   MemberEditor / RegistryBrowser / RegistryDemoMain / RegistryVerify
+# -> 干净克隆会编译失败（OverlayHost 引用 RegistryBrowser）。
+!kotlin/src/main/kotlin/com/supermemo/ui/registry/
+
 !kotlin/src/main/kotlin/com/supermemo/ui/stats/**
 
 # ===== Python =====
@@ -138,11 +145,11 @@ kotlin/work/
 kotlin/run-tests-j.ps1
 kotlin/j_build.gradle
 
-# �ַ����91MB �����ƣ������ֿ⣻�� gradle packageMsi �ؽ���
+# 分发产物（91MB 二进制，不进仓库；用 gradle packageMsi 重建）
 dist/
 
 
-# JVM ������־
+# JVM 崩溃日志
 hs_err_pid*.log
 replay_pid*.log
 

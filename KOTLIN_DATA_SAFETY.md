@@ -1,6 +1,8 @@
 # SuperMemo Kotlin 迁移 —— 数据安全与回归测试报告
 
-- 仓库：`F:\Projects\逆向`，分支 `feature/kotlin-desktop`，稳定点 `1c70f61`
+- 仓库：`F:\Projects\逆向`，分支 `feature/kotlin-desktop`
+- 起点稳定点：`1c70f61`；测试期间 HEAD 先后推进到 `91c633a`、`25421da`（队友的阅读器/导入器提交）
+- 最终验证版本：HEAD `25421da` + 工作区（含本次测试与已提交的导入器修复）
 - Kotlin 工程：`F:\Projects\逆向\kotlin`
 - 报告日期：2026-12-04
 - 测试运行器：`kotlin/run-tests.ps1`（JUnitCore 驱动）
@@ -10,9 +12,9 @@
 
 ## 0. 结论摘要
 
-1. **本次新增 18 项数据安全测试，全部通过。**
-   - 基线 498 项 + 新增 18 项 = **516 项全绿**（见 §1）。
-   - 同一时刻 `run-tests.ps1` 里还被另一位 agent 追加了 `corpus.*` 2 个类 17 项，因此当前完整 runner 实跑为 **533 通过 / 0 失败**；本报告的负责范围是基线 498 + safety 18 = 516。
+1. **本次新增 19 项数据安全测试，全部通过。**
+   - 基线 498 项 + 新增 19 项 = **517 项全绿**（见 §1）。
+   - 同一时刻 `run-tests.ps1` 里还被其他 agent 追加了 `corpus.*` 3 个类 19 项，因此当前完整 runner 实跑为 **536 通过 / 0 失败**；本报告的负责范围是基线 498 + safety 19 = 517。
 2. **母本最终校验通过**：
    `info/ElementInfo.dat` 的 SHA-256 =
    `ECEC7FAC6849A9FFB621E7ED5152EC590FA5E0394EB4FE5A6A566CF4160C413E`
@@ -21,12 +23,12 @@
    E2E-2 在干净副本上 47 通过，在跑过 E2E-1 的副本上只有 46 通过——少的正是
    `Topic 没有独立答案面 [slot=2]`（E2E-1 把 slot 2 的 Topic 推进到今天之后，不再到期）。
    要求已按要求写成「每次独立全新副本 + 独立 workDir」的调用方式（§3）。
-4. **发现 4 个真实的、可复现的数据/完整性风险**（§4）：
-   - 最小 HTML 导入路径对 GB18030 页面解码错误（`original.*` 安全，`pages/` 中文变 `U+FFFD`）；
-   - `manifest.json` 不存每个资源的 SHA-256，`verify()` 只比大小，**同长度改字节检测不到**；
-   - `writeManifest` 用「先删目标再 rename」，进程中断时可能留下无 manifest 的原文目录；
-   - E2E 同副本污染（流程风险）。
-   另有 2 个工程性风险：`.gitignore` 把 `ui/registry/` 源码忽略、并发 Gradle 构建互相清空 `build/classes`。
+4. **发现 5 个真实的、可复现的数据/完整性/工程风险**（§4），其中 1 个已在本轮修复并锁定：
+   - **[已修复]** 最小 HTML 导入路径对 GB18030 页面解码错误（`original.*` 始终安全；修复前 `pages/` 中文变 `U+FFFD`，`25421da` 已修，新增回归测试）；
+   - **[仍存在]** `manifest.json` 不存每个资源的 SHA-256，`verify()` 只比大小，**同长度改字节检测不到**；
+   - **[仍存在]** `writeManifest` 用「先删目标再 rename」，进程中断时可能留下无 manifest 的原文目录；
+   - **[仍存在]** E2E 同副本污染（流程风险）；
+   - **[仍存在-工程]** `.gitignore` 把 `ui/registry/` 源码忽略；另有并发 Gradle 构建互相清空 `build/classes` 的测试基础设施风险。
 
 ---
 
@@ -42,10 +44,10 @@
 | 4 | `SourceIntegrityTest` | 2 | assets 文件数/大小/哈希与 manifest 对账；`verify()` 能发现大小变化 |
 | 5 | `BackupRestoreTest` | 2 | 备份→改数据→恢复后集合哈希完全回到备份时；原文库 `original.*`/assets 也一并恢复 |
 | 6 | `CrashRecoveryTest` | 2 | 事务中途抛异常后所有文件字节不变、无新 `.tmp/.bak`；孤儿 `.tmp/.bak` 不会被当正式数据 |
-| 7 | `EncodingTest` | 3 | UTF-8 / UTF-16LE BOM / GB18030 文本导入后标题、正文、`elements/*.HTM` 均为正确 UTF-8 |
+| 7 | `EncodingTest` | 4 | UTF-8 / UTF-16LE BOM / GB18030 文本导入后标题、正文、`elements/*.HTM` 均为正确 UTF-8；GB18030 无 meta 的 HTML 最小导入 `original.*` 不变、页面中文完整 |
 | 8 | `StressTest` | 1 | 连续 100 次章节页/元素正文切换：不崩、不写盘、GC 后堆增长 < 256 MB |
 | 9 | `PathRobustnessTest` | 1 | 集合目录、源文件、备份目录都含中文 + 空格 + `（）` 时读写/导入/备份正常 |
-|  | **合计** | **18** | |
+|  | **合计** | **19** | |
 
 公共支撑：`SafetyTestSupport.kt`
 - `freshCopy()`：`Files.createTempDirectory("sm-safety-")` + 随机后缀复制母本；每次复制前后校验母本指纹；
@@ -54,7 +56,7 @@
 
 ### 1.2 运行结果
 
-完整 runner（仓库内，当前 533 项版本）：
+完整 runner（仓库内，HEAD `25421da`，当前 536 项版本）：
 
 ```
 PASS data.Real48Test 10            ...（基线 498 项全部 PASS）
@@ -64,16 +66,17 @@ PASS safety.PersistenceTest                            3
 PASS safety.SourceIntegrityTest                        2
 PASS safety.BackupRestoreTest                          2
 PASS safety.CrashRecoveryTest                          2
-PASS safety.EncodingTest                               3
+PASS safety.EncodingTest                               4
 PASS safety.StressTest                                 1
 PASS safety.PathRobustnessTest                         1
 PASS corpus.CorpusFidelityTest                        15   ← 另一位 agent 的测试
 PASS corpus.HtmlCorpusFidelityTest                     2   ← 另一位 agent 的测试
+PASS corpus.ImporterGapRegressionTest                  2   ← 另一位 agent 的测试
 
-===== TOTAL: 533 passed / 0 failed =====
+===== TOTAL: 536 passed / 0 failed =====
 ```
 
-基线 + 本次新增的 516 项结果：**516 passed / 0 failed**。
+基线 + 本次新增的 517 项结果：**517 passed / 0 failed**（当前源码、独立 517 项 runner 实跑）。
 
 最终母本校验：
 
@@ -91,9 +94,10 @@ cd F:\Projects\逆向\kotlin
 & powershell -NoProfile -ExecutionPolicy Bypass -File run-tests.ps1
 ```
 
-> 构建期间遇到并发构建互删 `build/classes` 的问题（见 §4.6）。验证 516 全绿时，
-> 最终一次仓库内 `run-tests.ps1` 实跑为 **533/0**（含 corpus 17 项），其中 safety 18 项单独
-> 也通过同一 JUnitCore 驱动逐类跑过。
+> 构建期间遇到并发构建互删 `build/classes` 的问题（见 §4.6）。最终在 HEAD `25421da`
+> 的独立快照上完成 `compileKotlin compileTestKotlin`（BUILD SUCCESSFUL）并跑出 517/0；
+> 仓库内 `run-tests.ps1` 随后用同一份编译产物实跑 **536/0**（含 corpus 19 项），
+> 其中 safety 19 项全部通过。
 
 ---
 
@@ -114,7 +118,7 @@ cd F:\Projects\逆向\kotlin
 | 孤儿临时文件 | 手工放入 `ElementInfo.dat.tmp` / `compon.dat.bak` 后：正式文件哈希不变、正常加载、`verify()` 无误报 |
 | 100 次章节切换 | 100 次页面/正文/树读取无异常；读取前后集合哈希不变；无 `.tmp/.bak`；GC 后堆增长远小于 256 MB |
 | 中文/空格/全角括号路径 | 集合目录 `中文 集合（数据安全）-<uuid>`、源文件名、备份目录全部正常读写/导入/备份 |
-| UTF-8 / UTF-16 BOM / GB18030 | `ImportText.decode` 与导入后重开标题/正文正确；`elements/*.HTM` 为合法 UTF-8、无 `U+FFFD` |
+| UTF-8 / UTF-16 BOM / GB18030 | 文本导入：`ImportText.decode` 与重开标题/正文正确，`elements/*.HTM` 合法 UTF-8；HTML 最小导入：GB18030 源文件 `original.*` 逐字节不变，页面按原编码写回后按正确编码解码中文完整、无 `U+FFFD` |
 
 ### 2.2 只是设计保证 / 未做真实崩溃注入
 
@@ -125,7 +129,7 @@ cd F:\Projects\逆向\kotlin
 
 ### 2.3 总结
 
-- **可以下的结论**：在「进程正常退出、异常只发生在事务块内」的前提下，集合核心数据（ElementInfo / contents / compon / registry / priority / elements）和原文库 `original.*` 的写入/回滚/备份恢复是可信的；母本没有被任何测试污染。
+- **可以下的结论**：在「进程正常退出、异常只发生在事务块内」的前提下，集合核心数据（ElementInfo / contents / compon / registry / priority / elements）和原文库 `original.*` 的写入/回滚/备份恢复是可信的；母本没有被任何测试污染；GB18030 页面导入的乱码问题已修复并回归锁定。
 - **不能下的结论**：进程在 rename/删文件之间被强杀时不会留下半成品（manifest 有明确窗口）；assets 被同长度篡改时 `verify()` 发现不了。
 
 ---
@@ -192,20 +196,25 @@ Remove-Item -Recurse -Force $runRoot   # 清理；失败时也建议保留一周
 
 ## 4. 发现的真实问题
 
-### 4.1 [数据/阅读] 最小 HTML 导入路径会把 GB18030 页面解码坏（original 安全）
+### 4.1 [已修复] 最小 HTML 导入路径曾把 GB18030 页面解码坏（original 始终安全）
 
-- 现象（实测）：GB18030 编码、无 `<meta charset>` 的 HTML 用
+- 发现时现象（`1c70f61` 基线源码，实测）：GB18030 编码、无 `<meta charset>` 的 HTML 用
   `SourceLibraryImpl.importSource(file, SourceKind.HTML)` 导入：
   - `sources/src1/original.html` 与源文件**逐字节相同**（安全）；
   - `sources/src1/pages/ch1.html` 的中文全部变成 `U+FFFD`（`?????`），阅读器看到的是乱码。
-- 证据：`original-bytes-equal=true`，`page-has-replacement=true`。
+- 发现时证据：`original-bytes-equal=true`，`page-has-replacement=true`。
 - 原因：`SourceLibraryImpl` 内部的 `TextCodec.detectCharset()` 只处理 BOM / XML 声明，
   否则直接按 UTF-8 解；没有 `TextDecode` 的「严格 UTF-8 失败 → GB18030」兜底。
   高保真路径 `HtmlImporter` 用的是 `TextDecode`，所以不受影响；
   受影响的是 `importSource` 的「最小 HTML 落地」路径。
-- 影响：通过该路径导入的 GBK/GB18030 网页，**原文不丢，但阅读页乱码**。
-- 建议（未改主源码）：让 `SourceLibraryImpl.importHtmlFile` 复用 `TextDecode.decodeHtml`，
-  或在 `TextCodec.detectCharset` 末尾加严格 GB18030 兜底。
+- **修复状态**：`25421da`（「导入器两项高危缺陷修复 + 回归锁定」）已在
+  `TextCodec.detectCharset` 末尾加「严格 UTF-8 → GB18030」兜底。
+  复测（同一探针）：`original-bytes-equal=true`；
+  页面按原编码（GB18030）写回，`page-gb-has-chinese=true`（标题与正文中文完整），
+  按 UTF-8 强行读当然会出现替换符——这是「按原编码写回」的预期，不是数据损坏。
+- 回归测试：本次在 `EncodingTest` 增加
+  `gb18030HtmlImportKeepsOriginalAndReadablePage`（断言 `original.*` 不变、
+  按正确编码页面中文完整、`verify()` 为空），已随 `25421da` 提交。
 
 ### 4.2 [完整性] manifest 没有每资源 SHA-256，`verify()` 检测不到同长度篡改
 
@@ -251,7 +260,7 @@ Remove-Item -Recurse -Force $runRoot   # 清理；失败时也建议保留一周
 
 - 现象：多个 agent 同时在本项目跑 `compileKotlin` 时，`build/classes/kotlin/main` 被反复清空/重写；
   期间 `run-tests.ps1` 出现大量 `initializationError(org.junit.runner.JUnitCommandLineParseResult)`，
-  总结果一度为 152 通过 / 31 失败；等待构建窗口后同一命令重跑为 **533 通过 / 0 失败**。
+  总结果一度为 152 通过 / 31 失败；等待构建窗口后同一命令重跑为 **536 通过 / 0 失败**（本任务范围 517/0）。
 - 影响：回归结果不可信、容易误报；不是应用数据风险。
 - 建议：团队约定构建串行化（共享一个 Gradle 锁/队列），或在独立 `buildDir` 中构建后再汇总。
 
@@ -259,13 +268,13 @@ Remove-Item -Recurse -Force $runRoot   # 清理；失败时也建议保留一周
 
 ## 5. 复现步骤
 
-### 5.1 跑本次新增 18 项
+### 5.1 跑本次新增 19 项
 
 ```powershell
 # 前提：compileKotlin compileTestKotlin 成功，build/classes 完整
 cd F:\Projects\逆向\kotlin
 & powershell -NoProfile -ExecutionPolicy Bypass -File run-tests.ps1
-# 关注输出中的 safety.* 9 行，合计 18
+# 关注输出中的 safety.* 9 行，合计 19
 ```
 
 ### 5.2 E2E 污染复现
@@ -278,11 +287,13 @@ java -cp $cp com.supermemo.tools.E2eVerify2 $c1 "$runRoot\work_same"   # 46/0（
 java -cp $cp com.supermemo.tools.E2eVerify2 $c2 "$runRoot\work_fresh"  # 47/0（due=10）
 ```
 
-### 5.3 GB18030 最小导入
+### 5.3 GB18030 最小导入（修复前后对照）
 
 ```powershell
 # 生成 GB18030、无 meta 的 HTML，调用 SourceLibraryImpl.importSource(file, SourceKind.HTML)
-# 检查 sources/<id>/original.html 与源文件相等、pages/ch1.html 是否含 U+FFFD
+# 修复前：pages/ch1.html 按 UTF-8 写出且含 U+FFFD（中文丢失）
+# 修复后（25421da）：pages/ch1.html 按原编码 GB18030 写回；按 GB18030 解码中文完整、无 U+FFFD
+# 两种情况下 sources/<id>/original.html 都必须与源文件逐字节相同
 ```
 
 ### 5.4 同长度资源篡改
@@ -321,7 +332,8 @@ KOTLIN_DATA_SAFETY.md         ← 本报告
 ```
 
 未修改：任何 `src/main/**`、`core/**`、`data/**`、`engine/**`、`ui/**`、`reader/**`、
-`build.gradle.kts`、`tools/E2eVerify*.kt`。未 `git commit`。
+`build.gradle.kts`、`tools/E2eVerify*.kt`。本 agent 未执行 `git commit`；仓库中
+`safety/**` 与 `EncodingTest` 的回归用例由 lead 在 `91c633a`/`25421da` 一并提交。
 
 测试安全约束：所有写盘测试只写 `%TEMP%\sm-safety-*` 下的唯一副本；`@AfterTest` 清理；
 每次复制前后校验母本；最终母本 SHA-256 = `ECEC7FAC6849A9FF...` 未变。
