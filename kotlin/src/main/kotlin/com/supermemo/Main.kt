@@ -61,7 +61,10 @@ private fun runChromiumShell() {
     argOpt("open")?.takeIf { it.isNotBlank() }?.let { controller.openCollection(it) }
     argOpt("slot")?.toIntOrNull()?.let { if (it > 0) controller.selectSlot(it) }
     controller.applyReaderBackend(com.supermemo.ui.ReaderBackendChoice.CHROMIUM)
-    com.supermemo.ui.AppShell.launch(controller)
+    // 诊断：--stress-switch=N 连续切换 N 次并校验（0 = 关闭）
+    val stress = argOpt("stress-switch")?.toIntOrNull() ?: 0
+    val rapid = argOpt("stress-rapid")?.toIntOrNull() ?: 0
+    com.supermemo.ui.AppShell.launch(controller, stressSwitch = stress, rapidSwitch = rapid)
 }
 
 /** 原 Compose 外壳（保留，作为降级与对照路径） */

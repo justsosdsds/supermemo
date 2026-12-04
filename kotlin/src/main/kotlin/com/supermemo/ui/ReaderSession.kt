@@ -53,6 +53,22 @@ internal class ReaderSession(
     /** 已请求但尚未加载完成的目标槽位（竞态判定用） */
     @Volatile private var pendingSlot = -1
 
+    // ── 压测/诊断用的可观测点 ──────────────────────────────────
+    /** 最近一次**成功加载完成**的槽位（0 = 还没有） */
+    @Volatile var lastLoadedSlot: Int = 0
+        private set
+
+    /** 加载完成次数（用于确认每次切换都真的走完了加载） */
+    @Volatile var loadedCount: Long = 0
+        private set
+
+    /** 加载失败/被竞态丢弃的次数 */
+    @Volatile var droppedCount: Long = 0
+        private set
+
+    /** CefBrowser 实例身份（压测用来确认**没有重建浏览器**） */
+    val browserIdentity: Int get() = System.identityHashCode(backend.browserOrNull())
+
     /** 本会话里打开的文档（槽位 → 临时文件） */
     private val docs = mutableMapOf<Int, String>()
 
@@ -116,8 +132,12 @@ internal class ReaderSession(
         Thread {
             val page = writeDoc(slot, html)
             SwingUtilities.invokeLater {
-                if (myGen != generation) return@invokeLater   // 已被更新的切换取代
+                if (myGen != generation) {
+                    droppedCount += 1          // 已被更新的切换取代（竞态保护生效）
+                    return@invokeLater
+                }
                 if (page == null) {
+                    droppedCount += 1
                     controller.readerStatusText = "元素 $slot 无正文"
                     return@invokeLater
                 }
@@ -243,6 +263,8 @@ internal class ReaderSession(
     fun onPageLoaded() {
         val slot = currentSlot
         if (slot <= 0) return
+        lastLoadedSlot = slot
+        loadedCount += 1
         val gen = generation
         applyHighlightsToPage(slot)
         restoreReadPoint(slot)

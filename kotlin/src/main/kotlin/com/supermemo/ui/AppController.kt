@@ -617,6 +617,12 @@ class AppController {
         }
     }
 
+    /** 读某个槽位的正文（不改变当前选中元素）—— 诊断/压测用来筛可读元素 */
+    fun bodyHtmlOf(slot: Int): String {
+        val r = reader ?: return ""
+        return runCatching { ServiceLocator.bodyHtml(r, slot) }.getOrDefault("")
+    }
+
     fun childrenOf(slot: Int): List<Int> {
         val r = reader ?: return emptyList()
         return childrenCache.getOrPut(slot) {

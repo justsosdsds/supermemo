@@ -62,7 +62,14 @@ object AppShell {
     private var readerBackendRef: JcefReaderBackend? = null
     private var readerSession: ReaderSession? = null
 
-    fun launch(controller: AppController) {
+    /** 启动参数：切换压测次数（0 = 关闭）。诊断用，不影响正常运行 */
+    private var stressSwitches = 0
+
+    /** 启动参数：快速切换压测次数（0 = 关闭） */
+    private var rapidSwitches = 0
+
+    fun launch(controller: AppController, stressSwitch: Int = 0, rapidSwitch: Int = 0) {
+        rapidSwitches = rapidSwitch
         SwingUtilities.invokeLater {
             val f = JFrame("SuperMemo · Kotlin 迁移版")
             frame = f
@@ -188,8 +195,167 @@ object AppShell {
                     shutdown(f)
                 }
             })
+
+            if (stressSwitch > 0) startSwitchStress(controller, stressSwitch)
+            if (rapidSwitches > 0) startRapidStress(controller, rapidSwitches)
         }
     }
+
+    /**
+     * 章节连续切换压测（诊断）。
+     *
+     * 每次切换都校验四件事：
+     *   1. 目标槽位**真的加载完成**（`lastLoadedSlot` 到位）—— 防白屏
+     *   2. 加载完成次数单调递增 —— 防「事件丢了但看起来正常」
+     *   3. `CefBrowser` 实例身份不变 —— 防每次切换重建引擎
+     *   4. `jcef_helper` 进程数稳定 —— 防泄漏
+     */
+    private fun startSwitchStress(controller: AppController, total: Int) {
+        Thread {
+            // 等 CEF 就绪
+            var guard = 0
+            while (readerSession == null && guard < 600) {
+                Thread.sleep(200); guard++
+            }
+            val sess = readerSession
+            if (sess == null) {
+                println("[STRESS] 阅读会话未就绪，放弃")
+                return@Thread
+            }
+
+            val slots = runCatching { collectSlots(controller) }.getOrDefault(emptyList())
+            if (slots.isEmpty()) {
+                println("[STRESS] 没找到可切换的元素")
+                return@Thread
+            }
+            println("[STRESS] 开始：$total 次切换，候选槽位 ${slots.size} 个 = $slots")
+
+            val browserId0 = sess.browserIdentity
+            var ok = 0
+            var timeout = 0
+            var lost = 0
+            val t0 = System.currentTimeMillis()
+
+            for (i in 0 until total) {
+                val slot = slots[i % slots.size]
+                val before = sess.loadedCount
+
+                SwingUtilities.invokeLater { runCatching { controller.selectSlot(slot, quiet = true) } }
+
+                // 等这次加载完成（最多 6 秒）
+                var waited = 0
+                while (waited < 6000) {
+                    if (sess.loadedCount > before && sess.lastLoadedSlot == slot) break
+                    Thread.sleep(25); waited += 25
+                }
+
+                if (sess.loadedCount > before && sess.lastLoadedSlot == slot) {
+                    ok++
+                } else if (sess.loadedCount > before) {
+                    lost++          // 完成了，但完成的是另一个槽位 → 内容错乱
+                    println("[STRESS] #${i + 1} 内容错乱：要 $slot 实际 ${sess.lastLoadedSlot}")
+                } else {
+                    timeout++
+                    println("[STRESS] #${i + 1} 超时：slot=$slot （可能白屏）")
+                }
+
+                if ((i + 1) % 25 == 0) {
+                    val helpers = countHelpers()
+                    println(
+                        "[STRESS] #${i + 1}/$total ok=$ok timeout=$timeout mismatch=$lost " +
+                            "browserSame=${sess.browserIdentity == browserId0} helpers=$helpers " +
+                            "elapsed=${(System.currentTimeMillis() - t0)}ms"
+                    )
+                }
+            }
+
+            val dt = System.currentTimeMillis() - t0
+            println(
+                "[STRESS] 完成 $total 次：成功=$ok 超时=$timeout 错乱=$lost " +
+                    "耗时=${dt}ms 平均=${dt / total}ms/次"
+            )
+            println("[STRESS] 浏览器实例未重建 = ${sess.browserIdentity == browserId0}")
+            println("[STRESS] 加载完成总次数 = ${sess.loadedCount} ｜ 竞态丢弃 = ${sess.droppedCount}")
+            println("[STRESS] jcef_helper 进程 = ${countHelpers()}（应恒定为 CEF 的固定几个）")
+            println("[STRESS] RESULT=" + if (ok == total && lost == 0) "PASS" else "FAIL")
+        }.apply { isDaemon = true; name = "switch-stress" }.start()
+    }
+
+    /**
+     * 快速切换压测：**不等加载完成**，连续发起 N 次切换（间隔 30 ms），
+     * 然后等稳定，检查最终显示的槽位是否等于**最后一次请求**的槽位。
+     *
+     * 这是竞态保护的核心验证：`ReaderSession.generation` 必须让旧页面
+     * 的异步加载结果被丢弃，而不是覆盖新页面。
+     */
+    private fun startRapidStress(controller: AppController, total: Int) {
+        Thread {
+            var guard = 0
+            while (readerSession == null && guard < 600) {
+                Thread.sleep(200); guard++
+            }
+            val sess = readerSession ?: run {
+                println("[RAPID] 阅读会话未就绪"); return@Thread
+            }
+            val slots = runCatching { collectSlots(controller) }.getOrDefault(emptyList())
+            if (slots.isEmpty()) { println("[RAPID] 无候选槽位"); return@Thread }
+
+            println("[RAPID] 开始：连续 ${total} 次快速切换（不等加载），候选 ${slots.size} 个")
+
+            var lastRequested = -1
+            for (i in 0 until total) {
+                val slot = slots[i % slots.size]
+                lastRequested = slot
+                SwingUtilities.invokeLater { runCatching { controller.selectSlot(slot, quiet = true) } }
+                Thread.sleep(30)          // 远小于加载耗时 → 必然产生竞态
+            }
+
+            // 等稳定（最多 8 秒）
+            var waited = 0
+            var prev = -1L
+            var stableFor = 0
+            while (waited < 8000) {
+                Thread.sleep(100); waited += 100
+                if (sess.loadedCount == prev) stableFor += 100 else stableFor = 0
+                prev = sess.loadedCount
+                if (stableFor >= 1200 && waited > 2000) break
+            }
+
+            val finalSlot = sess.lastLoadedSlot
+            println("[RAPID] 最后一次请求 = $lastRequested")
+            println("[RAPID] 最终实际显示 = $finalSlot")
+            println("[RAPID] 加载完成次数 = ${sess.loadedCount}（< $total 说明旧加载被正确丢弃）")
+            println("[RAPID] 竞态丢弃次数 = ${sess.droppedCount}")
+            println("[RAPID] RESULT=" + if (finalSlot == lastRequested) "PASS" else "FAIL(旧页面覆盖了新页面)")
+        }.apply { isDaemon = true; name = "rapid-stress" }.start()
+    }
+
+    private fun collectSlots(controller: AppController): List<Int> {
+        val out = LinkedHashSet<Int>()
+        val root = controller.rootSlot
+        if (root <= 0) return emptyList()
+        val stack = ArrayDeque<Int>()
+        stack.add(root)
+        var guard = 0
+        while (stack.isNotEmpty() && guard < 5000) {
+            guard++
+            val s = stack.removeFirst()
+            if (!out.add(s)) continue
+            runCatching { controller.childrenOf(s) }.getOrDefault(emptyList())
+                .filter { it > 0 }.forEach { stack.add(it) }
+        }
+        // 只保留**有正文**的槽位：没有正文的元素（如根节点、纯容器）
+        // switchTo 会正确地拒绝加载，压测里混进来会被误判成「内容错乱」。
+        return out.filter { slot ->
+            runCatching { controller.bodyHtmlOf(slot).isNotBlank() }.getOrDefault(false)
+        }
+    }
+
+    private fun countHelpers(): Int = runCatching {
+        ProcessHandle.allProcesses()
+            .filter { it.info().command().orElse("").contains("jcef_helper", ignoreCase = true) }
+            .count().toInt()
+    }.getOrDefault(-1)
 
     /** 中部区域：按后端类型装入 JCEF 或 Compose 阅读区 */
     private fun installCenter(controller: AppController, host: JPanel, f: JFrame) {
