@@ -48,12 +48,27 @@ fun main(args: Array<String>) {
     // ── 宿主选择 ──────────────────────────────────────────────
     // Chromium 后端必须用 JFrame 外壳（重量级 JCEF 组件无法放进 Compose 树），
     // Compose 后端仍走原来的 Compose Window。两条路共享同一个 AppController。
-    if (argOpt("reader") == "chromium") {
+    //
+    // 命令行 --reader 优先；没给就按**持久化偏好**决定
+    // （默认 CHROMIUM —— 高保真是主路径，Compose 是备用）。
+    val shell = argOpt("reader")?.lowercase() ?: readPersistedReaderBackend()
+    if (shell == "chromium") {
         runChromiumShell()
         return
     }
     runComposeShell()
 }
+
+/**
+ * 读持久化的阅读后端偏好（与 AppController.loadReaderBackend 同一个存储）。
+ * 为啥在 main() 里也要读：外壳要按后端二选一，而 AppController 在壳内部才创建。
+ */
+private fun readPersistedReaderBackend(): String = runCatching {
+    java.util.prefs.Preferences
+        .userNodeForPackage(Class.forName("com.supermemo.ui.AppController"))
+        .node("reader")
+        .get("backend", "CHROMIUM")
+}.getOrDefault("CHROMIUM").lowercase()
 
 /** A 方案：JFrame 外壳 + JCEF 阅读区 + ComposePanel 侧栏 */
 private fun runChromiumShell() {

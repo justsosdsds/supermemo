@@ -144,6 +144,31 @@
     if (e.shiftKey || e.key === 'a' || e.key === 'A') setTimeout(reportSelection, 10);
   }, true);
 
+  /* ── 快捷键 ───────────────────────────────────────────────────
+   * 为什么要在页面里监听：
+   *   JCEF 用的是**重量级原生子窗口**，键盘事件直接进 Chromium，
+   *   AWT 的 KeyboardFocusManager / KeyEventDispatcher **收不到**。
+   *   所以阅读区有焦点时必须由页面自己捕获并上报。
+   *
+   * 只拦应用级组合键，其它（Ctrl+C / Ctrl+A / 输入法…）原样放行。
+   * ───────────────────────────────────────────────────────────── */
+  document.addEventListener('keydown', function (e) {
+    if (!e.ctrlKey || e.altKey) return;
+    var code = e.keyCode || e.which;
+    var key = null;
+    if (e.shiftKey && code === 76) key = 'toggleBackend';        // Ctrl+Shift+L
+    else if (!e.shiftKey && code === 72) key = 'highlight';      // Ctrl+H
+    else if (!e.shiftKey && code === 69) key = 'extract';        // Ctrl+E
+    else if (e.shiftKey && code === 67) key = 'cloze';           // Ctrl+Shift+C
+    else if (code === 13) key = 'nextRepetition';                // Ctrl+Enter
+    else if (!e.shiftKey && code === 75) key = 'palette';        // Ctrl+K
+    if (key) {
+      e.preventDefault();
+      e.stopPropagation();
+      send({ kind: 'shortcut', key: key });
+    }
+  }, true);
+
   /* ── 高亮 ───────────────────────────────────────────────────── */
 
   function clearMarks() {

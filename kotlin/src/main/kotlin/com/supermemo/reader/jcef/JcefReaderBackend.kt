@@ -104,6 +104,16 @@ class JcefReaderBackend(
     /** 暴露浏览器实例给宿主做 JS 调用（**不要外泄到业务层**） */
     fun browserOrNull(): CefBrowser? = browser
 
+    /**
+     * 页面内捕获到应用级快捷键（Ctrl+H / Ctrl+E / Ctrl+Shift+L ...）。
+     *
+     * 为什么不由 AWT 的 KeyEventDispatcher 处理：
+     * JCEF 是重量级原生子窗口，键盘事件直接进 Chromium，
+     * KeyboardFocusManager 根本收不到（实测日志为空）。
+     * 所以阅读区有焦点时，由页内 JS 捕获后经这条桥上报。
+     */
+    @Volatile var onShortcut: ((String) -> Unit)? = null
+
     /** 选区被清空（用户点了别处 / 空选区） */
     @Volatile var onSelectionCleared: (() -> Unit)? = null
 
@@ -196,6 +206,13 @@ class JcefReaderBackend(
                         }
                         "reading" -> {
                             runCatching { parseReading(request) }.getOrNull()?.let { lastReading = it }
+                            callback?.success("ok")
+                            return true
+                        }
+                        "shortcut" -> {
+                            val k = Regex("\"key\"\\s*:\\s*\"([a-zA-Z]+)\"").find(request)
+                                ?.groupValues?.get(1)
+                            if (k != null) onShortcut?.invoke(k)
                             callback?.success("ok")
                             return true
                         }

@@ -3,9 +3,11 @@ package com.supermemo.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposePanel
@@ -389,14 +391,57 @@ object AppShell {
             .count().toInt()
     }.getOrDefault(-1)
 
+    /** 应用级快捷键的统一处理（AWT 分发器 与 页内桥 共用同一套语义） */
+    private fun dispatchShortcut(controller: AppController, f: JFrame, key: String) {
+        println("[SHORTCUT] " + key)
+        when (key) {
+            "highlight" -> controller.highlightSelection()
+            "extract" -> controller.extractSelection()
+            "cloze" -> controller.clozeSelection()
+            "nextRepetition" -> controller.nextRepetition()
+            "palette" -> controller.paletteVisible = true
+            "toggleBackend" -> {
+                val next = if (controller.readerBackend == ReaderBackendChoice.CHROMIUM)
+                    ReaderBackendChoice.COMPOSE else ReaderBackendChoice.CHROMIUM
+                controller.applyReaderBackend(next)
+                findCenterHost(f)?.let { host -> installCenter(controller, host, f) }
+            }
+        }
+    }
+
     /** 中部区域：按后端类型装入 JCEF 或 Compose 阅读区 */
     private fun installCenter(controller: AppController, host: JPanel, f: JFrame) {
+        // 切换前先把旧的阅读会话与监听拆干净，避免两份同时活着
+        // （否则切到 Compose 后 JCEF 的加载事件还会往状态栏写）
+        readerSession?.let { runCatching { it.shutdown() } }
+        readerSession = null
+        controller.onHighlightsChanged = null
+
         host.removeAll()
         when (controller.readerBackend) {
             ReaderBackendChoice.CHROMIUM -> {
+                // 若内核还活着并且拿到了组件，**直接复用**（同一个 CefBrowser），
+                // 不重建 —— 后端切换不该重走初始化。
+                val existing = readerBackendRef
+                val existingComp = existing?.hostComponent
+                if (existing != null && existingComp != null) {
+                    println("[SHELL] 复用已有 CEF 内核与浏览器")
+                    host.add(existingComp, BorderLayout.CENTER)
+                    host.revalidate()
+                    host.repaint()
+                    val sess = ReaderSession(controller, existing, f)
+                    readerSession = sess
+                    sess.start()
+                    return
+                }
+
                 val backend = JcefReaderBackend()
                 backend.onSelection = { sel -> controller.onBrowserSelection(sel) }
                 backend.onStatus = { ev -> SwingUtilities.invokeLater { applyReaderStatus(controller, f, ev) } }
+                // 页内快捷键（阅读区有焦点时 AWT 收不到按键，必须走这条）
+                backend.onShortcut = { key ->
+                    SwingUtilities.invokeLater { dispatchShortcut(controller, f, key) }
+                }
                 readerBackendRef = backend
 
                 // 先放一个占位，CEF 在后台初始化
@@ -431,8 +476,9 @@ object AppShell {
             }
 
             ReaderBackendChoice.COMPOSE -> {
-                readerBackendRef?.let { runCatching { it.dispose() } }
-                readerBackendRef = null
+                // **刻意不 dispose CEF**：切到 Compose 只是把 JCEF 组件从容器里摘掉，
+                // 内核保持存活 —— 切回来立刻可用，也不用重新走 310MB 的检查。
+                // 真正释放只发生在应用退出（shutdown）。
                 val cp = ComposePanel().apply {
                     setContent {
                         AppTheme(
@@ -512,6 +558,10 @@ object AppShell {
                 if (e.id != KeyEvent.KEY_PRESSED) return@addKeyEventDispatcher false
                 val ctrl = e.isControlDown
                 val shift = e.isShiftDown
+                // 诊断：Ctrl 或 Ctrl+Shift 组合都打一行，便于确认按键有没有到达分发器
+                if (ctrl && (shift || e.keyCode == KeyEvent.VK_L)) {
+                    println("[KEY] ctrl=$ctrl shift=$shift code=${e.keyCode} src=${e.source?.javaClass?.simpleName}")
+                }
                 val handled = when {
                     ctrl && e.keyCode == KeyEvent.VK_K -> { controller.paletteVisible = true; true }
                     ctrl && e.keyCode == KeyEvent.VK_COMMA -> { controller.settingsVisible = true; true }
@@ -597,15 +647,37 @@ private fun ReaderPlaceholder(controller: AppController) {
 /** Compose 后端的阅读区（保留原能力，作为降级路径） */
 @Composable
 private fun ComposeReaderRegion(controller: AppController) {
-    ReaderHost(
-        html = controller.bodyHtml,
-        modifier = Modifier.fillMaxSize(),
-        callbacks = rememberReaderCallbacks(controller),
-        slot = controller.currentSlot,
-        collectionRoot = controller.collectionPath,
-        writer = controller.writer,
-        title = controller.element?.title.orEmpty(),
-        subtitle = controller.collectionName,
-        backend = ReaderBackendChoice.COMPOSE
-    )
+    // 原文 Topic 的正文只是引用标记；Compose 读者看到的是标记 → 一片空白。
+    // 这里把标记解析成真正的原文页 HTML 再交给阅读器，
+    // 与 JCEF 后端显示同一份文本（偏移口径也因此一致）。
+    val displayHtml = remember(controller.bodyHtml, controller.collectionPath) {
+        val root = controller.collectionPath
+        if (root != null) {
+            com.supermemo.reader.SourceResolver.htmlOf(java.io.File(root), controller.bodyHtml)
+                ?: controller.bodyHtml
+        } else {
+            controller.bodyHtml
+        }
+    }
+
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+        ReaderHost(
+            html = displayHtml,
+            modifier = Modifier.fillMaxSize(),
+            callbacks = rememberReaderCallbacks(controller),
+            slot = controller.currentSlot,
+            collectionRoot = controller.collectionPath,
+            writer = controller.writer,
+            title = controller.element?.title.orEmpty(),
+            subtitle = controller.collectionName,
+            backend = ReaderBackendChoice.COMPOSE
+        )
+        // Compose 后端没有重量级组件遮挡，选区工具条可以直接浮在场景里
+        SelectionToolbar(
+            controller = controller,
+            modifier = Modifier
+                .align(androidx.compose.ui.Alignment.BottomCenter)
+                .padding(bottom = 12.dp)
+        )
+    }
 }

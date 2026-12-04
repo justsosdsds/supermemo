@@ -177,8 +177,11 @@ class AppController {
         java.util.prefs.Preferences.userNodeForPackage(AppController::class.java).node("reader")
 
     private fun loadReaderBackend(): ReaderBackendChoice = runCatching {
-        ReaderBackendChoice.valueOf(prefsReader().get("backend", ReaderBackendChoice.COMPOSE.name))
-    }.getOrDefault(ReaderBackendChoice.COMPOSE)
+        // 默认用 Chromium 高保真后端；Compose 渲染保留为备用（设置里或 Ctrl+Shift+L 切换）
+        ReaderBackendChoice.valueOf(
+            prefsReader().get("backend", ReaderBackendChoice.CHROMIUM.name)
+        )
+    }.getOrDefault(ReaderBackendChoice.CHROMIUM)
 
     /**
      * 当前 Item 走哪套记忆算法（持久化在 HKCU Preferences 的 fsrs 节点）。
