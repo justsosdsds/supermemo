@@ -277,6 +277,23 @@ internal class ReaderSession(
         }.apply { isDaemon = true; name = "reader-reapply" }.start()
     }
 
+    /**
+     * 加载任意本地 HTML（诊断/还原度对照用）。
+     * 不走槽位，直接让浏览器打开一个文件。
+     */
+    fun loadExternal(url: String) {
+        generation += 1
+        val myGen = generation
+        pendingSlot = -1
+        // 关键：把 currentSlot 同步成 controller 当前槽位，
+        // 否则槽位轮询线程会立刻判定「槽位变了」并切回来，外部页面根本显示不出来。
+        currentSlot = runCatching { controller.currentSlot }.getOrDefault(-1)
+        SwingUtilities.invokeLater {
+            if (myGen != generation) return@invokeLater
+            backend.load("external", url, null)
+        }
+    }
+
     /** 把该槽位已存的高亮画到页面上 */
     private fun applyHighlightsToPage(slot: Int) {
         val marks = runCatching { controller.highlightsOf(slot) }.getOrDefault(emptyList())

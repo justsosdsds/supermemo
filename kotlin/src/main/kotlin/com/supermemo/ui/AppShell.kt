@@ -73,6 +73,10 @@ object AppShell {
     /** 启动参数：增量阅读闭环端到端（0 = 关闭；>0 = 章节点） */
     private var e2eChapterSlot = 0
 
+    /** 启动参数：还原度批量截图目录（空 = 关闭） */
+    private var fidelityShotDir = ""
+    private var openDialog = ""
+
     /** 外壳是否还在跑（浮层监控线程的循环条件，不能用 frame.isDisplayable 判断） */
     @Volatile private var shellRunning = true
 
@@ -81,8 +85,10 @@ object AppShell {
         stressSwitch: Int = 0,
         rapidSwitch: Int = 0,
         e2eReadingSlot: Int = 0,
-        openDialog: String = ""
+        openDialog: String = "",
+        fidelityShots: String = ""
     ) {
+        fidelityShotDir = fidelityShots
         rapidSwitches = rapidSwitch
         e2eChapterSlot = e2eReadingSlot
         shellRunning = true
@@ -215,6 +221,10 @@ object AppShell {
             if (stressSwitch > 0) startSwitchStress(controller, stressSwitch)
             if (rapidSwitches > 0) startRapidStress(controller, rapidSwitches)
             if (e2eChapterSlot > 0) startReadingE2e(controller, e2eChapterSlot)
+            if (fidelityShotDir.isNotBlank()) {
+                val outDir = System.getProperty("sm19.fidelityOut") ?: "C:\\sm19probe\\shots_fidelity"
+                startFidelityShots(controller, f, outDir)
+            }
             // 诊断：启动后直接打开某个浮层，便于截图核验（notes / highlights）
             if (openDialog.isNotBlank()) {
                 Thread {
@@ -380,6 +390,73 @@ object AppShell {
                 }
             println("[E2E] 完成 ok=" + ok)
         }.apply { isDaemon = true; name = "reading-e2e" }.start()
+    }
+
+    /**
+     * 还原度批量截图：把目录下（递归）的 xhtml/html 依次加载进阅读区，
+     * 每张等渲染稳定后用 `java.awt.Robot` 截当前窗口，存到 `outDir`。
+     *
+     * 诊断用，不参与产品功能。
+     */
+    private fun startFidelityShots(controller: AppController, f: JFrame, outDir: String) {
+        Thread {
+            var guard = 0
+            while (readerSession == null && guard < 600) { Thread.sleep(200); guard++ }
+            val sess = readerSession ?: run {
+                println("[FIDELITY] 阅读会话未就绪"); return@Thread
+            }
+            Thread.sleep(3000)
+
+            val pages = walkPages(File(fidelityShotDir))
+            val root = File(outDir)
+            root.mkdirs()
+            println("[FIDELITY] 找到 " + pages.size + " 个页面")
+
+            val robot = runCatching { java.awt.Robot() }.getOrNull()
+            if (robot == null) { println("[FIDELITY] Robot 不可用"); return@Thread }
+
+            var i = 0
+            for (p in pages) {
+                i++
+                val name = p.nameWithoutExtension.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                // 不同书的章节页同名（都是 pages/ch1.xhtml），必须带源 ID 才不互相覆盖
+                val parent = p.parentFile?.parentFile?.name
+                    ?.replace(Regex("[^A-Za-z0-9_-]"), "_") ?: "x"
+                println("[FIDELITY] (" + i + "/" + pages.size + ") " + p.name)
+                sess.loadExternal("file:///" + p.absolutePath.replace('\\', '/'))
+                Thread.sleep(2600)   // 等渲染 + 图片/字体
+                SwingUtilities.invokeLater {
+                    runCatching {
+                        val loc = f.locationOnScreen
+                        val rect = java.awt.Rectangle(
+                            loc.x + 276 + 2, loc.y + 96 + 2,
+                            (f.width - 276 - 340 - 6).coerceAtLeast(200),
+                            (f.height - 96 - 34 - 6).coerceAtLeast(200)
+                        )
+                        val img = robot.createScreenCapture(rect)
+                        javax.imageio.ImageIO.write(
+                            img, "png", File(root, "$parent" + "__" + name + ".png")
+                        )
+                    }.onFailure { e -> println("[FIDELITY] 截图失败: " + e.message) }
+                }
+                Thread.sleep(700)
+            }
+            println("[FIDELITY] 完成，输出目录: " + root.absolutePath)
+        }.apply { isDaemon = true; name = "fidelity-shot" }.start()
+    }
+
+    private fun walkPages(dir: File): List<File> {
+        val out = ArrayList<File>()
+        fun walk(d: File) {
+            val kids = d.listFiles() ?: return
+            for (k in kids) {
+                if (k.isDirectory) walk(k)
+                else if (k.name.endsWith(".xhtml", true) || k.name.endsWith(".html", true)) out.add(k)
+            }
+        }
+        walk(dir)
+        out.sortBy { it.absolutePath }
+        return out
     }
 
     private fun collectSlots(controller: AppController): List<Int> {
