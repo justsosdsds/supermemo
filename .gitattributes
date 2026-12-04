@@ -1,0 +1,32 @@
+# ===================================================================
+#  Git 属性
+# ===================================================================
+#  默认让 git 自动判断文本文件并正常化换行。
+* text=auto
+
+# ── 测试语料：按二进制处理，**禁止任何 EOL 转换** ─────────────────
+#  原因：testdata/corpus/corpus_manifest.json 记录了每个文档的
+#        确切字节数与 SHA-256；一旦 git 把 LF 转成 CRLF，
+#        字节数变化 → CorpusFidelityTest 会在干净克隆上失败。
+#        实测：09_mathjax_latex.html 1259 B（LF）→ 1283 B（CRLF）。
+testdata/** -text
+
+# ── 二进制资产 ────────────────────────────────────────────────────
+*.zip    binary
+*.7z     binary
+*.png    binary
+*.ico    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.ttf    binary
+*.otf    binary
+*.woff   binary
+*.woff2  binary
+*.dll    binary
+*.exe    binary
+*.msi    binary
+*.dat    binary
+
+# ── PowerShell 脚本：必须是 CRLF 才不会在 5.1 下出问题 ────────────
+*.ps1    text eol=crlf
