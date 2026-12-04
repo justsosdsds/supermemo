@@ -141,3 +141,8 @@ kotlin/j_build.gradle
 # 分发产物（91MB 二进制，不进仓库；用 gradle packageMsi 重建）
 dist/
 
+
+# JVM 崩溃日志
+hs_err_pid*.log
+replay_pid*.log
+

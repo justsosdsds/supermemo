@@ -125,13 +125,27 @@ fun TreeContextMenu(
                 onHoverItem = { index ->
                     if (index >= 0 && items.getOrNull(index)?.hasSubmenu == true) {
                         openIndex = index
-                        // 行高固定 25dp；分隔线 + 7dp；卡片上下 padding 各 4dp。
-                        // 用确定值，不测量 localToRoot —— Popup 内容根在独立图层里，
-                        // localToRoot 会拿到主窗口坐标，导致子菜单往下漂一整行。
+                        // 子菜单 Y = 卡片上内边距 + 前面所有项的实际高度之和。
+                        //
+                        // ⚠ 2026-12-04 修 bug（用户截图反馈「子菜单位置偏移」）：
+                        //   分隔符在 items 里是**独立的空标签项** `ContextMenuItem("", separatorBefore=true)`，
+                        //   `MenuColumn` 渲染时画完 7dp 的分隔线就 `return@forEachIndexed` **不占 25dp 行**。
+                        //   而原来这里对每一项都 `top += 25.dp`，把分隔符也当成整行，
+                        //   于是每个分隔符多算 25dp —— Tools 前面有 4 个分隔符，就下漂了 100dp。
+                        //
+                        //   现在按渲染的真实高度算：
+                        //     纯分隔项（空标签 + separatorBefore） → 只有 7dp
+                        //     普通项                              → 25dp（若带 separatorBefore 再加 7dp）
                         var top = 4.dp
                         for (i in 0 until index) {
-                            top += 25.dp
-                            if (items[i].separatorBefore) top += 7.dp
+                            val it = items[i]
+                            val pureSeparator = it.label.isEmpty() && it.separatorBefore
+                            if (pureSeparator) {
+                                top += 7.dp
+                            } else {
+                                top += 25.dp
+                                if (it.separatorBefore) top += 7.dp
+                            }
                         }
                         openTop = top
                     } else if (index >= 0) {
