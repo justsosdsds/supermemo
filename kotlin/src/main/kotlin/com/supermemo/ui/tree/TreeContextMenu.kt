@@ -108,6 +108,8 @@ fun TreeContextMenu(
     x: Int,
     y: Int,
     items: List<ContextMenuItem>,
+    /** 可用宽度上限（dp）。宿主面板拖窄时菜单按它收敛，避免被面板边界裁掉。 */
+    maxWidthDp: Float = 238f,
     onDismiss: () -> Unit
 ) {
     // ── 为什么改成「单列 + 点击下钻」而不是「右侧第二列」 ──────────────
@@ -130,7 +132,7 @@ fun TreeContextMenu(
         MenuColumn(
             items = current,
             showBack = stack.isNotEmpty(),
-            modifier = Modifier.width(238.dp).menuCard(),
+            modifier = Modifier.width(maxWidthDp.coerceIn(120f, 238f).dp).menuCard(),
             onHoverItem = { },
             onBack = { stack = stack.dropLast(1) },
             onActivate = { item ->

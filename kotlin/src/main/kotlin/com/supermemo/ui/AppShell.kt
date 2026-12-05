@@ -786,19 +786,19 @@ object AppShell {
                     println("[KEY] ctrl=$ctrl shift=$shift code=${e.keyCode} src=${e.source?.javaClass?.simpleName}")
                 }
                 val handled = when {
-                    ctrl && e.keyCode == KeyEvent.VK_K -> { controller.paletteVisible = true; true }
-                    ctrl && e.keyCode == KeyEvent.VK_COMMA -> { controller.settingsVisible = true; true }
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_K -> { controller.paletteVisible = true; true }
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_COMMA -> { controller.settingsVisible = true; true }
                     // ── 阅读/学习快捷键（与原文语义对齐）──
                     // 章节导航：Ctrl+PageUp / Ctrl+PageDown
-                    ctrl && e.keyCode == KeyEvent.VK_PAGE_UP -> { controller.prevChapter(); true }
-                    ctrl && e.keyCode == KeyEvent.VK_PAGE_DOWN -> { controller.nextChapter(); true }
-                    ctrl && e.keyCode == KeyEvent.VK_H -> { controller.highlightSelection(); true }
-                    ctrl && e.keyCode == KeyEvent.VK_E -> { controller.extractSelection(); true }
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_PAGE_UP -> { controller.prevChapter(); true }
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_PAGE_DOWN -> { controller.nextChapter(); true }
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_H -> { controller.highlightSelection(); true }
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_E -> { controller.extractSelection(); true }
                     // Ctrl+Shift+O：跳回摘录的原文位置
                     ctrl && shift && e.keyCode == KeyEvent.VK_O -> { controller.jumpToSourceOrigin(); true }
                     ctrl && shift && e.keyCode == KeyEvent.VK_C -> { controller.clozeSelection(); true }
                     // Next repetition：Ctrl+Enter（学习队列推进）
-                    ctrl && e.keyCode == KeyEvent.VK_ENTER -> { controller.nextRepetition(); true }
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_ENTER -> { controller.nextRepetition(); true }
                     ctrl && shift && e.keyCode == KeyEvent.VK_L -> {
                         controller.applyReaderBackend(
                             if (controller.readerBackend == ReaderBackendChoice.CHROMIUM)

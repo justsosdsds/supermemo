@@ -87,6 +87,8 @@ import com.supermemo.core.ExportRequest
 import com.supermemo.core.RegistryFamily
 import com.supermemo.engine.Exporter
 import com.supermemo.engine.CollectionStore
+import com.supermemo.ui.dialogs.AppDialogWindow
+import com.supermemo.ui.dialogs.DialogCard
 import com.supermemo.engine.TreeOps
 import com.supermemo.ui.browser.FindDialog
 import com.supermemo.ui.concept.ConceptMapPanel
@@ -767,6 +769,12 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
             ContextMenuItem("", separatorBefore = true),
             ContextMenuItem("Learn", shortcut = "Ctrl+L") { startBranchAction(BranchPrompt.LEARN, slot) },
             ContextMenuItem("Dismiss", shortcut = "Ctrl+D") { startBranchAction(BranchPrompt.DISMISS, slot) },
+            // 历史记录之前**只有 Ctrl+Shift+H** 一个入口，而 Ctrl+Shift 在中文 Windows 上
+            // 常被输入法当成切换热键吞掉（实测：按键连 AWT 分发器都到不了）。
+            // 补一个菜单入口，保证不依赖那个组合键也能打开。
+            ContextMenuItem("Repetition history…", shortcut = "Ctrl+Shift+H") {
+                historyTarget = slot
+            },
             searchMenu,
             ContextMenuItem("", separatorBefore = true),
             conceptMenu,
@@ -910,9 +918,17 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
     //  界面
     // ══════════════════════════════════════════════════════════════
 
+    // 面板实际宽度（dp）—— 右键菜单要按它收敛宽度，否则面板拖窄时菜单会被裁
+    var panelWidthDp by remember { mutableStateOf(276f) }
+
     Column(
         modifier
             .fillMaxHeight()
+            .onGloballyPositioned { c ->
+                runCatching {
+                    panelWidthDp = c.size.width / density.density
+                }
+            }
             .focusRequester(panelFocus)
             .focusable()
             .onPreviewKeyEvent { handleKey(it) }
@@ -1006,262 +1022,250 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
             x = state.x,
             y = state.y,
             items = buildMenu(state.slot),
+            // 菜单宽度 = min(238dp, 面板宽 - 8dp)，面板拖到 180px 也不会被裁
+            maxWidthDp = (panelWidthDp - 8f).coerceAtLeast(120f),
             onDismiss = { menu = null }
         )
     }
 
-    // ── 文本输入（Rename / Insert sibling / Name node / Subset / Move / Font）──
-    prompt?.let { p ->
-        var text by remember(p) { mutableStateOf(p.initial) }
-        AlertDialog(
-            onDismissRequest = { prompt = null },
-            title = { Text(p.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
-            text = {
-                Column {
-                    Text(p.hint, fontSize = 11.5.sp, color = AppTheme.colors.textSecondary)
-                    Spacer(Modifier.height(Sp.s))
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
-                        colors = TextFieldDefaults.outlinedTextFieldColors(
-                            focusedBorderColor = AppTheme.colors.primary,
-                            unfocusedBorderColor = AppTheme.colors.border
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val v = text
-                    prompt = null
-                    p.onConfirm(v)
-                }) { Text(p.confirmLabel, color = AppTheme.colors.primary) }
-            },
-            dismissButton = {
-                TextButton(onClick = { prompt = null }) { Text("取消", color = AppTheme.colors.textSecondary) }
-            },
-            backgroundColor = AppTheme.colors.surface,
-            contentColor = AppTheme.colors.textPrimary
-        )
-    }
-
-    // ── Delete 二次确认 ──
-    deleteTarget?.let { slot ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("退役（可恢复）", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
-            text = {
-                Text(
-                    "把槽位 $slot 及其子树标记为退役？\n\n" +
-                        "数据安全：元素会被标记为退役（+1=2），不会物理删除；" +
-                        "可在浏览器里找回（Dismiss 同一口径）。",
-                    fontSize = 12.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val targets = controller.selectedSlots.ifEmpty { setOf(slot) }
-                    deleteTarget = null
-                    retireMany(targets)
-                }) { Text("标记退役（${controller.selectedSlots.ifEmpty { setOf(slot) }.size} 项）", color = AppTheme.colors.danger) }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("取消", color = AppTheme.colors.textSecondary) }
-            },
-            backgroundColor = AppTheme.colors.surface,
-            contentColor = AppTheme.colors.textPrimary
-        )
-    }
-
-    // ── 彻底删除二次确认 ──
-    purgeTarget?.let { slot ->
-        val branchCount = remember(slot) { controller.branchSlotsOf(slot).size }
-        AlertDialog(
-            onDismissRequest = { purgeTarget = null },
-            title = { Text("彻底删除（不可恢复）", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
-            text = {
-                Text(
-                    "将**物理删除**槽位 $slot 及其 ${branchCount - 1} 个子元素，共 $branchCount 个。\n\n" +
-                        "· contents.dat：从父链摘下，行标为死行\n" +
-                        "· ElementInfo.dat：槽位置空（titleTextId=-1, state=3）\n" +
-                        "· priority.sub：从学习队列移除\n\n" +
-                        "⚠ 这一步**不能撤销**。只想让它不再出现的话，用「退役」就够了。",
-                    fontSize = 12.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    purgeTarget = null
-                    mutate("彻底删除") {
-                        val n = it.purge(slot, wholeBranch = true)
-                        "已物理删除 $n 个元素（不可恢复）"
+    AppDialogWindow(
+        visible = prompt != null,
+        title = prompt?.title ?: "输入",
+        width = 640, height = 340,
+        themeMode = controller.settings.theme,
+        uiFont = controller.settings.uiFont,
+        fontScale = controller.settings.uiFontScale,
+        onCloseRequest = { prompt = null }
+    ) {
+        // ── 文本输入（Rename / Insert sibling / Name node / Subset / Move / Font）──
+        prompt?.let { p ->
+            var text by remember(p) { mutableStateOf(p.initial) }
+            DialogCard(
+                onDismissRequest = { prompt = null },
+                title = { Text(p.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
+                text = {
+                    Column {
+                        Text(p.hint, fontSize = 11.5.sp, color = AppTheme.colors.textSecondary)
+                        Spacer(Modifier.height(Sp.s))
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { text = it },
+                            singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
+                            colors = TextFieldDefaults.outlinedTextFieldColors(
+                                focusedBorderColor = AppTheme.colors.primary,
+                                unfocusedBorderColor = AppTheme.colors.border
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
-                    controller.clearMultiSelection()
-                }) { Text("确认彻底删除", color = AppTheme.colors.danger) }
-            },
-            dismissButton = {
-                TextButton(onClick = { purgeTarget = null }) { Text("取消", color = AppTheme.colors.textSecondary) }
-            },
-            backgroundColor = AppTheme.colors.surface,
-            contentColor = AppTheme.colors.textPrimary
-        )
-    }
-
-    // ── Learn / Dismiss 分支级确认 ──
-    branchPrompt?.let { bp ->
-        AlertDialog(
-            onDismissRequest = { branchPrompt = null },
-            title = {
-                Text(
-                    if (bp.action == BranchPrompt.LEARN) "Learn · 分支级" else "Dismiss · 分支级",
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp
-                )
-            },
-            text = {
-                Text(
-                    "选中元素有子树（共 ${bp.count} 个元素）。\n\n" +
-                        "只处理这个元素，还是整个分支？",
-                    fontSize = 12.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    branchPrompt = null
-                    executeBranchAction(bp.action, bp.slot, wholeBranch = false)
-                }) { Text("只处理这个", color = AppTheme.colors.primary) }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    branchPrompt = null
-                    executeBranchAction(bp.action, bp.slot, wholeBranch = true)
-                }) { Text("整个分支", color = AppTheme.colors.warning) }
-            },
-            backgroundColor = AppTheme.colors.surface,
-            contentColor = AppTheme.colors.textPrimary
-        )
-    }
-
-    // ── New → Add child：类型选择（原版取工具栏当前类型；这里让用户选）──
-    addChild?.let { ac ->
-        AlertDialog(
-            onDismissRequest = { addChild = null },
-            title = { Text("Add child · 类型", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
-            text = {
-                Column {
-                    Text("在槽位 ${ac.parent} 下新建子元素：", fontSize = 12.sp)
-                    Spacer(Modifier.height(Sp.s))
-                    listOf(
-                        "Topic" to ElementType.TOPIC,
-                        "Item" to ElementType.ITEM,
-                        "Task" to ElementType.TASK,
-                        "Concept" to ElementType.CONCEPT
-                    ).forEach { (label, type) ->
-                        TextButton(onClick = {
-                            addChild = null
-                            val ns = ops()?.createChild(ac.parent, type, "New ${label.lowercase()}")
-                            if (ns != null) {
-                                controller.refreshCollection()
-                                controller.selectSlot(ns, quiet = true)
-                                noteOk("Add child → $label：槽位 $ns")
-                            } else noteWarn("Add child 失败")
-                        }) { Text("$label（type=$type）", fontSize = 12.sp, color = AppTheme.colors.primary) }
-                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val v = text
+                        prompt = null
+                        p.onConfirm(v)
+                    }) { Text(p.confirmLabel, color = AppTheme.colors.primary) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { prompt = null }) { Text("取消", color = AppTheme.colors.textSecondary) }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { addChild = null }) { Text("取消", color = AppTheme.colors.textSecondary) }
-            },
-            backgroundColor = AppTheme.colors.surface,
-            contentColor = AppTheme.colors.textPrimary
-        )
-    }
-
-    // ── Repetition history ──
-    historyTarget?.let { slot ->
-        val history = remember(slot, controller.statsStore, controller.revision) {
-            runCatching { controller.statsStore?.historyOf(slot) ?: emptyList() }.getOrDefault(emptyList())
+            )
         }
-        AlertDialog(
-            onDismissRequest = { historyTarget = null },
-            title = { Text("Repetition history · 槽位 $slot", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
-            text = {
-                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-                    if (history.isEmpty()) {
-                        Text("没有历史记录（或统计服务未接入）", fontSize = 12.sp, color = AppTheme.colors.textDisabled)
-                    } else {
-                        for (h in history) {
+    }
+
+    AppDialogWindow(
+        visible = branchPrompt != null,
+        title = branchPrompt?.let { if (it.action == BranchPrompt.LEARN) "Learn · 分支级" else "Dismiss · 分支级" } ?: "确认",
+        width = 640, height = 330,
+        themeMode = controller.settings.theme,
+        uiFont = controller.settings.uiFont,
+        fontScale = controller.settings.uiFontScale,
+        onCloseRequest = { branchPrompt = null }
+    ) {
+        // ── Learn / Dismiss 分支级确认 ──
+        branchPrompt?.let { bp ->
+            DialogCard(
+                onDismissRequest = { branchPrompt = null },
+                title = {
+                    Text(
+                        if (bp.action == BranchPrompt.LEARN) "Learn · 分支级" else "Dismiss · 分支级",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp
+                    )
+                },
+                text = {
+                    Text(
+                        "选中元素有子树（共 ${bp.count} 个元素）。\n\n" +
+                            "只处理这个元素，还是整个分支？",
+                        fontSize = 12.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        branchPrompt = null
+                        executeBranchAction(bp.action, bp.slot, wholeBranch = false)
+                    }) { Text("只处理这个", color = AppTheme.colors.primary) }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        branchPrompt = null
+                        executeBranchAction(bp.action, bp.slot, wholeBranch = true)
+                    }) { Text("整个分支", color = AppTheme.colors.warning) }
+                }
+            )
+        }
+    }
+
+    AppDialogWindow(
+        visible = addChild != null,
+        title = "Add child · 类型",
+        width = 600, height = 460,
+        themeMode = controller.settings.theme,
+        uiFont = controller.settings.uiFont,
+        fontScale = controller.settings.uiFontScale,
+        onCloseRequest = { addChild = null }
+    ) {
+        // ── New → Add child：类型选择（原版取工具栏当前类型；这里让用户选）──
+        addChild?.let { ac ->
+            DialogCard(
+                onDismissRequest = { addChild = null },
+                title = { Text("Add child · 类型", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
+                text = {
+                    Column {
+                        Text("在槽位 ${ac.parent} 下新建子元素：", fontSize = 12.sp)
+                        Spacer(Modifier.height(Sp.s))
+                        listOf(
+                            "Topic" to ElementType.TOPIC,
+                            "Item" to ElementType.ITEM,
+                            "Task" to ElementType.TASK,
+                            "Concept" to ElementType.CONCEPT
+                        ).forEach { (label, type) ->
+                            TextButton(onClick = {
+                                addChild = null
+                                val ns = ops()?.createChild(ac.parent, type, "New ${label.lowercase()}")
+                                if (ns != null) {
+                                    controller.refreshCollection()
+                                    controller.selectSlot(ns, quiet = true)
+                                    noteOk("Add child → $label：槽位 $ns")
+                                } else noteWarn("Add child 失败")
+                            }) { Text("$label（type=$type）", fontSize = 12.sp, color = AppTheme.colors.primary) }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { addChild = null }) { Text("取消", color = AppTheme.colors.textSecondary) }
+                }
+            )
+        }
+    }
+
+    AppDialogWindow(
+        visible = historyTarget != null,
+        title = historyTarget?.let { "Repetition history · 槽位 $it" } ?: "Repetition history",
+        width = 760, height = 580,
+        themeMode = controller.settings.theme,
+        uiFont = controller.settings.uiFont,
+        fontScale = controller.settings.uiFontScale,
+        onCloseRequest = { historyTarget = null }
+    ) {
+        // ── Repetition history ──
+        historyTarget?.let { slot ->
+            val history = remember(slot, controller.statsStore, controller.revision) {
+                runCatching { controller.statsStore?.historyOf(slot) ?: emptyList() }.getOrDefault(emptyList())
+            }
+            DialogCard(
+                onDismissRequest = { historyTarget = null },
+                title = { Text("Repetition history · 槽位 $slot", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
+                text = {
+                    Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                        if (history.isEmpty()) {
+                            Text("没有历史记录（或统计服务未接入）", fontSize = 12.sp, color = AppTheme.colors.textDisabled)
+                        } else {
+                            for (h in history) {
+                                Text(
+                                    "#${h.row}  ${h.whenDate}  reps=${h.reps}  lapses=${h.lapses}  " +
+                                        "grade=${h.grade}  newInterval=${h.newIntervalMs}ms",
+                                    fontSize = 11.sp,
+                                    color = AppTheme.colors.textPrimary
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { historyTarget = null }) { Text("关闭", color = AppTheme.colors.primary) }
+                }
+            )
+        }
+    }
+
+    AppDialogWindow(
+        visible = browse != null,
+        title = browse?.title ?: "浏览",
+        width = 760, height = 620,
+        themeMode = controller.settings.theme,
+        uiFont = controller.settings.uiFont,
+        fontScale = controller.settings.uiFontScale,
+        onCloseRequest = { browse = null }
+    ) {
+        // ── View → Branch / Descendants / Selection / Children ──
+        browse?.let { b ->
+            DialogCard(
+                onDismissRequest = { browse = null },
+                title = { Text(b.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
+                text = {
+                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                        Text("${b.slots.size} 个元素（点击跳到树里）", fontSize = 11.sp, color = AppTheme.colors.textDisabled)
+                        Spacer(Modifier.height(Sp.xs))
+                        for (s in b.slots) {
+                            val v = controller.elementOf(s)
                             Text(
-                                "#${h.row}  ${h.whenDate}  reps=${h.reps}  lapses=${h.lapses}  " +
-                                    "grade=${h.grade}  newInterval=${h.newIntervalMs}ms",
-                                fontSize = 11.sp,
-                                color = AppTheme.colors.textPrimary
+                                "[$s] ${v?.let { AppController.typeName(it.type) } ?: "?"} · " +
+                                    controller.titleOf(s).ifBlank { "（无标题）" },
+                                fontSize = 12.sp,
+                                color = AppTheme.colors.textPrimary,
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    browse = null
+                                    revealSlot(s)
+                                }.padding(vertical = 2.dp)
                             )
                         }
                     }
+                },
+                confirmButton = {
+                    TextButton(onClick = { browse = null }) { Text("关闭", color = AppTheme.colors.primary) }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { historyTarget = null }) { Text("关闭", color = AppTheme.colors.primary) }
-            },
-            backgroundColor = AppTheme.colors.surface,
-            contentColor = AppTheme.colors.textPrimary
-        )
+            )
+        }
     }
 
-    // ── View → Branch / Descendants / Selection / Children ──
-    browse?.let { b ->
-        AlertDialog(
-            onDismissRequest = { browse = null },
-            title = { Text(b.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text("${b.slots.size} 个元素（点击跳到树里）", fontSize = 11.sp, color = AppTheme.colors.textDisabled)
-                    Spacer(Modifier.height(Sp.xs))
-                    for (s in b.slots) {
-                        val v = controller.elementOf(s)
-                        Text(
-                            "[$s] ${v?.let { AppController.typeName(it.type) } ?: "?"} · " +
-                                controller.titleOf(s).ifBlank { "（无标题）" },
-                            fontSize = 12.sp,
-                            color = AppTheme.colors.textPrimary,
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                browse = null
-                                revealSlot(s)
-                            }.padding(vertical = 2.dp)
-                        )
-                    }
+    AppDialogWindow(
+        visible = info != null,
+        title = info?.title ?: "说明",
+        width = 680, height = 380,
+        themeMode = controller.settings.theme,
+        uiFont = controller.settings.uiFont,
+        fontScale = controller.settings.uiFontScale,
+        onCloseRequest = { info = null }
+    ) {
+        // ── 只读说明（Set hook / Transfer / 未实现项）──
+        info?.let { i ->
+            DialogCard(
+                onDismissRequest = { info = null },
+                title = { Text(i.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
+                text = {
+                    Text(
+                        i.body,
+                        fontSize = 12.sp,
+                        color = AppTheme.colors.textPrimary
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { info = null }) { Text("知道了", color = AppTheme.colors.primary) }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { browse = null }) { Text("关闭", color = AppTheme.colors.primary) }
-            },
-            backgroundColor = AppTheme.colors.surface,
-            contentColor = AppTheme.colors.textPrimary
-        )
-    }
-
-    // ── 只读说明（Set hook / Transfer / 未实现项）──
-    info?.let { i ->
-        AlertDialog(
-            onDismissRequest = { info = null },
-            title = { Text(i.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
-            text = {
-                Text(
-                    i.body,
-                    fontSize = 12.sp,
-                    color = AppTheme.colors.textPrimary
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { info = null }) { Text("知道了", color = AppTheme.colors.primary) }
-            },
-            backgroundColor = AppTheme.colors.surface,
-            contentColor = AppTheme.colors.textPrimary
-        )
+            )
+        }
     }
 
     // ── Find（复用 ui/browser/FindDialog.kt，只读引用）──
