@@ -880,6 +880,64 @@ evision 的 setter 是 private，
     }
 
     // ══════════════════════════════════════════════════════════
+    //  页面缩放
+    // ══════════════════════════════════════════════════════════
+    //
+    //  缩放的是**阅读页面**（JCEF 里的 Chromium 原生缩放），
+    //  不是应用 UI。UI 字号另有 设置 → 界面字体缩放（settings.uiFontScale）。
+    //
+    //  用固定的档位而不是连续值：缩放是给「看清楚一点 / 一屏多看点」用的，
+    //  连续值很容易停在 113% 这种没意义的位置。
+
+    /**
+     * **整体缩放**倍率（1.0 = 100%）。
+     *
+     * 缩放的是整个应用窗口：工具栏、知识树、右栏属性、阅读区、状态栏一起等比放大。
+     *  · Compose 面板：覆盖 LocalDensity（见 AppZoomScope）
+     *  · JCEF 阅读区：Chromium 原生 setZoomLevel
+     *  · Swing 菜单栏：字号跟着放大
+     *
+     * 与「设置 → 界面字体缩放」的区别：那个只改字号、不改布局；
+     * 这个连间距/图标/面板宽度一起缩放，等价于浏览器对整个页面按 Ctrl+/-。
+     */
+    var appZoom by mutableStateOf(UiPrefs.loadPageZoom())
+        private set
+
+    /** 可选档位 */
+    private val zoomSteps = listOf(0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)
+
+    /** 缩放上限（整体缩放太大时布局会挤坏，2.0 已经够用） */
+    private val minZoom = zoomSteps.first()
+    private val maxZoom = zoomSteps.last()
+
+    /** 放大一档 */
+    fun zoomIn() {
+        val next = zoomSteps.firstOrNull { it > appZoom + 1e-6 } ?: maxZoom
+        applyAppZoom(next)
+    }
+
+    /** 缩小一档 */
+    fun zoomOut() {
+        val next = zoomSteps.lastOrNull { it < appZoom - 1e-6 } ?: minZoom
+        applyAppZoom(next)
+    }
+
+    /** 恢复到 100% */
+    fun resetAppZoom() = applyAppZoom(1.0)
+
+    /** 直接设成某个倍率（夹到合法区间并落盘） */
+    fun applyAppZoom(factor: Double) {
+        val f = factor.coerceIn(minZoom, maxZoom)
+        appZoom = f
+        runCatching { UiPrefs.savePageZoom(f) }
+        setStatus("整体缩放 " + (f * 100).toInt() + "%")
+        onAppZoomChanged?.invoke(f)
+    }
+
+    /** 阅读区挂上来的回调：倍率变了就同步应用到 JCEF 页面 */
+    var onAppZoomChanged: ((Double) -> Unit)? = null
+
+    // ══════════════════════════════════════════════════════════
     //  知识树多选
     // ══════════════════════════════════════════════════════════
     //

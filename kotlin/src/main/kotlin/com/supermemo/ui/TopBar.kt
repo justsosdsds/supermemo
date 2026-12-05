@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -97,6 +98,8 @@ fun TopBar(
             PaletteButton(onOpenPalette)
             Spacer(Modifier.width(Sp.xs))
             ThemePill(controller)
+            Spacer(Modifier.width(Sp.xs))
+            ZoomPill(controller)
             Spacer(Modifier.width(2.dp))
             IconAction(
                 icon = Icons.Default.Settings,
@@ -220,6 +223,65 @@ private fun ThemePill(controller: AppController) {
         contentAlignment = Alignment.Center
     ) {
         Text(label, fontSize = 11.5.sp, color = AppTheme.colors.textSecondary)
+    }
+}
+
+// ── 页面缩放：− 100% + ──────────────────────────────────────────
+//
+// 缩放的是**阅读页面**（JCEF 里 Chromium 的原生缩放），不是界面字号。
+// 界面字号在 设置 → 界面字体缩放。
+@Composable
+private fun ZoomPill(controller: AppController) {
+    val zoom = controller.appZoom
+    Row(
+        Modifier
+            .height(30.dp)
+            .background(AppTheme.colors.hover.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ZoomStepButton("−", enabled = zoom > 0.25) { controller.zoomOut() }
+        Box(
+            Modifier
+                .widthIn(min = 44.dp)
+                .height(26.dp)
+                .clickable { controller.resetAppZoom() }
+                .pointerHoverIcon(PointerIcon(Cursor(Cursor.HAND_CURSOR))),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                (zoom * 100).toInt().toString() + "%",
+                fontSize = 11.5.sp,
+                color = if (zoom == 1.0) AppTheme.colors.textSecondary else AppTheme.colors.primary,
+                fontWeight = if (zoom == 1.0) FontWeight.Normal else FontWeight.Medium
+            )
+        }
+        ZoomStepButton("+", enabled = zoom < 5.0) { controller.zoomIn() }
+    }
+}
+
+@Composable
+private fun ZoomStepButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(
+        Modifier
+            .size(22.dp)
+            .background(
+                if (hovered && enabled) AppTheme.colors.border else Color.Transparent,
+                RoundedCornerShape(4.dp)
+            )
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon(Cursor(Cursor.HAND_CURSOR)))
+            .clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (enabled) AppTheme.colors.textPrimary else AppTheme.colors.textDisabled
+        )
     }
 }
 

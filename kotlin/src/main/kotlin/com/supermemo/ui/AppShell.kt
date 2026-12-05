@@ -21,6 +21,7 @@ import com.supermemo.reader.jcef.ReaderStatusEvent
 import com.supermemo.ui.browser.BrowserScreen
 import com.supermemo.ui.priority.QueuePanel
 import com.supermemo.ui.stats.StatsScreen
+import com.supermemo.ui.dialogs.AppZoomScope
 import com.supermemo.ui.theme.AppTheme
 import java.awt.BorderLayout
 import java.awt.Dimension
@@ -33,6 +34,7 @@ import javax.swing.JFrame
 import javax.swing.JPanel
 import javax.swing.KeyStroke
 import javax.swing.SwingUtilities
+import javax.swing.UIManager
 
 /**
  * ═══════════════════════════════════════════════════════════════════
@@ -87,6 +89,15 @@ object AppShell {
     /** 主窗口引用（浮层居中 / 焦点归还用） */
     @Volatile private var shellFrame: JFrame? = null
 
+    // ── 整体缩放要同时改「AWT 面板尺寸」 ──
+    // Compose 内部靠 AppZoomScope 覆盖 density 缩放；但顶栏/底栏是 BorderLayout 的
+    // NORTH/SOUTH，高度来自 preferredSize，**不会跟着 Compose 缩放走**。
+    // 不一起改的话，150% 时顶栏第二排会被裁掉（实测）。
+    @Volatile private var shellTopPanel: java.awt.Component? = null
+    @Volatile private var shellBottomPanel: java.awt.Component? = null
+    private const val BASE_TOP_H = 96
+    private const val BASE_BOTTOM_H = 30
+
     fun launch(
         controller: AppController,
         stressSwitch: Int = 0,
@@ -113,6 +124,7 @@ object AppShell {
             // ── 顶部：TopBar + ViewSwitcher ──
             val topPanel = ComposePanel().apply {
                 setContent {
+                    AppZoomScope(controller.appZoom.toFloat()) {
                     AppTheme(
                         mode = controller.settings.theme,
                         uiFont = controller.settings.uiFont,
@@ -130,6 +142,7 @@ object AppShell {
                             ViewSwitcher(controller)
                         }
                     }
+                    }
                 }
                 preferredSize = Dimension(100, 96)
             }
@@ -137,12 +150,14 @@ object AppShell {
             // ── 左：知识树 ──
             val leftPanel = ComposePanel().apply {
                 setContent {
-                    AppTheme(
-                        mode = controller.settings.theme,
-                        uiFont = controller.settings.uiFont,
-                        fontScale = controller.settings.uiFontScale
-                    ) {
-                        ContentsPanel(controller, Modifier.fillMaxSize())
+                    AppZoomScope(controller.appZoom.toFloat()) {
+                        AppTheme(
+                            mode = controller.settings.theme,
+                            uiFont = controller.settings.uiFont,
+                            fontScale = controller.settings.uiFontScale
+                        ) {
+                            ContentsPanel(controller, Modifier.fillMaxSize())
+                        }
                     }
                 }
                 preferredSize = Dimension(LEFT_W, 100)
@@ -152,14 +167,16 @@ object AppShell {
             // ── 右：属性 / 学习栏 ──
             val rightPanel = ComposePanel().apply {
                 setContent {
-                    AppTheme(
-                        mode = controller.settings.theme,
-                        uiFont = controller.settings.uiFont,
-                        fontScale = controller.settings.uiFontScale
-                    ) {
-                        Column(Modifier.fillMaxSize()) {
-                            RightPanel(controller, RIGHT_W.dp, Modifier.weight(1f))
-                            LearnBar(controller)
+                    AppZoomScope(controller.appZoom.toFloat()) {
+                        AppTheme(
+                            mode = controller.settings.theme,
+                            uiFont = controller.settings.uiFont,
+                            fontScale = controller.settings.uiFontScale
+                        ) {
+                            Column(Modifier.fillMaxSize()) {
+                                RightPanel(controller, RIGHT_W.dp, Modifier.weight(1f))
+                                LearnBar(controller)
+                            }
                         }
                     }
                 }
@@ -170,12 +187,14 @@ object AppShell {
             // ── 底：状态栏 ──
             val bottomPanel = ComposePanel().apply {
                 setContent {
-                    AppTheme(
-                        mode = controller.settings.theme,
-                        uiFont = controller.settings.uiFont,
-                        fontScale = controller.settings.uiFontScale
-                    ) {
-                        StatusBar(controller, Modifier.fillMaxSize())
+                    AppZoomScope(controller.appZoom.toFloat()) {
+                        AppTheme(
+                            mode = controller.settings.theme,
+                            uiFont = controller.settings.uiFont,
+                            fontScale = controller.settings.uiFontScale
+                        ) {
+                            StatusBar(controller, Modifier.fillMaxSize())
+                        }
                     }
                 }
                 preferredSize = Dimension(100, 30)
@@ -187,6 +206,8 @@ object AppShell {
             f.jMenuBar = AwtMenuBar.build(controller, f)
 
             val centerHost = JPanel(BorderLayout())
+            shellTopPanel = topPanel
+            shellBottomPanel = bottomPanel
             f.add(topPanel, BorderLayout.NORTH)
             f.add(leftPanel, BorderLayout.WEST)
             f.add(rightPanel, BorderLayout.EAST)
@@ -207,12 +228,14 @@ object AppShell {
                 layout = BorderLayout()
                 val cp = ComposePanel().apply {
                     setContent {
-                        AppTheme(
-                            mode = controller.settings.theme,
-                            uiFont = controller.settings.uiFont,
-                            fontScale = controller.settings.uiFontScale
-                        ) {
-                            AppOverlays(controller = controller, onBrowse = onBrowse)
+                        AppZoomScope(controller.appZoom.toFloat()) {
+                            AppTheme(
+                                mode = controller.settings.theme,
+                                uiFont = controller.settings.uiFont,
+                                fontScale = controller.settings.uiFontScale
+                            ) {
+                                AppOverlays(controller = controller, onBrowse = onBrowse)
+                            }
                         }
                     }
                 }
@@ -232,6 +255,7 @@ object AppShell {
             }
             startOverlayWatcher(controller)
             startViewWatcher(controller, f)
+            startMenuZoomWatcher(controller, f)
 
             // ── 全局快捷键分发（先于 JCEF / Compose）──
             installShortcuts(controller, f)
@@ -524,6 +548,9 @@ object AppShell {
             "nextRepetition" -> controller.nextRepetition()
             "palette" -> controller.paletteVisible = true
             "backToOrigin" -> controller.jumpToSourceOrigin()
+            "zoomIn" -> controller.zoomIn()
+            "zoomOut" -> controller.zoomOut()
+            "zoomReset" -> controller.resetAppZoom()
             "prevChapter" -> controller.prevChapter()
             "nextChapter" -> controller.nextChapter()
             "toggleBackend" -> {
@@ -792,6 +819,75 @@ object AppShell {
         t.start()
     }
 
+    // ── Swing 菜单栏跟随整体缩放 ────────────────────────────────
+    //
+    // Compose 部分靠覆盖 LocalDensity 缩放；Swing 的 JMenuBar 不受影响，
+    // 所以这里按同样的倍率重设字号，保证整窗一致。
+    @Volatile private var lastMenuZoom = 1.0
+
+    private fun startMenuZoomWatcher(controller: AppController, f: JFrame) {
+        val t = Thread {
+            while (shellRunning) {
+                Thread.sleep(240)
+                val z = runCatching { controller.appZoom }.getOrDefault(1.0)
+                if (kotlin.math.abs(z - lastMenuZoom) > 1e-3) {
+                    lastMenuZoom = z
+                    SwingUtilities.invokeLater {
+                        runCatching {
+                            f.jMenuBar?.let { bar -> rescaleMenuBar(bar, z) }
+                            rescalePanels(z)
+                        }
+                    }
+                }
+            }
+        }
+        t.isDaemon = true
+        t.name = "menu-zoom-watch"
+        t.start()
+    }
+
+    /**
+     * 整体缩放时，同步调整 AWT 面板的**外部尺寸**。
+     *
+     * 顶栏/底栏高度写死在 preferredSize 里，不跟 Compose 的 density 缩放走，
+     * 放大会把第二排裁掉；左/右栏宽度同理，不跟着长会让树挤成一列。
+     */
+    private fun rescalePanels(zoom: Double) {
+        val z = zoom.coerceIn(0.5, 2.0)
+        (shellTopPanel as? javax.swing.JComponent)?.preferredSize =
+            java.awt.Dimension(100, (BASE_TOP_H * z).toInt())
+        (shellBottomPanel as? javax.swing.JComponent)?.preferredSize =
+            java.awt.Dimension(100, (BASE_BOTTOM_H * z).toInt())
+        (shellLeftPanel as? javax.swing.JComponent)?.preferredSize =
+            java.awt.Dimension((LEFT_W * z).toInt(), 100)
+        (shellRightPanel as? javax.swing.JComponent)?.preferredSize =
+            java.awt.Dimension((RIGHT_W * z).toInt(), 100)
+        shellFrame?.revalidate()
+        shellFrame?.repaint()
+    }
+
+    /** 按倍率重设菜单栏及所有菜单项的字号 */
+    private fun rescaleMenuBar(bar: javax.swing.JMenuBar, zoom: Double) {
+        val base = UIManager.getFont("Menu.font")?.size2D ?: 12f
+        val size = (base * zoom).toFloat().coerceIn(8f, 28f)
+        val font = (UIManager.getFont("Menu.font")
+            ?: java.awt.Font("Segoe UI", java.awt.Font.PLAIN, 12)).deriveFont(size)
+        bar.font = font
+        for (i in 0 until bar.menuCount) {
+            val m = bar.getMenu(i) ?: continue
+            m.font = font
+            rescaleMenuItems(m, font)
+        }
+    }
+
+    private fun rescaleMenuItems(menu: javax.swing.JMenu, font: java.awt.Font) {
+        for (i in 0 until menu.itemCount) {
+            val mi = menu.getItem(i) ?: continue
+            mi.font = font
+            if (mi is javax.swing.JMenu) rescaleMenuItems(mi, font)
+        }
+    }
+
     /**
      * 全局快捷键：挂在 `KeyboardFocusManager` 上，**在事件到达 JCEF/Compose 之前**拦截。
      * 只处理应用级组合键，其余原样放行，保证阅读区里的 Ctrl+C 等仍然有效。
@@ -820,6 +916,13 @@ object AppShell {
                     ctrl && shift && e.keyCode == KeyEvent.VK_C -> { controller.clozeSelection(); true }
                     // Next repetition：Ctrl+Enter（学习队列推进）
                     ctrl && !shift && e.keyCode == KeyEvent.VK_ENTER -> { controller.nextRepetition(); true }
+                    // 页面缩放：Ctrl+= / Ctrl+- / Ctrl+0（与浏览器一致）
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_EQUALS -> { controller.zoomIn(); true }
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_PLUS -> { controller.zoomIn(); true }
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_ADD -> { controller.zoomIn(); true }
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_MINUS -> { controller.zoomOut(); true }
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_SUBTRACT -> { controller.zoomOut(); true }
+                    ctrl && !shift && e.keyCode == KeyEvent.VK_0 -> { controller.resetAppZoom(); true }
                     ctrl && shift && e.keyCode == KeyEvent.VK_L -> {
                         controller.applyReaderBackend(
                             if (controller.readerBackend == ReaderBackendChoice.CHROMIUM)

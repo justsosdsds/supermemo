@@ -109,6 +109,8 @@ private fun runChromiumShell() {
     val controller = AppController()
     argOpt("open")?.takeIf { it.isNotBlank() }?.let { controller.openCollection(it) }
     argOpt("slot")?.toIntOrNull()?.let { if (it > 0) controller.selectSlot(it) }
+    // --zoom=1.5  启动时设定整体缩放（也方便脚本化截图验证）
+    argOpt("zoom")?.toDoubleOrNull()?.let { if (it > 0) controller.applyAppZoom(it) }
     controller.applyReaderBackend(com.supermemo.ui.ReaderBackendChoice.CHROMIUM)
     // 诊断：--stress-switch=N 连续切换 N 次并校验（0 = 关闭）
     val stress = argOpt("stress-switch")?.toIntOrNull() ?: 0
@@ -129,6 +131,8 @@ private fun runComposeShell() = application {
     LaunchedEffect(Unit) {
         argOpt("open")?.takeIf { it.isNotBlank() }?.let { controller.openCollection(it) }
         argOpt("slot")?.toIntOrNull()?.let { if (it > 0) controller.selectSlot(it) }
+    // --zoom=1.5  启动时设定整体缩放（也方便脚本化截图验证）
+    argOpt("zoom")?.toDoubleOrNull()?.let { if (it > 0) controller.applyAppZoom(it) }
         when (argOpt("view")) {
             "browser" -> controller.view = com.supermemo.ui.MainView.BROWSER
             "stats" -> controller.view = com.supermemo.ui.MainView.STATS

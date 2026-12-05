@@ -229,3 +229,39 @@ fun DialogBody(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 
 /** 颜色快捷方式，避免各调用点重复写 alpha */
 internal val DialogScrim: Color get() = Color(0x66000000)
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════════
+ *  AppZoomScope —— 整体缩放（整个应用窗口一起放大/缩小）
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * 实现方式：覆盖 [LocalDensity]，把 `density` 乘以缩放倍率。
+ *
+ * 为什么这样能缩放「整体」：
+ *   Compose 里所有尺寸（`dp`、`sp`、圆角、间距、图标大小）最终都按
+ *   `density` 换算成像素。把 density 乘上倍率，**布局和文字会一起等比缩放** ——
+ *   这正是浏览器对整个页面按 Ctrl+/- 的效果。
+ *
+ * 为什么不用 `fontScale`：
+ *   `fontScale` 只影响 `sp`（纯文字），间距、图标、面板宽度都不变，
+ *   结果是「字变大了但排版挤成一团」。整体缩放必须动 density。
+ *
+ * 注意：
+ *   · 必须在 [AppTheme] **外层**使用，保证主题里的尺寸也走新的 density。
+ *   · JCEF（原生子窗口）不受 Compose density 影响，要另外调
+ *     `setZoomFactor`；见 ReaderSession。
+ *   · Swing 菜单栏也不受影响，由 AppShell 单独按倍率重设字号。
+ */
+@Composable
+fun AppZoomScope(zoom: Float, content: @Composable () -> Unit) {
+    val base = androidx.compose.ui.platform.LocalDensity.current
+    val z = zoom.coerceIn(0.5f, 2.0f)
+    val scaled = androidx.compose.runtime.remember(base, z) {
+        androidx.compose.ui.unit.Density(base.density * z, base.fontScale)
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides scaled
+    ) {
+        content()
+    }
+}

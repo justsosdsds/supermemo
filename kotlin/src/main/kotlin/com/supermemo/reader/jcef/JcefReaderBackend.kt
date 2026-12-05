@@ -138,6 +138,29 @@ class JcefReaderBackend(
     /** 暴露浏览器实例给宿主做 JS 调用（**不要外泄到业务层**） */
     fun browserOrNull(): CefBrowser? = browser
 
+    // ── 页面缩放 ────────────────────────────────────────────────
+    //
+    // 用 Chromium 的**原生缩放**（CefBrowser.setZoomLevel），
+    // 和浏览器里按 Ctrl +/- 是同一个机制：布局、图片、表格一起等比缩放，
+    // 不是简单地改字号（改字号会破坏固定版式和表格列宽）。
+
+    /** 当前的缩放层级（Chromium 语义：0 = 100%，每级约 ×1.2） */
+    fun zoomLevel(): Double = runCatching { browser?.zoomLevel ?: 0.0 }.getOrDefault(0.0)
+
+    /**
+     * 按**倍率**设置缩放（1.0 = 100%）。
+     *
+     * Chromium 的层级是 1.2^n，所以这里换算：
+     *   level = ln(factor) / ln(1.2)
+     */
+    fun setZoomFactor(factor: Double) {
+        val f = factor.coerceIn(MIN_PAGE_ZOOM, MAX_PAGE_ZOOM)
+        val level = if (f <= 0.0) 0.0 else (Math.log(f) / Math.log(1.2))
+        runCatching { browser?.zoomLevel = level }
+            .onFailure { println("[ZOOM] 设置失败: " + it.message) }
+        println("[ZOOM] factor=" + f + " level=" + String.format("%.3f", level))
+    }
+
     /**
      * 页面内捕获到应用级快捷键（Ctrl+H / Ctrl+E / Ctrl+Shift+L ...）。
      *
@@ -447,6 +470,10 @@ class JcefReaderBackend(
     }
 
     companion object {
+        /** 页面缩放的合法区间（0.25x ~ 5x，与 Chromium 自己的上下限一致） */
+        const val MIN_PAGE_ZOOM = 0.25
+        const val MAX_PAGE_ZOOM = 5.0
+
         /** 选区矩形（CSS 像素，相对页面视口） */
         data class SelectionRect(val x: Int, val y: Int, val w: Int, val h: Int)
 

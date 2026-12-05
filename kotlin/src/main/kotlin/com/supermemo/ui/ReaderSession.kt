@@ -75,6 +75,11 @@ internal class ReaderSession(
     private var popup: JWindow? = null
 
     fun start() {
+        // 页面缩放：倍率一变就应用到当前页面（并且每次加载后要重新应用，
+        // 因为 Chromium 的 zoom 是按「域」记的，file: 页切换后不一定保留）
+        controller.onAppZoomChanged = { f ->
+            runCatching { backend.setZoomFactor(f) }
+        }
         // 选区 → 控制器
         backend.onSelection = { sel ->
             SwingUtilities.invokeLater {
@@ -285,6 +290,8 @@ internal class ReaderSession(
         val gen = generation
         applyHighlightsToPage(slot)
         restoreReadPoint(slot)
+        // 每次加载完都重新应用缩放（Chromium 的 zoom 不保证跟着新文档走）
+        runCatching { backend.setZoomFactor(controller.appZoom) }
         handlePendingJump(slot)
         // 桥脚本注入有几百毫秒延迟，重试一次
         Thread {

@@ -158,6 +158,11 @@ object AwtMenuBar {
             c.applyReaderBackend(ReaderBackendChoice.COMPOSE)
         }
         sep(m)
+        // ── 页面缩放（阅读区，不是界面字号）──
+        item(m, "放大界面（整体）", key = KeyEvent.VK_EQUALS, mods = CTRL) { c.zoomIn() }
+        item(m, "缩小界面（整体）", key = KeyEvent.VK_MINUS, mods = CTRL) { c.zoomOut() }
+        item(m, "重置缩放（100%）", key = KeyEvent.VK_0, mods = CTRL) { c.resetAppZoom() }
+        sep(m)
         item(m, "显示 FSRS 面板（右栏）") {
             c.rightTab = if (c.rightTab == RightTab.FSRS) RightTab.PROPERTIES else RightTab.FSRS
         }
