@@ -23,6 +23,8 @@ dependencies {
     // Chromium 阅读内核（JCEF）。natives 首次运行下载到本地缓存目录，
     // 打包时可通过 packagedCefDir 预置。
     implementation("me.friwi:jcefmaven:135.0.20")
+    // 原生标题栏深色：Windows DWM 没有 Java API，只能走 JNA
+    implementation("net.java.dev.jna:jna:5.6.0")
 
     testImplementation(kotlin("test"))
 }

@@ -273,6 +273,12 @@ object AppShell {
             f.setSize(1280, 860)
             f.setLocationRelativeTo(null)
             f.isVisible = true
+            // 原生装饰跟随主题：标题栏 + Swing 菜单栏
+            runCatching {
+                val dark = controller.isDarkTheme
+                NativeTheme.applyDarkTitleBar(f, dark)
+                f.jMenuBar?.let { NativeTheme.themeMenuBar(it, dark) }
+            }
 
             f.addWindowListener(object : WindowAdapter() {
                 override fun windowClosing(e: WindowEvent) {
@@ -834,11 +840,25 @@ object AppShell {
     // Compose 部分靠覆盖 LocalDensity 缩放；Swing 的 JMenuBar 不受影响，
     // 所以这里按同样的倍率重设字号，保证整窗一致。
     @Volatile private var lastMenuZoom = 1.0
+    @Volatile private var lastMenuDark: Boolean? = null
 
     private fun startMenuZoomWatcher(controller: AppController, f: JFrame) {
         val t = Thread {
             while (shellRunning) {
                 Thread.sleep(240)
+                // 主题变化 → 原生标题栏 + 菜单栏配色
+                val dark = runCatching { controller.isDarkTheme }.getOrDefault(false)
+                if (dark != lastMenuDark) {
+                    lastMenuDark = dark
+                    SwingUtilities.invokeLater {
+                        runCatching {
+                            shellFrame?.let { NativeTheme.applyDarkTitleBar(it, dark) }
+                            overlayDialog?.let { NativeTheme.applyDarkTitleBar(it, dark) }
+                            shellFrame?.jMenuBar?.let { NativeTheme.themeMenuBar(it, dark) }
+                        }
+                    }
+                }
+
                 val z = runCatching { controller.appZoom }.getOrDefault(1.0)
                 if (kotlin.math.abs(z - lastMenuZoom) > 1e-3) {
                     lastMenuZoom = z
