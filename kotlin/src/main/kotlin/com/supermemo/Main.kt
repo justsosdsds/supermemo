@@ -45,6 +45,40 @@ fun main(args: Array<String>) {
     // 把 args 传给 argOpt
     System.setProperty("sm19.args", args.joinToString(" "))
 
+    // ── 单实例锁 ─────────────────────────────────────────────
+    // 两个实例同时跑会各自占一份 CEF（7 个 helper 进程）、两个窗口、
+    // 两份 collection 缓存 —— 实测过：连开 = 2 窗口 / 4 进程 / 7 helper。
+    // 这里用一个文件锁挡住第二个实例（便携版会被启动器重定向到包内，互不干扰）。
+    if (!acquireSingleInstanceLock()) {
+        val running = readRunningInstanceInfo()
+        val msg = if (running.isBlank()) {
+            "SuperMemo 已经在运行。\n请切换到已打开的窗口。"
+        } else {
+            "SuperMemo 已经在运行。\n\n$running\n\n请切换到已打开的窗口。"
+        }
+        println("[SINGLE] " + msg.replace('\n', ' '))
+        // 用**自动关闭**的对话框：用户能看到原因，但不会有进程卡在模态等待里
+        // （模态对话框会留下一个僵持的进程，实测过：第二个实例一直不退出）。
+        runCatching {
+            val dlg = javax.swing.JOptionPane(
+                msg, javax.swing.JOptionPane.INFORMATION_MESSAGE,
+                javax.swing.JOptionPane.DEFAULT_OPTION
+            )
+            val win = javax.swing.JDialog()
+            win.isUndecorated = true
+            win.contentPane.add(dlg)
+            win.pack()
+            win.setLocationRelativeTo(null)
+            win.isVisible = true
+            Thread {
+                Thread.sleep(2600)
+                javax.swing.SwingUtilities.invokeLater { win.dispose() }
+            }.apply { isDaemon = true }.start()
+            win.isVisible = true
+        }
+        return
+    }
+
     // ── 宿主选择 ──────────────────────────────────────────────
     // Chromium 后端必须用 JFrame 外壳（重量级 JCEF 组件无法放进 Compose 树），
     // Compose 后端仍走原来的 Compose Window。两条路共享同一个 AppController。
@@ -141,6 +175,11 @@ private fun runComposeShell() = application {
                 ) { controller.webImportVisible = true }
                 Item("导入文件…", enabled = controller.writer != null) {
                     controller.importVisible = true
+                }
+                // EPUB 走专用导入器（SourceLibrary + EpubImporter），
+                // 不复用 ImportDialog —— 那条路只处理 html/txt/md。
+                Item("导入 EPUB…", enabled = controller.writer != null) {
+                    controller.pickAndImportEpub()
                 }
                 Item("导出…", enabled = controller.hasCollection) { controller.exportVisible = true }
                 Item("备份与恢复…", enabled = controller.hasCollection) {
@@ -314,3 +353,56 @@ private fun runComposeShell() = application {
         )
     }
 }
+
+// ── 单实例：文件锁 ─────────────────────────────────────────────
+private var instanceLock: java.nio.channels.FileLock? = null
+private var instanceChannel: java.nio.channels.FileChannel? = null
+
+private fun lockFile(): java.io.File {
+    val base = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
+        ?: System.getProperty("java.io.tmpdir")
+    val dir = java.io.File(base, "SuperMemoKotlin")
+    dir.mkdirs()
+    return java.io.File(dir, "app.lock")
+}
+
+/**
+ * 尝试取单实例锁。拿到返回 true；已被别的实例占用返回 false。
+ *
+ * 用 `FileLock.tryLock()`：进程崩溃时操作系统会自动释放，不会留下死锁。
+ */
+private fun acquireSingleInstanceLock(): Boolean {
+    return runCatching {
+        val f = lockFile()
+        val ch = java.io.RandomAccessFile(f, "rw").channel
+        val lock = ch.tryLock()
+        if (lock == null) {
+            ch.close()
+            return false
+        }
+        instanceChannel = ch
+        instanceLock = lock
+        // 写入当前进程信息，便于第二个实例提示
+        runCatching {
+            ch.truncate(0)
+            ch.write(java.nio.ByteBuffer.wrap(
+                ("pid=" + ProcessHandle.current().pid() + " 目录=" + System.getProperty("user.dir"))
+                    .toByteArray(Charsets.UTF_8)
+            ))
+            ch.force(true)
+        }
+        // 退出时释放（正常退出走这里；异常退出由 OS 释放）
+        Runtime.getRuntime().addShutdownHook(Thread {
+            runCatching { instanceLock?.release() }
+            runCatching { instanceChannel?.close() }
+        })
+        true
+    }.getOrDefault(true)      // 锁机制本身出错时**放行**，不要因为锁坏掉而无法启动
+}
+
+/** 读已运行实例写进去的信息（可能为空） */
+private fun readRunningInstanceInfo(): String = runCatching {
+    val f = lockFile()
+    if (!f.exists()) return@runCatching ""
+    f.readText(Charsets.UTF_8).trim()
+}.getOrDefault("")

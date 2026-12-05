@@ -839,6 +839,219 @@ evision 的 setter 是 private，
     }
 
     // ══════════════════════════════════════════════════════════
+    //  知识树多选
+    // ══════════════════════════════════════════════════════════
+    //
+    //  交互约定（与常见文件管理器一致）：
+    //    · 普通左键      → 单选，同时把锚点设到这一项
+    //    · Ctrl+左键     → 该项加入/移出多选集合（逐个累加）
+    //    · Shift+左键    → 从**锚点**到该项的连续范围全部选中
+    //
+    //  currentSlot 始终是「焦点项」（最后点的那一个），
+    //  多选集合是额外的。绝大多数操作仍然作用于 currentSlot，
+    //  批量操作（导出 / 加队列 / 复制）用 [selectedSlots]。
+
+    /** 某槽位 + 全部子孙（广度优先）。用于「彻底删除」提示数量和批量操作。 */
+    fun branchSlotsOf(slot: Int): List<Int> {
+        if (slot <= 0) return emptyList()
+        val out = ArrayList<Int>()
+        val q = ArrayDeque<Int>()
+        q.add(slot)
+        val seen = HashSet<Int>()
+        var guard = 0
+        while (q.isNotEmpty() && guard < 20000) {
+            guard++
+            val cur = q.removeFirst()
+            if (!seen.add(cur)) continue
+            out.add(cur)
+            for (k in childrenOf(cur)) if (k > 0) q.add(k)
+        }
+        return out
+    }
+
+    /** 树里是否显示「已退役」的元素（默认不显示） */
+    var showRetired by mutableStateOf(false)
+
+    /** 多选集合（不含 currentSlot 也可以，UI 会合并显示） */
+    var multiSelection by mutableStateOf<Set<Int>>(emptySet())
+        private set
+
+    /** Shift+点击的锚点 */
+    var selectionAnchor: Int = -1
+        private set
+
+    /** 当前真正「被选中」的全部槽位（焦点项 + 多选集合），按树序无关的集合 */
+    val selectedSlots: Set<Int>
+        get() {
+            val base = multiSelection
+            return if (currentSlot > 0) base + currentSlot else base
+        }
+
+    /** 是否多选状态（有额外项） */
+    val hasMultiSelection: Boolean
+        get() = multiSelection.isNotEmpty()
+
+    /** 某一项是否处于多选高亮（焦点项由 TreeItemRow 自己判断） */
+    fun isMultiSelected(slot: Int): Boolean = multiSelection.contains(slot)
+
+    /**
+     * Ctrl+左键：把 slot 加入 / 移出多选。
+     *
+     * 焦点仍会切到这一项（这样右栏属性面板跟着走），
+     * 但它同时进入多选集合，视觉上表现为「焦点 + 多选」。
+     */
+    fun toggleMultiSelect(slot: Int) {
+        if (slot <= 0) return
+        val next = multiSelection.toMutableSet()
+        if (!next.add(slot)) next.remove(slot)
+        multiSelection = next
+        if (selectionAnchor <= 0) selectionAnchor = slot
+        currentSlot = slot
+        if (next.size > 1) {
+            setStatus("已选 ${(next + slot).size} 项")
+        } else if (next.isEmpty()) {
+            setStatus("已取消多选")
+        }
+    }
+
+    /**
+     * Shift+左键：从锚点到 slot 的**连续范围**全部选中。
+     *
+     * @param visibleOrder 当前树里从上到下的槽位顺序（由 UI 传入 flattenTree 的结果），
+     *                     因为「范围」是视觉范围，不是数据顺序。
+     */
+    fun rangeSelectTo(slot: Int, visibleOrder: List<Int>) {
+        if (slot <= 0) return
+        val anchor = if (selectionAnchor > 0) selectionAnchor else currentSlot
+        if (anchor <= 0) { selectSlot(slot); selectionAnchor = slot; return }
+        val i = visibleOrder.indexOf(anchor)
+        val j = visibleOrder.indexOf(slot)
+        if (i < 0 || j < 0) {
+            // 锚点不在当前可见范围里（被折叠了）→ 退化成单选
+            selectSlot(slot)
+            selectionAnchor = slot
+            multiSelection = emptySet()
+            return
+        }
+        val lo = minOf(i, j)
+        val hi = maxOf(i, j)
+        val range = visibleOrder.subList(lo, hi + 1).toSet()
+        multiSelection = range - slot          // 焦点项单独显示，避免重复高亮
+        currentSlot = slot
+        setStatus("已选中范围 $lo–$hi（共 ${range.size} 项）")
+    }
+
+    /** 普通左键：单选，并重置多选与锚点 */
+    fun selectSingle(slot: Int) {
+        multiSelection = emptySet()
+        selectionAnchor = slot
+        selectSlot(slot)
+    }
+
+    /** 清空多选 */
+    fun clearMultiSelection() {
+        if (multiSelection.isNotEmpty()) {
+            multiSelection = emptySet()
+            setStatus("已取消多选")
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //  EPUB 导入（GUI）
+    // ══════════════════════════════════════════════════════════
+    //
+    //  之前 GUI 只能导入 html/txt/md —— EPUB 只有命令行工具能做，
+    //  而那个工具已从正式包里剔除，等于**用户根本导不进 EPUB**。
+    //  这里补上：选 .epub → EpubImporterImpl → 建章节 Topic → 选中第一章。
+
+    /** 正在导入 EPUB 时给 UI 看的进度文案；null 表示没在导入 */
+    @Volatile var epubImportBusy: String? = null
+
+    /**
+     * 导入一个 EPUB 文件（后台线程跑，完成后刷新树并选中第一章）。
+     *
+     * @return 是否成功启动（不代表导入成功，结果通过 status 通知）
+     */
+    fun importEpubFile(file: java.io.File): Boolean {
+        val root = collectionPath
+        if (root == null) {
+            setStatus("请先打开一个集合，再导入 EPUB", StatusLevel.WARN); return false
+        }
+        val w = writer
+        if (w == null) {
+            setStatus("「导入 EPUB」不可用：写事务未就绪", StatusLevel.WARN); return false
+        }
+        if (!file.isFile || !file.name.endsWith(".epub", ignoreCase = true)) {
+            setStatus("不是 EPUB 文件：${file.name}", StatusLevel.WARN); return false
+        }
+        if (epubImportBusy != null) {
+            setStatus("已有 EPUB 正在导入：$epubImportBusy", StatusLevel.WARN); return false
+        }
+
+        epubImportBusy = file.name
+        setStatus("正在解析 EPUB：${file.name} …")
+        println("[EPUB] 开始导入 " + file.absolutePath)
+
+        Thread {
+            val outcome = runCatching {
+                val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
+                val imp = com.supermemo.source.EpubImporterImpl(lib)
+                val doc = imp.importEpub(file, 1, 0)
+                if (doc == null) {
+                    Result.failure<Pair<com.supermemo.core.SourceDocument, List<String>>>(
+                        RuntimeException(imp.lastError ?: "未知错误")
+                    )
+                } else {
+                    Result.success(doc to imp.lastDiagnostics)
+                }
+            }.getOrElse { Result.failure(it) }
+
+            javax.swing.SwingUtilities.invokeLater {
+                epubImportBusy = null
+                outcome.onSuccess { (doc, diag) ->
+                    parentCache.clear()
+                    runCatching { refreshTreeQuietly() }
+                    val first = doc.chapters.firstOrNull()?.topicSlot ?: 0
+                    if (first > 0) {
+                        view = MainView.READER
+                        selectSlot(first)
+                    }
+                    val warn = if (diag.isNotEmpty()) "（${diag.size} 条提示）" else ""
+                    setStatus("EPUB 导入成功：${doc.title}，${doc.chapters.size} 章$warn")
+                    println("[EPUB] 成功 sourceId=" + doc.sourceId + " 章节=" + doc.chapters.size)
+                    diag.take(5).forEach { println("[EPUB]   - " + it) }
+                }.onFailure { e ->
+                    setStatus("EPUB 导入失败：${e.message}", StatusLevel.WARN)
+                    println("[EPUB] 失败: " + e.javaClass.simpleName + ": " + e.message)
+                }
+            }
+        }.apply { isDaemon = true; name = "epub-import" }.start()
+        return true
+    }
+
+    /** 弹出文件选择框选 EPUB，然后导入 */
+    fun pickAndImportEpub() {
+        val picked = runCatching {
+            val ch = javax.swing.JFileChooser().apply {
+                dialogTitle = "选择要导入的 EPUB 文件"
+                fileSelectionMode = javax.swing.JFileChooser.FILES_ONLY
+                isAcceptAllFileFilterUsed = false
+                fileFilter = object : javax.swing.filechooser.FileFilter() {
+                    override fun accept(f: java.io.File) =
+                        f.isDirectory || f.name.endsWith(".epub", ignoreCase = true)
+                    override fun getDescription() = "EPUB 电子书 (*.epub)"
+                }
+                collectionPath?.let { p -> java.io.File(p) }?.takeIf { it.isDirectory }
+                    ?.let { currentDirectory = it }
+            }
+            if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
+                ch.selectedFile
+            } else null
+        }.getOrNull()
+        if (picked != null) importEpubFile(picked)
+    }
+
+    // ══════════════════════════════════════════════════════════
     //  原文定位：摘录 ↔ 原文双向关联
     // ══════════════════════════════════════════════════════════
 

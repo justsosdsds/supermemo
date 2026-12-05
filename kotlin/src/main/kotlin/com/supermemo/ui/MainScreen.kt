@@ -644,7 +644,7 @@ internal fun RightPanel(
 
 /** 计划视图：任务 + 实际时长图表（计划的月历部分需要 PlanScreen 的完整参数，先给简化版） */
 @Composable
-private fun SimplePlanView(controller: AppController) {
+internal fun SimplePlanView(controller: AppController) {
     val colors = AppTheme.colors
     val planner = controller.planner
     if (planner == null) {

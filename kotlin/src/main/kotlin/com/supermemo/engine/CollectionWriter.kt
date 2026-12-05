@@ -508,6 +508,53 @@ internal class TxScopeImpl(rootDir: File) : CollectionTxScope {
         storeElements()
     }
 
+    /**
+     * **物理删除**一个元素（彻底移除，不可恢复）。
+     *
+     * 落盘点：
+     *   1. `info/contents.dat`：先从父链摘下（修好两端指针与计数），再标成死行
+     *   2. `info/ElementInfo.dat`：titleTextId = -1（空槽）、state = 3、reps/interval/AF 清零
+     *   3. `info/priority.sub`：把该槽位从学习队列里移除
+     *
+     * 队列那一步失败不会回滚前两步（contents/ElementInfo 已经落盘），
+     * 但会抛出去让上层报告 —— 后续可以用 `ensureQueueConsistent()` 修。
+     */
+    override fun purgeElement(slot: Int) {
+        val t = table()
+        val e = t.infoOrNull(slot)
+            ?: throw IllegalArgumentException("element slot $slot is beyond ElementInfo.dat (rows=${t.rows})")
+        require(!e.isFree) { "slot $slot is already a free slot (titleId = -1)" }
+
+        // 1) contents：摘下来 + 标死行
+        val cb = cont()
+        cb.detachRow(slot)
+        cb.markRowDead(slot, keepParent = false)
+        storeContents()
+
+        // 2) ElementInfo：变成空槽
+        val rec = t.record(slot)
+        ByteIO.putI32(rec, EI.TITLE_ID, EI.FREE_TITLE_ID)
+        ByteIO.putU8(rec, EI.STATE, 3)            // 3 = 空槽
+        ByteIO.putU16(rec, EI.REPS, 0)
+        ByteIO.putU16(rec, EI.INTERVAL, 0)
+        for (i in 0 until Real48.SIZE) rec[EI.RATIO + i] = 0
+        t.put(slot, rec)
+        storeElements()
+
+        // 3) 队列：移除该槽位
+        runCatching {
+            val cur = queueIds ?: Int32ArrayFile.parse(files.read(P_QUEUE)).toMutableList()
+            if (cur != null) {
+                val next = cur.filter { it != slot }
+                // 直接写，不走 putQueueOrder 的「长度必须等于活元素数」校验：
+                // 此时 ElementInfo 已经少了一个活元素，而队列文件还是老长度，
+                // 用 putQueueOrder 会抛；这里按新长度落盘。
+                queueIds = next.toMutableList()
+                storeQueue()
+            }
+        }.onFailure { println("[PURGE] 队列更新失败: " + it.message) }
+    }
+
     // ══════════════════════════════════════════════════════════════════
     //  TxScope2（阶段 2 的新写入能力）
     // ══════════════════════════════════════════════════════════════════

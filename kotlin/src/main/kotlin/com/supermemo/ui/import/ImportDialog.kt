@@ -300,6 +300,14 @@ fun ImportDialogBody(
         ) { splitByParagraph = it; invalidate() }
 
         Spacer(Modifier.height(10.dp))
+        // EPUB 不走这条导入器（它有独立的 SourceLibrary + 分章逻辑），
+        // 菜单在 文件 → 导入 EPUB…。这里给个提示，免得用户以为不支持。
+        Text(
+            "EPUB 电子书请用菜单「文件 → 导入 EPUB…」（会按章节建 Topic）。",
+            fontSize = 11.sp,
+            color = DlgColors.secondary()
+        )
+        Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             DialogButton("预览", enabled = !busy) { doPreview() }
             DialogButton("执行导入", primary = true, enabled = !busy && preview != null) { doImport() }

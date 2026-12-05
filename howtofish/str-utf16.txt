@@ -1,0 +1,560 @@
+1 3!5"7#\$_%b(s*},
+/.0.2165:9EDFDMLNLSRZYcbonutzy
+${0}
+${1}
+{0}{1}
+{1} -> {2}
+Default
+Interactable
+OutlinedObject
+{1}{2}
+Quest index out of range : (
+No quest at index {0} : (
+index >= line.length : ( let dev know pls
+index >= line.length: {0}, lineIndex: {1}
+line at index was empty : ( let dev know pls
+line at index was empty: {0}, lineIndex: {1}
+{0}/{1}
+Swallow
+Spit
+Cant afford idiot
+Error
+{0} {1}
+{0} {1}
+${2}
+{1}% -> {2}%
+Seagull_V
+Searching
+AlbatrossScreamIdle_0
+Diving
+AlbatrossScreamDive_0
+Flapping
+AlbatrossScreamTakeDamage
+FlappingUp
+Cannot complete action because client is not active. This may also occur if the object is not yet initialized, has deinitialized, or if it does not contain a NetworkObject component.
+Damage: {0}
+FishingrodPullBack_V
+FishingrodCast_V
+PullBack
+FishingrodBailClose_V1
+FishingrodBailClose_V2
+ReelingIn
+set bird holder to null
+FishCaught_Splash
+FishCaught_LineDrag
+ShinyCreatureCaught_0
+PickUp
+DropItem
+WaterSplash
+ItemHitWaterLight_V
+ItemHitWaterMedium_V
+ItemHitWaterHeavy_V
+SmallBloodExplosion
+TakeDamage_0
+LavaPoof
+BONUS_WhaleInLava_01
+OutlinedObjectNoPlayerCol
+ItemPart
+ItemPartNoPlayerCol
+ItemInHand
+Item
+LavaPoof_V
+Poof
+Smoke
+Level
+playing water
+server set state: {0}
+WaterExplosion
+BaitLeaveWater_V
+made noise: 
+Boat
+PunchSwoosh
+BloodDirectional
+PiranhaVomit_V
+Poison
+Angry
+turned off radio (boss alive)
+DripWalk
+DripIdle
+started animating
+Inspect
+FireLast
+ReloadLast
+CoolDown
+PlayCasingParticle
+AdsOut
+AdsIn
+A03_Boss1
+A07_BoatUpgrade
+A08_Boss2
+A09_BurntCreature
+A13_Boss3
+A14_GrillMaster
+A17_Roulette
+A18_LegendarySkin
+A19_AllAttachments
+A20_Boss4
+A24_MaxBoat
+A21_Boss5
+A25_FinishGame
+A27_Speedrunner
+Achievement unlocked not found: 
+A01_FirstCreature
+A02_Seagull
+A04_Noob
+A05_DripCreature
+A06_FlyingBoat
+A10_EatMiniBoss
+A11_KillscoreMultiplier
+A12_360Noscope
+A15_SellWorth
+A16_AllCreatures
+A23_AllDripCreatures
+A26_FastBoss
+A22_SeagullDynamite
+A28_Boss5MeleeKill
+A29_FirstEuro
+A30_EquipBow
+A31_MoneyInABottle
+No AudioManager in scene
+Missing clip: 
+Master
+Music
+FXBypassMute
+Proxy
+BossFight1
+BossFightIntro
+BossFightMini
+BossFightMini_Intro6s
+BossDeath
+LavaWhaleDeathExplosion
+Death
+Explosion
+BloodDecal
+BossFightOutro
+BossFightMini_Outro
+Sensitivity
+Gain
+AudioInputType
+Microphone
+InvertX
+InvertY
+HoldToAttack
+HoldToSprint
+HoldToAim
+Nametags
+ViewBobbing
+VSync
+MaxFPS
+AmbientOcclusion
+Decorations
+Decals
+DamageNumbers
+ItemDots
+ShadowQuality
+{0} x {1}
+local
+HH:mm
+{0}{1}{2}{3:D2}{4}{5}{6:D2}{7}
+ID not parseable
+Friends
+https://discord.gg/N9bfGzNP4J
+[<color=#
+>Server</color>] <noparse>
+</noparse>
+</color>] <noparse>
+</color></b></i></u></size></material>
+[<color=green>{0}</color>]
+[<color=red>{0}</color>]
+[<color=orange>{0}</color>]
+[<color=grey>{0}</color>]
+[<color=yellow>{0}</color>]
+Failed to load the Steam App List
+<color=red>{0}:</color> {1}, {2}
+Found no fishable : (
+Legacy mini-island save: using the first main island as the saved main island.
+spawning mini: build index: {0}
+cant spawn mini, couldn't find mini scene in build
+Rejected island {0}: scene does not match isMini={1}.
+Could not find {0} in {1}
+Pause
+SettingsPreset not set, cant set clips
+_SKIN_TYPE_GRADIENT_NOISE
+_SKIN_TYPE_CHECKERBOARD
+_SKIN_TYPE_VORONOI
+_SKIN_AFFECTS_ONLY_METALLIC
+_SKIN_AFFECTS_ONLY_METALLIC_NOISE
+_SKIN_AFFECTS_EVERYTHING
+_SkinColor
+_PrimaryColor
+_SecondColor
+_ThirdColor
+_Cookness
+_Use_Skin
+_Rainbow_Skin
+_Color_Offset
+_Color_Offset_2
+_Skin_Smooth_Step
+_Skin_Noise_Scale
+_Noise_Rotation
+_UV_Rotation
+_Skin_UV_Scale
+_MetallicMetallicness
+_MetallicSmoothness
+_PlasticMetallicness
+_PlasticSmoothness
+_MousePosition
+_Paused
+_Intensity
+_VignetteColor
+_MapZoom
+_PlayerOffset
+_PlayerRotation
+_RadarRotation
+_SniperAimPos
+_SniperScale
+_ThinkingAlpha
+Skip
+Controller
+Keyboard
+<Keyboard>
+<Mouse>/leftButton
+<Mouse>/rightButton
+<Mouse>/delta
+<Mouse>/scroll/up
+<Mouse>/scroll/down
+<Mouse>/scroll/y
+<sprite name="Keyboard & Mouse-Light-Mouse_Left_Key_Light">
+<sprite name="Keyboard & Mouse-Light-Mouse_Right_Key_Light">
+<sprite name="Keyboard & Mouse-Light-Mouse_Simple_Key_Light">
+<Gamepad>/leftStick
+<Gamepad>/rightStick
+<Gamepad>/buttonWest
+<Gamepad>/buttonSouth
+<Gamepad>/buttonEast
+<Gamepad>/buttonNorth
+<Gamepad>/leftTrigger
+<Gamepad>/rightTrigger
+<Gamepad>/leftShoulder
+<Gamepad>/rightShoulder
+<Gamepad>/dpad/down
+<Gamepad>/dpad/up
+<Gamepad>/dpad/left
+<Gamepad>/dpad/right
+<Gamepad>/select
+<Gamepad>/leftStickPress
+<Gamepad>/rightStickPress
+<sprite name="Xbox Series-XboxSeriesX_Left_Stick">
+<sprite name="PS5-PS5_Left_Stick">
+<sprite name="Xbox Series-XboxSeriesX_Right_Stick">
+<sprite name="PS5-PS5_Right_Stick">
+<sprite name="Xbox Series-XboxSeriesX_X">
+<sprite name="PS5-PS5_Square">
+<sprite name="Xbox Series-XboxSeriesX_A">
+<sprite name="PS5-PS5_Cross">
+<sprite name="Xbox Series-XboxSeriesX_B">
+<sprite name="PS5-PS5_Circle">
+<sprite name="Xbox Series-XboxSeriesX_Y">
+<sprite name="PS5-PS5_Triangle">
+<sprite name="Xbox Series-XboxSeriesX_LT">
+<sprite name="PS5-PS5_L2">
+<sprite name="Xbox Series-XboxSeriesX_RT">
+<sprite name="PS5-PS5_R2">
+<sprite name="Xbox Series-XboxSeriesX_LB">
+<sprite name="PS5-PS5_L1">
+<sprite name="Xbox Series-XboxSeriesX_RB">
+<sprite name="PS5-PS5_R1">
+<sprite name="Xbox Series-XboxSeriesX_Dpad_Down">
+<sprite name="PS5-PS5_Dpad_Down">
+<sprite name="Xbox Series-XboxSeriesX_Dpad_Up">
+<sprite name="PS5-PS5_Dpad_Up">
+<sprite name="Xbox Series-XboxSeriesX_Dpad_Left">
+<sprite name="PS5-PS5_Dpad_Left">
+<sprite name="Xbox Series-XboxSeriesX_Dpad_Right">
+<sprite name="PS5-PS5_Dpad_Right">
+<sprite name="Xbox Series-XboxSeriesX_View">
+<sprite name="PS5-PS5_Share_Alt">
+<sprite name="Xbox Series-XboxSeriesX_Left_Stick_Click">
+<sprite name="PS5-PS5_Left_Stick_Click">
+<sprite name="Xbox Series-XboxSeriesX_Right_Stick_Click">
+<sprite name="PS5-PS5_Right_Stick_Click">
+left
+right
+down
+negative
+positive
+content_testing
+FishNet client {0} connected
+{0}. Steam lobby members: {1}; FishNet server clients: {2}.
+Could not query Steam Relay status: {0}
+Steam user {0} joined the lobby
+trying to enter lobby
+version
+Steam lobby {0} could not publish its metadata or become joinable. Closing the lobby.
+Position
+Direction
+Play
+_Wave_Frequency_1
+_Wave_Frequency_2
+_Gradient_Speed_1
+_Gradient_Speed_2
+_Wave_Direction_1
+_Wave_Direction_2
+_Wave_Height_1
+_Wave_Height_2
+_Peak_1
+_Peak_2
+_Fake_Time
+_Wave_Offset
+Cannot join Steam lobby {0} because Steam did not provide a valid lobby owner.
+localhost
+EarthRumble
+LavaEruption_01
+VolcanoEruption
+kicked unauthorized user
+Steam user {0} was rejected because they are not a member of lobby {1}.
+BaitHitWater_V
+BaitLeaveWater_noitem_V
+BaitInWater
+ChangeBait
+PlayerMove
+PlayerDrop
+PlayerPickUp
+PlayerLeftClick
+PlayerRightClick
+PlayerChangeSkin
+LocalPlayer
+Bait
+invertx
+inverty
+Couldn't find command called <b>
+</b>
+Only dev is allowed to type commands
+Only host is allowed to type commands
+spawn
+spawndead
+spawndrip
+spawndripdead
+grill
+boat
+addmoney
+removemoney
+nextisland
+previsland
+godmode
+oneshot
+killallcreatures
+killalldripcreatures
+resetallcreatures
+resetalldripcreatures
+slots
+killboss
+allskins
+noskins
+showkillscores
+finishgame
+unlockachievements
+lockachievements
+island
+Couldn't find an island scene called <b>
+All killscores {0}
+FishPunchHit
+KnifeHit_0
+FishBite_V
+BloodSmall
+Outro
+Shrimp
+LavaBarf
+The chain value is longer than the ancestor chain!
+ Target
+{0}{1}
+Instance was already set on {0}, destroying {1}, located on {2}
+Added 
+ clips from Resources/
+<color=#FFEF4D><b>
+:</color></b> 
+CasinoStart_0
+CasinoRoll
+TypingClick3
+Confetti
+CasinoWinGrey
+CasinoWinEpic
+spawner raycast missed level, check box col pos
+Mouse X
+Mouse Y
+Mouse ScrollWheel
+PlayerLook
+InventoryScroll
+WeaponReload
+WeaponInspect
+Inventory1
+Inventory2
+Inventory3
+Inventory4
+Inventory5
+Inventory6
+Inventory7
+Inventory8
+Inventory9
+InventoryNone
+EquipItem
+UnequipItem
+PickUp_V
+FishingRodBaitSnap_WithOutTension
+(Clone)
+{0:F2}x
++{0:0}
+PushToTalk
+PlayerSprint
+PlayerJump
+PlayerCrouch
+PlayerTab
+Boss
+-{0}
++{0}
++{0}{1}
+-{0}{1}
+${0}
+{0}: {1}%
+{0} / {1} {2}
+_Rotation_Multiplier
+{0}: {1}{2:0.##}
+Version: 
+useSteam: {0}, isPublic: {1}
+{0:M} - {1:HH:mm:ss}
+</i>
+SaveSystem returned an invalid server save. Skipping it.
+Could not deserialize server save. Skipping it. {0}
+Could not save local data because it has not been initialized.
+Could not deserialize local save. Using defaults. {0}
+local save is null, returning
+no local save set
+.backup
+.tmp
+Could not migrate legacy save '{0}' to '{1}': {2}
+Server save '
+' was not written because it is invalid: 
+Temporary server save failed validation: 
+Could not safely write server save '{0}': {1}
+Could not remove temporary server save '
+Neither server save '
+' nor its backup could be loaded.
+' could not be loaded. Recovering its backup.
+Local save was not written because it is invalid: 
+Temporary local save failed validation: 
+Could not safely write local save: {0}
+Could not remove temporary local save: 
+Neither local.txt nor its backup contains a valid local save. Using defaults.
+Local save '
+' is invalid: 
+Could not read local save '{0}': {1}
+The file is empty.
+JSON produced a null save object.
+Could not read server save '{0}': {1}
+The server name is missing.
+The last-save timestamp is missing or invalid.
+Saves
+.txt
+{0} {1}
+x{2}
+{0}x
+Typing
+TypingClick
+<color=#
+</color>
+UIHover
+MapZoomOut
+MapZoomIn
+RadarPing
+Hover
+Click
+PAUSED
+ROUND {0}
+GAME OVER
+_Color
+DualShockGamepad
+Gamepad
+ActionBindingIcon
+buttonSouth
+buttonNorth
+buttonEast
+buttonWest
+start
+select
+leftTrigger
+leftTriggerButton
+rightTrigger
+rightTriggerButton
+leftShoulder
+rightShoulder
+dpad
+dpad/up
+dpad/down
+dpad/left
+dpad/right
+leftStick
+rightStick
+leftStickPress
+rightStickPress
+Cannot find binding with ID '{0}' on '{1}'
+Cannot swap bindings when interactive rebinding is ongoing
+Failed to resolve action and binding index
+Duplicate binding found: 
+Cancels in <b>{0}</b> seconds if no matching input is provided.
+Unable to load binding overrides from player preferences without a non-empty preference key.
+Gameplay
+Common/Menu
+RnnoiseVcInputFilter requires samplesPerFrame to be a multiple of {0}. Please adjust the configuration.
+Elapsed ms of {1} is greater than warning ms of {2} on frame {3}.
+Next output filter cannot be set to itself. Resetting to null.
+{0} only supports mono network audio. Received {1} channels.
+OnAudioFilterReadVcOutput
+{0} only supports {1} Hz network audio. Received {2} Hz.
+Voice chat audio clip samples per frame does not match the config!
+A01_FirstCreature
+A03_Boss1
+A05_DripCreature
+A07_BoatUpgrade
+A09_BurntCreature
+A11_KillscoreMultiplier
+A13_Boss3
+A15_SellWorth
+A17_Roulette
+A19_AllAttachments
+A21_Boss5
+A23_AllDripCreatures
+A25_FinishGame
+A27_Speedrunner
+A29_FirstEuro
+A31_MoneyInABottle
+invertx
+spawndead
+spawndripdead
+boat
+removemoney
+previsland
+oneshot
+killalldripcreatures
+resetalldripcreatures
+killboss
+noskins
+finishgame
+lockachievements
+Opus codec took too long this frame. It is recommended to decrease Opus complexity until this message is rare as long as you have a sensible max codec ms value chosen to maintain your desired fps.
+VS_VERSION_INFO
+VarFileInfo
+Translation
+StringFileInfo
+000004b0
+FileDescription
+FileVersion
+0.0.0.0
+InternalName
+Assembly-CSharp.dll
+LegalCopyright
+OriginalFilename
+Assembly-CSharp.dll
+ProductVersion
+0.0.0.0
+Assembly Version
+0.0.0.0

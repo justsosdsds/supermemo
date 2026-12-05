@@ -254,6 +254,49 @@ class TreeOps(
     }
 
     /**
+     * **物理删除**（彻底移除，不可恢复）。
+     *
+     * 与 [retire] 的区别：
+     *   · [retire] 只把状态改成 2 —— 数据全留着，视图 → 显示已退役元素 能找回来
+     *   · [purge]  把 contents 行标死、槽位置空（titleTextId=-1, state=3）、
+     *              从学习队列移除 —— **真的没了**
+     *
+     * 删除范围：[wholeBranch] = true 时整棵子树一起删。
+     * 顺序是**后序**（先子孙后自己），否则父先没了子元素会变孤儿。
+     *
+     * @return 实际删除的元素数
+     */
+    fun purge(slot: Int, wholeBranch: Boolean): Int {
+        val w = writer ?: return 0
+        // 根节点绝对不能删：contents 必须保留一个「没有父」的根行，
+        // 删掉它整个集合的树结构就断了（实测：verify 报 no root row）。
+        val rootSlot = runCatching {
+            (reader as? CollectionStore)?.contentsBuffer()?.rootRow() ?: 0
+        }.getOrNull() ?: 0
+        if (slot == rootSlot) {
+            println("[PURGE] 拒绝删除根节点 slot=" + slot)
+            return 0
+        }
+        val targets = if (wholeBranch) branchSlots(slot) else listOf(slot)
+        if (targets.isEmpty()) return 0
+        return try {
+            w.transaction {
+                var n = 0
+                // branchSlots 是前序（自己在前），反过来就是「先删子孙」
+                for (s in targets.reversed()) {
+                    runCatching { purgeElement(s) }
+                        .onSuccess { n++ }
+                        .onFailure { println("[PURGE] 槽位 $s 删除失败: " + it.message) }
+                }
+                n
+            }
+        } catch (t: Throwable) {
+            println("[PURGE] 事务失败: " + t.message)
+            0
+        }
+    }
+
+    /**
      * Learn = `smcommands.QueueElement` 等价：reps/interval 清零、状态 pending、
      * 排到 `priority.sub` 队尾（与 `DefaultLearningEngine.queue` 同一条路径）。
      */

@@ -1,0 +1,15 @@
+F:\Projects\逆向\howtofish\ilpatch\obj\Release\net8.0\ilpatch.GeneratedMSBuildEditorConfig.editorconfig
+F:\Projects\逆向\howtofish\ilpatch\obj\Release\net8.0\ilpatch.AssemblyInfoInputs.cache
+F:\Projects\逆向\howtofish\ilpatch\obj\Release\net8.0\ilpatch.AssemblyInfo.cs
+F:\Projects\逆向\howtofish\ilpatch\obj\Release\net8.0\ilpatch.csproj.CoreCompileInputs.cache
+F:\Projects\逆向\howtofish\ilpatch\obj\Release\net8.0\ilpatch.sourcelink.json
+F:\Projects\逆向\howtofish\ilpatch\bin\Release\net8.0\ilpatch.exe
+F:\Projects\逆向\howtofish\ilpatch\bin\Release\net8.0\ilpatch.deps.json
+F:\Projects\逆向\howtofish\ilpatch\bin\Release\net8.0\ilpatch.runtimeconfig.json
+F:\Projects\逆向\howtofish\ilpatch\bin\Release\net8.0\ilpatch.dll
+F:\Projects\逆向\howtofish\ilpatch\bin\Release\net8.0\ilpatch.pdb
+F:\Projects\逆向\howtofish\ilpatch\obj\Release\net8.0\ilpatch.dll
+F:\Projects\逆向\howtofish\ilpatch\obj\Release\net8.0\refint\ilpatch.dll
+F:\Projects\逆向\howtofish\ilpatch\obj\Release\net8.0\ilpatch.pdb
+F:\Projects\逆向\howtofish\ilpatch\obj\Release\net8.0\ilpatch.genruntimeconfig.cache
+F:\Projects\逆向\howtofish\ilpatch\obj\Release\net8.0\ref\ilpatch.dll

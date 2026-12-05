@@ -67,7 +67,11 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -114,7 +118,8 @@ data class TreeRow(
     val type: Int,
     val childCount: Int,
     val expanded: Boolean,
-    val due: Boolean
+    val due: Boolean,
+    val retired: Boolean = false
 )
 
 private data class TreeMenuState(val slot: Int, val x: Int, val y: Int)
@@ -159,6 +164,7 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf<TreeMenuState?>(null) }
     var prompt by remember { mutableStateOf<TextPrompt?>(null) }
     var deleteTarget by remember { mutableStateOf<Int?>(null) }
+    var purgeTarget by remember { mutableStateOf<Int?>(null) }
     var branchPrompt by remember { mutableStateOf<BranchPrompt?>(null) }
     var addChild by remember { mutableStateOf<AddChildState?>(null) }
     var browse by remember { mutableStateOf<BrowseState?>(null) }
@@ -297,6 +303,30 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
         } catch (t: Throwable) {
             controller.note("粘贴失败：${t.message ?: t.javaClass.simpleName}", StatusLevel.ERROR)
         }
+    }
+
+    /**
+     * 批量退役（多选时用）。逐个 retire，汇总结果。
+     */
+    fun retireMany(slots: Set<Int>) {
+        if (slots.isEmpty()) return
+        val o = ops() ?: return
+        val parentOfFirst = o.parentOf(slots.first())
+        mutate("Delete / Dismiss") {
+            var total = 0
+            var failed = 0
+            for (s in slots) {
+                val n = runCatching { it.retire(s, true) }.getOrElse { failed++; 0 }
+                total += n
+            }
+            if (failed > 0) {
+                "已退役 $total 个元素（$failed 项失败）"
+            } else {
+                "已退役 $total 个元素（共 ${slots.size} 项，+1=2，可在浏览器里找回）"
+            }
+        }
+        controller.clearMultiSelection()
+        if (parentOfFirst > 0) controller.selectSlot(parentOfFirst, quiet = true)
     }
 
     fun retireNow(slot: Int, wholeBranch: Boolean) {
@@ -638,7 +668,10 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
             ContextMenuItem("", separatorBefore = true),
             ContextMenuItem("Copy", onClick = { copyCurrent(slot) }),
             ContextMenuItem("Paste", enabled = canWrite && TreeClipboard.snapshot != null, onClick = { pasteCurrent(slot) }),
-            ContextMenuItem("Delete", enabled = canWrite) { deleteTarget = slot },
+            /* 退役：只标记 +1=2，数据留着，可恢复（= 原版 SuperMemo 的 Delete 行为） */
+                        ContextMenuItem("退役（可恢复）", enabled = canWrite) { deleteTarget = slot },
+                        /* 彻底删除：物理移除，不可恢复 */
+                        ContextMenuItem("彻底删除…", enabled = canWrite) { purgeTarget = slot },
             ContextMenuItem("Move", shortcut = "Ctrl+Shift+V", enabled = canWrite) {
                 prompt = TextPrompt(
                     "Move element",
@@ -845,6 +878,9 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
             return@Column
         }
 
+        // 可见顺序（Shift 范围选择用：范围是「视觉范围」不是数据顺序）
+        val visibleOrder = rows.map { it.slot }
+
         // ── 树 ──
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
@@ -852,9 +888,15 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
                     TreeItemRow(
                         row = row,
                         selected = row.slot == controller.currentSlot,
+                        multiSelected = controller.isMultiSelected(row.slot),
+                        retired = row.retired,
                         fontSize = treeFontSize,
-                        onSelect = {
-                            controller.selectSlot(row.slot)
+                        onSelect = { ctrl, shift ->
+                            when {
+                                shift -> controller.rangeSelectTo(row.slot, visibleOrder)
+                                ctrl -> controller.toggleMultiSelect(row.slot)
+                                else -> controller.selectSingle(row.slot)
+                            }
                             panelFocus.requestFocus()
                         },
                         onToggle = { controller.toggleExpanded(row.slot) },
@@ -936,10 +978,10 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
     deleteTarget?.let { slot ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
+            title = { Text("退役（可恢复）", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
             text = {
                 Text(
-                    "删除槽位 $slot 及其子树？\n\n" +
+                    "把槽位 $slot 及其子树标记为退役？\n\n" +
                         "数据安全：元素会被标记为退役（+1=2），不会物理删除；" +
                         "可在浏览器里找回（Dismiss 同一口径）。",
                     fontSize = 12.sp
@@ -947,12 +989,47 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
             },
             confirmButton = {
                 TextButton(onClick = {
+                    val targets = controller.selectedSlots.ifEmpty { setOf(slot) }
                     deleteTarget = null
-                    retireNow(slot, true)
-                }) { Text("标记退役", color = AppTheme.colors.danger) }
+                    retireMany(targets)
+                }) { Text("标记退役（${controller.selectedSlots.ifEmpty { setOf(slot) }.size} 项）", color = AppTheme.colors.danger) }
             },
             dismissButton = {
                 TextButton(onClick = { deleteTarget = null }) { Text("取消", color = AppTheme.colors.textSecondary) }
+            },
+            backgroundColor = AppTheme.colors.surface,
+            contentColor = AppTheme.colors.textPrimary
+        )
+    }
+
+    // ── 彻底删除二次确认 ──
+    purgeTarget?.let { slot ->
+        val branchCount = remember(slot) { controller.branchSlotsOf(slot).size }
+        AlertDialog(
+            onDismissRequest = { purgeTarget = null },
+            title = { Text("彻底删除（不可恢复）", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
+            text = {
+                Text(
+                    "将**物理删除**槽位 $slot 及其 ${branchCount - 1} 个子元素，共 $branchCount 个。\n\n" +
+                        "· contents.dat：从父链摘下，行标为死行\n" +
+                        "· ElementInfo.dat：槽位置空（titleTextId=-1, state=3）\n" +
+                        "· priority.sub：从学习队列移除\n\n" +
+                        "⚠ 这一步**不能撤销**。只想让它不再出现的话，用「退役」就够了。",
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    purgeTarget = null
+                    mutate("彻底删除") {
+                        val n = it.purge(slot, wholeBranch = true)
+                        "已物理删除 $n 个元素（不可恢复）"
+                    }
+                    controller.clearMultiSelection()
+                }) { Text("确认彻底删除", color = AppTheme.colors.danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { purgeTarget = null }) { Text("取消", color = AppTheme.colors.textSecondary) }
             },
             backgroundColor = AppTheme.colors.surface,
             contentColor = AppTheme.colors.textPrimary
@@ -1173,16 +1250,26 @@ private fun flattenTree(controller: AppController, root: Int): List<TreeRow> {
         val isOpen = controller.isExpanded(slot)
         // 只读当前这一层的子节点（懒加载：不展开就不会递归下去）
         val kids = controller.childrenOf(slot)
-        out += TreeRow(
-            slot = slot,
-            depth = depth,
-            title = el.title.ifBlank { "（无标题）" },
-            type = el.type,
-            childCount = kids.size,
-            expanded = isOpen,
-            due = controller.isDue(slot)
-        )
-        if (isOpen) for (k in kids) visit(k, depth + 1)
+        // 退役（Dismiss/Delete）的元素：默认不在树里显示。
+        // 之前 Dismiss 之后行还留在树里、又没有任何视觉标记，
+        // 用户会以为「删不掉」（实测踩过）。
+        val show = !el.isRetired || controller.showRetired
+        if (show) {
+            out += TreeRow(
+                slot = slot,
+                depth = depth,
+                title = el.title.ifBlank { "（无标题）" },
+                type = el.type,
+                childCount = kids.size,
+                expanded = isOpen,
+                due = controller.isDue(slot),
+                retired = el.isRetired
+            )
+        }
+        // 即使本节点被隐藏，也要往下走：退役节点下面可能还有活元素
+        if (isOpen || el.isRetired) {
+            for (k in kids) visit(k, if (show) depth + 1 else depth)
+        }
     }
     visit(root, 0)
     return out
@@ -1193,8 +1280,10 @@ private fun flattenTree(controller: AppController, root: Int): List<TreeRow> {
 private fun TreeItemRow(
     row: TreeRow,
     selected: Boolean,
+    multiSelected: Boolean,
+    retired: Boolean = false,
     fontSize: Int,
-    onSelect: () -> Unit,
+    onSelect: (ctrl: Boolean, shift: Boolean) -> Unit,
     onToggle: () -> Unit,
     onContextMenu: (slot: Int, windowX: Int, windowY: Int) -> Unit
 ) {
@@ -1202,10 +1291,14 @@ private fun TreeItemRow(
     val hovered by interaction.collectIsHoveredAsState()
     val bg = when {
         selected -> AppTheme.colors.selected
+        // 多选项用浅一档的同色，和「焦点项」区分开
+        multiSelected -> AppTheme.colors.selected.copy(alpha = 0.45f)
         hovered -> AppTheme.colors.hover
         else -> Color.Transparent
     }
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // Ctrl / Shift 状态：Compose Desktop 从 WindowInfo 读
+    val windowInfo = LocalWindowInfo.current
 
     Row(
         modifier = Modifier
@@ -1229,7 +1322,10 @@ private fun TreeItemRow(
                     }
                 }
             }
-            .clickable { onSelect() }
+            .clickable {
+                val mods = windowInfo.keyboardModifiers
+                onSelect(mods.isCtrlPressed, mods.isShiftPressed)
+            }
             .padding(start = (row.depth * 13).dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1259,8 +1355,13 @@ private fun TreeItemRow(
         Text(
             row.title,
             fontSize = fontSize.sp,
-            color = if (selected) AppTheme.colors.primaryVariant else AppTheme.colors.textPrimary,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = when {
+                retired -> AppTheme.colors.textDisabled
+                selected || multiSelected -> AppTheme.colors.primaryVariant
+                else -> AppTheme.colors.textPrimary
+            },
+            fontWeight = if (selected || multiSelected) FontWeight.SemiBold else FontWeight.Normal,
+            textDecoration = if (retired) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)

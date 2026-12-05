@@ -593,6 +593,8 @@ class FsrsTest {
 
         override fun moveToQueueTail(slot: Int) {}
         override fun ensureQueueConsistent() {}
+        override fun purgeElement(slot: Int) { retireElement(slot) }  // fake：物理删除不实现
+
         override fun retireElement(slot: Int) {}
     }
 }

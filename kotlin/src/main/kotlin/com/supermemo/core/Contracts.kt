@@ -181,6 +181,18 @@ interface TxScope {
 
     /** 标记退役（Done） */
     fun retireElement(slot: Int)
+
+    /**
+     * **物理删除**（彻底移除）。
+     *
+     * 与 [retireElement] 的区别：
+     *   · retire   → 只把状态改成 2，数据全留着，可以恢复
+     *   · purge    → 从 contents 子链摘下 + 标成死行 + 槽位置空（titleTextId=-1, state=3），
+     *                队列里一并移除。**不可恢复**。
+     *
+     * 不会自动处理子元素 —— 调用方要先决定子元素挂到哪里（[TreeOps] 里做）。
+     */
+    fun purgeElement(slot: Int)
 }
 
 // ══════════════════════════════════════════════════════════════

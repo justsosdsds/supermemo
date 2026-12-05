@@ -80,7 +80,8 @@ $tests = @(
     'com.supermemo.corpus.HtmlCorpusFidelityTest',
     'com.supermemo.corpus.ImporterGapRegressionTest',
     'com.supermemo.reader.AnnotationStoreTest',
-    'com.supermemo.engine.RichExtractTest'
+    'com.supermemo.engine.RichExtractTest',
+    'com.supermemo.engine.PurgeElementTest'
 )
 
 # ---- run ------------------------------------------------------------------

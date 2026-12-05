@@ -740,6 +740,7 @@ $body
             override fun moveToQueueTail(slot: Int) = Unit
             override fun ensureQueueConsistent() = Unit
             override fun retireElement(slot: Int) = Unit
+            override fun purgeElement(slot: Int) = Unit
         }
     }
 

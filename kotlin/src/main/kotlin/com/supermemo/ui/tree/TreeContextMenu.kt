@@ -110,74 +110,38 @@ fun TreeContextMenu(
     items: List<ContextMenuItem>,
     onDismiss: () -> Unit
 ) {
-    var openIndex by remember { mutableStateOf(-1) }
-    var openTop by remember { mutableStateOf(4.dp) }
+    // ── 为什么改成「单列 + 点击下钻」而不是「右侧第二列」 ──────────────
+    //
+    // 原实现把子菜单画成 Popup 里的**第二列**（主列 238dp + 子列 224dp ≈ 464dp）。
+    // 但知识树所在的 ComposePanel 只有约 276px 宽，
+    // 轻量 Popup 图层被面板边界裁剪 → 子菜单只剩右边约 40px，
+    // 文字全被截成 "Ite…" "To…" "Fo…"（用户截图反馈）。
+    //
+    // 现在子菜单**替换**当前列显示（点击父项进入，首项是「← 返回」），
+    // 宽度始终等于单列宽度，永远不会横向溢出，也不会被裁。
+    var stack by remember { mutableStateOf<List<List<ContextMenuItem>>>(emptyList()) }
+    val current = stack.lastOrNull() ?: items
 
     Popup(
         popupPositionProvider = FixedPopupPosition(IntOffset(x, y)),
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true, dismissOnClickOutside = true)
     ) {
-        Row(Modifier.padding(2.dp)) {
-            MenuColumn(
-                items = items,
-                modifier = Modifier.width(238.dp).menuCard(),
-                onHoverItem = { index ->
-                    if (index >= 0 && items.getOrNull(index)?.hasSubmenu == true) {
-                        openIndex = index
-                        // 子菜单 Y = 卡片上内边距 + 前面所有项的实际高度之和。
-                        //
-                        // ⚠ 2026-12-04 修 bug（用户截图反馈「子菜单位置偏移」）：
-                        //   分隔符在 items 里是**独立的空标签项** `ContextMenuItem("", separatorBefore=true)`，
-                        //   `MenuColumn` 渲染时画完 7dp 的分隔线就 `return@forEachIndexed` **不占 25dp 行**。
-                        //   而原来这里对每一项都 `top += 25.dp`，把分隔符也当成整行，
-                        //   于是每个分隔符多算 25dp —— Tools 前面有 4 个分隔符，就下漂了 100dp。
-                        //
-                        //   现在按渲染的真实高度算：
-                        //     纯分隔项（空标签 + separatorBefore） → 只有 7dp
-                        //     普通项                              → 25dp（若带 separatorBefore 再加 7dp）
-                        var top = 4.dp
-                        for (i in 0 until index) {
-                            val it = items[i]
-                            val pureSeparator = it.label.isEmpty() && it.separatorBefore
-                            if (pureSeparator) {
-                                top += 7.dp
-                            } else {
-                                top += 25.dp
-                                if (it.separatorBefore) top += 7.dp
-                            }
-                        }
-                        openTop = top
-                    } else if (index >= 0) {
-                        openIndex = -1
-                    }
-                },
-                onActivate = { item ->
-                    if (item.hasSubmenu) {
-                        // 点击父项也展开（悬停已经展开）
-                    } else {
-                        item.onClick?.invoke()
-                        onDismiss()
-                    }
+        MenuColumn(
+            items = current,
+            showBack = stack.isNotEmpty(),
+            modifier = Modifier.width(238.dp).menuCard(),
+            onHoverItem = { },
+            onBack = { stack = stack.dropLast(1) },
+            onActivate = { item ->
+                if (item.hasSubmenu) {
+                    stack = stack + listOf(item.children)
+                } else {
+                    item.onClick?.invoke()
+                    onDismiss()
                 }
-            )
-            val sub = items.getOrNull(openIndex)
-            if (sub != null && sub.hasSubmenu) {
-                Spacer(Modifier.width(2.dp))
-                MenuColumn(
-                    items = sub.children,
-                    modifier = Modifier
-                        .offset(y = openTop)
-                        .width(224.dp)
-                        .menuCard(),
-                    onHoverItem = { _ -> },
-                    onActivate = { item ->
-                        item.onClick?.invoke()
-                        onDismiss()
-                    }
-                )
             }
-        }
+        )
     }
 }
 
@@ -191,10 +155,26 @@ private fun Modifier.menuCard(): Modifier = this
 private fun MenuColumn(
     items: List<ContextMenuItem>,
     modifier: Modifier,
+    showBack: Boolean = false,
     onHoverItem: (index: Int) -> Unit,
+    onBack: () -> Unit = {},
     onActivate: (ContextMenuItem) -> Unit
 ) {
     Column(modifier) {
+        if (showBack) {
+            MenuRow(
+                item = ContextMenuItem("← 返回", onClick = {}),
+                onHover = { },
+                onActivate = onBack
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                    .height(1.dp)
+                    .background(AppTheme.colors.border)
+            )
+        }
         items.forEachIndexed { index, item ->
             if (item.separatorBefore) {
                 Box(

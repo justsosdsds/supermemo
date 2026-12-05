@@ -333,6 +333,9 @@ class FakeCollection(
             for (s in live.sorted()) if (s !in c.priorityIds) c.priorityIds.add(s)
         }
 
+        override fun purgeElement(slot: Int) { retireElement(slot) }  // fake：物理删除不实现
+
+
         override fun retireElement(slot: Int) {
             putState(slot, ElementState.RETIRED)
         }

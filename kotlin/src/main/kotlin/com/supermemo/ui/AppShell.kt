@@ -1,6 +1,7 @@
 package com.supermemo.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -17,6 +18,9 @@ import androidx.compose.ui.unit.dp
 import com.supermemo.reader.jcef.JcefReaderBackend
 import com.supermemo.reader.jcef.ReaderStatus
 import com.supermemo.reader.jcef.ReaderStatusEvent
+import com.supermemo.ui.browser.BrowserScreen
+import com.supermemo.ui.priority.QueuePanel
+import com.supermemo.ui.stats.StatsScreen
 import com.supermemo.ui.theme.AppTheme
 import java.awt.BorderLayout
 import java.awt.Dimension
@@ -175,6 +179,10 @@ object AppShell {
             }
 
             // ── 中：阅读区（JCEF 或 Compose，按后端切换）──
+            // 裸 JFrame 不会自动带菜单栏（Compose 的 Window{MenuBar{}} 才有），
+            // 这里补一个等效的 Swing 菜单 —— 否则「文件 → 导入 EPUB…」这类入口用户根本看不到。
+            f.jMenuBar = AwtMenuBar.build(controller, f)
+
             val centerHost = JPanel(BorderLayout())
             f.add(topPanel, BorderLayout.NORTH)
             f.add(leftPanel, BorderLayout.WEST)
@@ -182,7 +190,13 @@ object AppShell {
             f.add(bottomPanel, BorderLayout.SOUTH)
             f.add(centerHost, BorderLayout.CENTER)
 
-            installCenter(controller, centerHost, f)
+            // 中心区要跟着 controller.view 走（阅读/浏览器/统计/队列/计划）：
+            // 之前只按 readerBackend 装，导致点视图标签时高亮变了、内容不变 ——
+            // 用户看到的就是「这一排按钮失效」。
+            shellLeftPanel = leftPanel
+            shellRightPanel = rightPanel
+            shellCenterHost = centerHost
+            installCenterForView(controller, centerHost, f, leftPanel, rightPanel)
 
             // ── 弹层：独立 JDialog（重量级 JCEF 会盖住轻量 Compose 浮层）──
             overlayDialog = JDialog(f, "SuperMemo 对话框", false).apply {
@@ -204,6 +218,7 @@ object AppShell {
                 isVisible = false
             }
             startOverlayWatcher(controller)
+            startViewWatcher(controller, f)
 
             // ── 全局快捷键分发（先于 JCEF / Compose）──
             installShortcuts(controller, f)
@@ -508,6 +523,112 @@ object AppShell {
     }
 
     /** 中部区域：按后端类型装入 JCEF 或 Compose 阅读区 */
+    // ── 视图驱动的中心区 ────────────────────────────────────────
+    @Volatile private var shellLeftPanel: javax.swing.JComponent? = null
+    @Volatile private var shellRightPanel: javax.swing.JComponent? = null
+    @Volatile private var shellCenterHost: JPanel? = null
+    @Volatile private var lastInstalledView: String? = null
+    @Volatile private var shellViewRunning = false
+
+    /**
+     * 按 `controller.view` 装配中心区。
+     *
+     * · READER          → 阅读区（JCEF 或 Compose）
+     * · BROWSER/QUEUE/PLAN/STATS → 对应的 Compose 面板
+     *
+     * 非阅读视图时把左右栏藏起来（与 MainScreen 的布局一致：
+     * 那些视图是整块占满的，不带知识树和属性面板）。
+     */
+    private fun installCenterForView(
+        controller: AppController, host: JPanel, f: JFrame,
+        left: javax.swing.JComponent, right: javax.swing.JComponent
+    ) {
+        val isReader = controller.view == MainView.READER
+        left.isVisible = isReader
+        right.isVisible = isReader
+        if (isReader) {
+            installCenter(controller, host, f)
+        } else {
+            installComposeView(controller, host, f)
+        }
+        lastInstalledView = controller.view.name
+        f.revalidate()
+        f.repaint()
+    }
+
+    /** 装一个整块的 Compose 视图（浏览器/队列/计划/统计） */
+    private fun installComposeView(controller: AppController, host: JPanel, f: JFrame) {
+        // 阅读会话停掉，但**不要动 CEF 内核** —— 切回阅读时直接复用
+        readerSession?.let { runCatching { it.shutdown() } }
+        readerSession = null
+        controller.onHighlightsChanged = null
+
+        host.removeAll()
+        val cp = ComposePanel().apply {
+            setContent {
+                AppTheme(
+                    mode = controller.settings.theme,
+                    uiFont = controller.settings.uiFont,
+                    fontScale = controller.settings.uiFontScale
+                ) {
+                    when (controller.view) {
+                        MainView.BROWSER -> BrowserScreen(
+                            controller = controller,
+                            onOpenElement = { slot ->
+                                controller.selectSlot(slot)
+                                controller.view = MainView.READER
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            onClose = { controller.view = MainView.READER }
+                        )
+                        MainView.QUEUE -> QueuePanel(
+                            manager = controller.priorityManager,
+                            modifier = Modifier.fillMaxSize(),
+                            refreshKey = controller.statsRefresh,
+                            onOpenPriority = { controller.priorityManager?.let { } },
+                            onOpenSpread = { controller.spreadVisible = true }
+                        )
+                        MainView.PLAN -> SimplePlanView(controller)
+                        MainView.STATS -> StatsScreen(
+                            stats = controller.statsStore,
+                            modifier = Modifier.fillMaxSize(),
+                            selectedSlot = controller.currentSlot.takeIf { it > 0 },
+                            refreshKey = controller.statsRefresh,
+                            onRequestPostpone = { controller.postponeVisible = true }
+                        )
+                        else -> Box(Modifier.fillMaxSize())
+                    }
+                }
+            }
+        }
+        host.add(cp, BorderLayout.CENTER)
+        host.revalidate()
+        host.repaint()
+        println("[SHELL] 中心区切到视图 " + controller.view)
+    }
+
+    /** 轮询 controller.view，变了就重装中心区 */
+    private fun startViewWatcher(controller: AppController, f: JFrame) {
+        if (shellViewRunning) return
+        shellViewRunning = true
+        Thread {
+            while (shellViewRunning) {
+                runCatching { Thread.sleep(180) }
+                val host = shellCenterHost ?: continue
+                val left = shellLeftPanel ?: continue
+                val right = shellRightPanel ?: continue
+                val cur = runCatching { controller.view.name }.getOrNull() ?: continue
+                if (cur != lastInstalledView) {
+                    SwingUtilities.invokeLater {
+                        runCatching { installCenterForView(controller, host, f, left, right) }
+                            .onFailure { println("[SHELL] 切换视图失败: " + it) }
+                    }
+                    runCatching { Thread.sleep(260) }   // 等这次装完再继续
+                }
+            }
+        }.apply { isDaemon = true; name = "shell-view-watcher" }.start()
+    }
+
     private fun installCenter(controller: AppController, host: JPanel, f: JFrame) {
         // 切换前先把旧的阅读会话与监听拆干净，避免两份同时活着
         // （否则切到 Compose 后 JCEF 的加载事件还会往状态栏写）
