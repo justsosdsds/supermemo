@@ -156,7 +156,14 @@ object AppShell {
                             uiFont = controller.settings.uiFont,
                             fontScale = controller.settings.uiFontScale
                         ) {
+                            // 必须自己涂背景：ComposePanel 默认是白的，
+                        // 不涂的话深色主题下「浅字 + 白底」几乎看不清（实测）
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.fillMaxSize()
+                                .background(AppTheme.colors.background)
+                        ) {
                             ContentsPanel(controller, Modifier.fillMaxSize())
+                        }
                         }
                     }
                 }
@@ -173,7 +180,10 @@ object AppShell {
                             uiFont = controller.settings.uiFont,
                             fontScale = controller.settings.uiFontScale
                         ) {
-                            Column(Modifier.fillMaxSize()) {
+                            Column(
+                                Modifier.fillMaxSize()
+                                    .background(AppTheme.colors.background)
+                            ) {
                                 RightPanel(controller, RIGHT_W.dp, Modifier.weight(1f))
                                 LearnBar(controller)
                             }

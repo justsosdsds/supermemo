@@ -1474,9 +1474,23 @@ evision 的 setter 是 private，
         setStatus("设置已保存")
     }
 
+    /** 当前是否处于深色外观（阅读区深色、面板配色都看它） */
+    val isDarkTheme: Boolean
+        get() = when (settings.theme) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> runCatching {
+                com.supermemo.ui.theme.SystemTheme.isDark()
+            }.getOrDefault(false)
+        }
+
+    /** 主题变了要让阅读区重新注入/移除深色 CSS */
+    var onThemeChanged: (() -> Unit)? = null
+
     fun setTheme(mode: ThemeMode) {
         settings = settings.copy(theme = mode).also { it.save() }
         setStatus("主题：${themeName(mode)}")
+        onThemeChanged?.invoke()
     }
 
     fun cycleTheme() {

@@ -145,6 +145,27 @@ class JcefReaderBackend(
     // 不是简单地改字号（改字号会破坏固定版式和表格列宽）。
 
     /** 当前的缩放层级（Chromium 语义：0 = 100%，每级约 ×1.2） */
+    /**
+     * 阅读区深色模式：往页面注入 / 移除一段覆盖用的 CSS。
+     *
+     * 只改背景、文字、链接、表格线；**图片和 SVG 不动** ——
+     * 用 `filter: invert(1)` 会把照片和公式一起反掉，内容就毁了。
+     */
+    fun setReaderDark(on: Boolean) {
+        lastDark = on
+        val b = browser ?: return
+        runCatching {
+            b.executeJavaScript(
+                "window.smSetDark && window.smSetDark(" + on + ");", "", 0
+            )
+        }
+        println("[DARK] reader dark = " + on)
+    }
+
+    /** 记住深色状态：新页面加载完要重新注入 */
+    @Volatile private var lastDark = false
+    fun isReaderDark(): Boolean = lastDark
+
     fun zoomLevel(): Double = runCatching { browser?.zoomLevel ?: 0.0 }.getOrDefault(0.0)
 
     /**

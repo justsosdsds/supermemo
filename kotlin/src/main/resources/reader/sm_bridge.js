@@ -323,3 +323,54 @@
     send({ kind: 'ready', scrollTop: Math.round(window.scrollY || 0) });
   }, 50);
 })();
+
+  // ══════════════════════════════════════════════════════════════════
+  //  阅读区深色模式
+  // ══════════════════════════════════════════════════════════════════
+  //
+  // 为什么要覆盖 CSS 而不是简单反色：
+  //   `filter: invert(1)` 会把图片、照片、公式一起反掉，内容就毁了。
+  //   这里只改「背景 / 文字 / 链接」三类，图片和 SVG 保持原样。
+  var SM_DARK_ID = 'sm-dark-mode';
+
+  window.smSetDark = function (on) {
+    var old = document.getElementById(SM_DARK_ID);
+    if (!on) {
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      return;
+    }
+    if (old) return;
+    var css = [
+      'html, body { background-color: #14161a !important; color: #d7dbe0 !important; }',
+      /* 块级容器背景透明，否则很多书会在 <div> 上写白底 */
+      'div, section, article, main, header, footer, aside, nav,',
+      'p, li, td, th, tr, tbody, thead, tfoot, blockquote, figure, figcaption,',
+      'h1, h2, h3, h4, h5, h6, span, strong, em, i, b, u, small, code, pre {',
+      '  background-color: transparent !important;',
+      '}',
+      /* 正文颜色统一（作者样式里常写死 #000） */
+      'p, li, td, th, blockquote, figcaption, h1, h2, h3, h4, h5, h6,',
+      'span, strong, em, i, b, u, small, code, pre, div, section, article {',
+      '  color: #d7dbe0 !important;',
+      '}',
+      'a, a:visited { color: #6cb6ff !important; }',
+      'hr { border-color: #3a3f46 !important; }',
+      /* 表格线 */
+      'table, td, th { border-color: #3a3f46 !important; }',
+      /* 图片/公式/视频保持原样 —— 不反色，不加滤镜 */
+      'img, svg, math, video, canvas, iframe { filter: none !important; }',
+      /* 高亮仍然要看得出来 */
+      '.sm-hl { mix-blend-mode: normal; }',
+      /* 选中文字 */
+      '::selection { background: #2f6fb5 !important; color: #fff !important; }'
+    ].join('\n');
+    var st = document.createElement('style');
+    st.id = SM_DARK_ID;
+    st.type = 'text/css';
+    st.appendChild(document.createTextNode(css));
+    (document.head || document.documentElement).appendChild(st);
+  };
+
+  window.smIsDark = function () {
+    return !!document.getElementById(SM_DARK_ID);
+  };

@@ -80,6 +80,9 @@ internal class ReaderSession(
         controller.onAppZoomChanged = { f ->
             runCatching { backend.setZoomFactor(f) }
         }
+        controller.onThemeChanged = {
+            runCatching { backend.setReaderDark(controller.isDarkTheme) }
+        }
         // 选区 → 控制器
         backend.onSelection = { sel ->
             SwingUtilities.invokeLater {
@@ -292,6 +295,8 @@ internal class ReaderSession(
         restoreReadPoint(slot)
         // 每次加载完都重新应用缩放（Chromium 的 zoom 不保证跟着新文档走）
         runCatching { backend.setZoomFactor(controller.appZoom) }
+        // 阅读区深色：跟随应用主题（深色主题 → 页面也用深色）
+        runCatching { backend.setReaderDark(controller.isDarkTheme) }
         handlePendingJump(slot)
         // 桥脚本注入有几百毫秒延迟，重试一次
         Thread {
