@@ -86,6 +86,7 @@ import com.supermemo.core.ElementType
 import com.supermemo.core.ExportRequest
 import com.supermemo.core.RegistryFamily
 import com.supermemo.engine.Exporter
+import com.supermemo.engine.CollectionStore
 import com.supermemo.engine.TreeOps
 import com.supermemo.ui.browser.FindDialog
 import com.supermemo.ui.concept.ConceptMapPanel
@@ -327,6 +328,75 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
         }
         controller.clearMultiSelection()
         if (parentOfFirst > 0) controller.selectSlot(parentOfFirst, quiet = true)
+    }
+
+    /**
+     * 「退役」确认框。
+     *
+     * ⚠ 为什么用 Swing 的 JOptionPane 而不是 Compose 的 AlertDialog：
+     *   Compose 的 AlertDialog 放在知识树这个 ComposePanel（约 276px 宽）里时，
+     *   会被渲染成**面板内部**的图层并被裁剪 —— 弹窗挤在左下角、文字被切断，
+     *   用户根本注意不到，表现就是「点了删除没反应」（实测截图确认）。
+     *   Swing 对话框是独立的原生窗口，尺寸/位置/置顶都正常。
+     */
+    fun confirmRetire(slot: Int) {
+        val targets = controller.selectedSlots.ifEmpty { setOf(slot) }
+        val n = targets.size
+        val branch = controller.branchSlotsOf(slot).size
+        val msg = buildString {
+            append("把槽位 ").append(slot)
+            if (branch > 1) append(" 及其 ").append(branch - 1).append(" 个子元素")
+            append(" 标记为退役？\n\n")
+            if (n > 1) append("当前多选了 ").append(n).append(" 项，会一起退役。\n\n")
+            append("· 数据全部保留，只把状态改成 2\n")
+            append("· 树里默认不再显示，可在「视图 → 显示已退役元素」找回来")
+        }
+        val ok = javax.swing.JOptionPane.showConfirmDialog(
+            null, msg, "退役（可恢复）",
+            javax.swing.JOptionPane.OK_CANCEL_OPTION,
+            javax.swing.JOptionPane.QUESTION_MESSAGE
+        ) == javax.swing.JOptionPane.OK_OPTION
+        if (ok) retireMany(targets)
+    }
+
+    /** 「彻底删除」确认框（物理移除，不可恢复）。用 Swing 的原因同上。 */
+    fun confirmPurge(slot: Int) {
+        val branch = controller.branchSlotsOf(slot).size
+        val isRoot = runCatching {
+            (controller.reader as? CollectionStore)?.contentsBuffer()?.rootRow() == slot
+        }.getOrDefault(false)
+        if (isRoot) {
+            javax.swing.JOptionPane.showMessageDialog(
+                null,
+                "根节点不能删除 ——\ncontents.dat 必须保留一个没有父节点的根行，\n" +
+                    "删掉它整棵知识树的结构就断了。",
+                "不能删除根节点",
+                javax.swing.JOptionPane.WARNING_MESSAGE
+            )
+            return
+        }
+        val msg = buildString {
+            append("将【物理删除】槽位 ").append(slot)
+            if (branch > 1) append(" 及其 ").append(branch - 1).append(" 个子元素")
+            append("，共 ").append(branch).append(" 个元素。\n\n")
+            append("落盘动作：\n")
+            append("· contents.dat：从父链摘下，整行标为死行\n")
+            append("· ElementInfo.dat：槽位置空（titleTextId = -1）\n")
+            append("· priority.sub：从学习队列移除\n\n")
+            append("⚠ 这一步不能撤销。只是不想再看到它的话，用「退役」就够了。")
+        }
+        val ok = javax.swing.JOptionPane.showConfirmDialog(
+            null, msg, "彻底删除（不可恢复）· " + branch + " 个元素",
+            javax.swing.JOptionPane.OK_CANCEL_OPTION,
+            javax.swing.JOptionPane.WARNING_MESSAGE
+        ) == javax.swing.JOptionPane.OK_OPTION
+        if (ok) {
+            mutate("彻底删除") {
+                val cnt = it.purge(slot, wholeBranch = true)
+                "已物理删除 $cnt 个元素（不可恢复）"
+            }
+            controller.clearMultiSelection()
+        }
     }
 
     fun retireNow(slot: Int, wholeBranch: Boolean) {
@@ -669,9 +739,13 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
             ContextMenuItem("Copy", onClick = { copyCurrent(slot) }),
             ContextMenuItem("Paste", enabled = canWrite && TreeClipboard.snapshot != null, onClick = { pasteCurrent(slot) }),
             /* 退役：只标记 +1=2，数据留着，可恢复（= 原版 SuperMemo 的 Delete 行为） */
-                        ContextMenuItem("退役（可恢复）", enabled = canWrite) { deleteTarget = slot },
+                        ContextMenuItem("退役（可恢复）", enabled = canWrite) {
+                            confirmRetire(slot)
+                        },
                         /* 彻底删除：物理移除，不可恢复 */
-                        ContextMenuItem("彻底删除…", enabled = canWrite) { purgeTarget = slot },
+                        ContextMenuItem("彻底删除…", enabled = canWrite) {
+                            confirmPurge(slot)
+                        },
             ContextMenuItem("Move", shortcut = "Ctrl+Shift+V", enabled = canWrite) {
                 prompt = TextPrompt(
                     "Move element",
