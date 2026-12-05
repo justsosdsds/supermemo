@@ -1032,9 +1032,9 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
         visible = prompt != null,
         title = prompt?.title ?: "输入",
         width = 640, height = 340,
-        themeMode = controller.settings.theme,
-        uiFont = controller.settings.uiFont,
-        fontScale = controller.settings.uiFontScale,
+        themeMode = { controller.settings.theme },
+        uiFont = { controller.settings.uiFont },
+        fontScale = { controller.settings.uiFontScale },
         onCloseRequest = { prompt = null }
     ) {
         // ── 文本输入（Rename / Insert sibling / Name node / Subset / Move / Font）──
@@ -1078,9 +1078,9 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
         visible = branchPrompt != null,
         title = branchPrompt?.let { if (it.action == BranchPrompt.LEARN) "Learn · 分支级" else "Dismiss · 分支级" } ?: "确认",
         width = 640, height = 330,
-        themeMode = controller.settings.theme,
-        uiFont = controller.settings.uiFont,
-        fontScale = controller.settings.uiFontScale,
+        themeMode = { controller.settings.theme },
+        uiFont = { controller.settings.uiFont },
+        fontScale = { controller.settings.uiFontScale },
         onCloseRequest = { branchPrompt = null }
     ) {
         // ── Learn / Dismiss 分支级确认 ──
@@ -1121,9 +1121,9 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
         visible = addChild != null,
         title = "Add child · 类型",
         width = 600, height = 460,
-        themeMode = controller.settings.theme,
-        uiFont = controller.settings.uiFont,
-        fontScale = controller.settings.uiFontScale,
+        themeMode = { controller.settings.theme },
+        uiFont = { controller.settings.uiFont },
+        fontScale = { controller.settings.uiFontScale },
         onCloseRequest = { addChild = null }
     ) {
         // ── New → Add child：类型选择（原版取工具栏当前类型；这里让用户选）──
@@ -1164,9 +1164,9 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
         visible = historyTarget != null,
         title = historyTarget?.let { "Repetition history · 槽位 $it" } ?: "Repetition history",
         width = 760, height = 580,
-        themeMode = controller.settings.theme,
-        uiFont = controller.settings.uiFont,
-        fontScale = controller.settings.uiFontScale,
+        themeMode = { controller.settings.theme },
+        uiFont = { controller.settings.uiFont },
+        fontScale = { controller.settings.uiFontScale },
         onCloseRequest = { historyTarget = null }
     ) {
         // ── Repetition history ──
@@ -1204,9 +1204,9 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
         visible = browse != null,
         title = browse?.title ?: "浏览",
         width = 760, height = 620,
-        themeMode = controller.settings.theme,
-        uiFont = controller.settings.uiFont,
-        fontScale = controller.settings.uiFontScale,
+        themeMode = { controller.settings.theme },
+        uiFont = { controller.settings.uiFont },
+        fontScale = { controller.settings.uiFontScale },
         onCloseRequest = { browse = null }
     ) {
         // ── View → Branch / Descendants / Selection / Children ──
@@ -1244,9 +1244,9 @@ fun ContentsPanel(controller: AppController, modifier: Modifier = Modifier) {
         visible = info != null,
         title = info?.title ?: "说明",
         width = 680, height = 380,
-        themeMode = controller.settings.theme,
-        uiFont = controller.settings.uiFont,
-        fontScale = controller.settings.uiFontScale,
+        themeMode = { controller.settings.theme },
+        uiFont = { controller.settings.uiFont },
+        fontScale = { controller.settings.uiFontScale },
         onCloseRequest = { info = null }
     ) {
         // ── 只读说明（Set hook / Transfer / 未实现项）──

@@ -87,9 +87,14 @@ fun AppDialogWindow(
     width: Int = 560,
     height: Int = 360,
     resizable: Boolean = false,
-    themeMode: ThemeMode? = null,
-    uiFont: String = "",
-    fontScale: Float = 1f,
+    // ⚠ 这三个必须是 **lambda**，不能是值。
+    //   对话框的 ComposePanel 只 setContent 一次，如果传的是值，
+    //   主题就永远停在创建对话框那一刻（实测：主窗口切深色后对话框仍是浅色）。
+    //   传 lambda 后，对话框自己的 composition 里读 controller.settings，
+    //   而 settings 是 mutableStateOf → 主题一变就会重组。
+    themeMode: () -> ThemeMode = { ThemeMode.SYSTEM },
+    uiFont: () -> String = { "" },
+    fontScale: () -> Float = { 1f },
     onCloseRequest: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -102,10 +107,14 @@ fun AppDialogWindow(
     val panel = remember {
         ComposePanel().apply {
             setContent {
+                // 在**对话框自己的** composition 里读，才会跟随变化
+                val mode = themeMode()
+                val font = uiFont()
+                val scale = fontScale()
                 AppTheme(
-                    mode = themeMode ?: ThemeMode.SYSTEM,
-                    uiFont = uiFont,
-                    fontScale = fontScale
+                    mode = mode,
+                    uiFont = font,
+                    fontScale = scale
                 ) {
                     Box(
                         Modifier.fillMaxSize().background(AppTheme.colors.background),

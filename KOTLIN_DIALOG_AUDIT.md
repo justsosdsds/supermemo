@@ -149,16 +149,44 @@ ctrl && e.keyCode == KeyEvent.VK_K -> { controller.paletteVisible = true; true }
 | 退役 / 彻底删除 | 右键 → 对应项 | ✅ Swing 确认框 416×167（上一轮已验，日志 `已退役 1 个元素`） |
 | 知识树右键菜单 | 右键 | ✅ 完整显示 + 子菜单下钻正常 |
 
-### 未能实测的项（如实记录）
+### 第二轮补充实测（本轮新增）
+
+| 对话框 / 能力 | 触发方式 | 结果 |
+|---|---|---|
+| **Learn 分支确认** | Ctrl+L（根节点） | ✅ [Learn · 分支级] 640×330，显示「共 187 个元素」 |
+| **焦点恢复** | 开对话框中→关闭→再按同一快捷键 | ✅ 关闭后第二次 Ctrl+G 仍能打开 [Go to] |
+| **深色主题** | 顶栏「浅色」按钮切到深色 → 开对话框 | ✅ 对话框卡片变深色，与主窗口一致（截图 docs/fidelity/dialog_dark.png） |
+| **高 DPI（200%）** | JAVA_TOOL_OPTIONS=-Dsun.java2d.uiScale=2 | ✅ 对话框 640×330 → **1280×660**（等比缩放），文字放大、无裁切（截图 docs/fidelity/dialog_hidpi_2x.png） |
+
+### 本轮修掉的第三个真实缺陷：对话框不跟随主题切换
+
+第一版 AppDialogWindow 把主题当成**值**传进来：
+
+`kotlin
+AppDialogWindow(themeMode = controller.settings.theme, ...)
+// 内部：remember { ComposePanel().apply { setContent { AppTheme(mode = themeMode) } } }
+`
+
+setContent 只执行一次，	hemeMode 在**创建对话框那一刻**就被捕获了。
+实测：主窗口切到深色后，对话框仍然是浅色。
+
+修复：三个主题相关参数改成 **lambda**，在对话框**自己的 composition** 里求值：
+
+`kotlin
+themeMode: () -> ThemeMode = { ThemeMode.SYSTEM },
+// 内部：setContent { val mode = themeMode(); AppTheme(mode = mode, ...) }
+`
+
+因为 controller.settings 是 mutableStateOf，在对话框 composition 里读它就会订阅变化，
+主题一变对话框立即重组。
+
+### 仍未实测的项
 
 | 项 | 原因 |
 |---|---|
-| **Learn / Dismiss 分支确认** | 脚本点中的节点没有子元素，`startBranchAction` 直接执行不弹确认。**该块与已验证的 4 个对话框用完全相同的 `AppDialogWindow` 包装**，但这一项本身没有实测通过 |
-| **DropDownMenu（ConceptSelectBox）** | 主壳没有引用 `ConceptEditor`，运行期不可达 |
-| **高 DPI 缩放** | 未在 150%/200% 缩放环境下验证 |
-| **深色主题下的对话框** | 代码走同一 `AppTheme`，但未逐项截图对比 |
-
----
+| **150% 缩放** | 只测了 200%（2x）与 100% |
+| **DropDownMenu（ConceptSelectBox）** | 主壳没有引用 ConceptEditor，运行期不可达 |
+| **AppOverlays 里那 39 个对话框逐项截图** | 抽查了 notes / settings / import，未逐项 |
 
 ## 7. 回归
 
