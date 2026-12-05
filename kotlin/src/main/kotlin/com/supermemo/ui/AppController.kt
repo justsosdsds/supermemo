@@ -489,6 +489,47 @@ evision 的 setter 是 private，
             mailImportVisible || layoutVisible || localizationVisible ||
             notesVisible || highlightsVisible
 
+    /**
+     * 关掉**所有**浮层。
+     *
+     * 为什么需要：浮层宿主是同一个 JDialog，用户用窗口的 X 关掉它时，
+     * 只是把 JDialog 隐藏了，*Visible 标志还是 true ——
+     * 之后 anyOverlayVisible() 恒为 true，监视器看不到「false→true」的跳变，
+     * **下一个浮层就再也弹不出来**（实测踩过）。
+     * 所以 JDialog 的关闭事件必须把这些标志一起复位。
+     */
+    fun dismissAllOverlays() {
+        paletteVisible = false
+        settingsVisible = false
+        aboutVisible = false
+        intervalRequest = null
+        optionsVisible = false
+        registryVisible = false
+        webImportVisible = false
+        spreadVisible = false
+        importVisible = false
+        exportVisible = false
+        backupVisible = false
+        postponeVisible = false
+        sessionVisible = false
+        fsrsPanelVisible = false
+        mercyVisible = false
+        learnSimVisible = false
+        tasklistVisible = false
+        hitEditorVisible = false
+        stylesheetVisible = false
+        spellVisible = false
+        planParamVisible = false
+        analysisVisible = false
+        scriptVisible = false
+        fileBrowserVisible = false
+        mailImportVisible = false
+        layoutVisible = false
+        localizationVisible = false
+        notesVisible = false
+        highlightsVisible = false
+    }
+
     var status by mutableStateOf("未打开集合 · 请从欢迎页选择或打开一个 SuperMemo 集合")
         private set
     var statusLevel by mutableStateOf(StatusLevel.INFO)

@@ -84,6 +84,9 @@ object AppShell {
     /** 外壳是否还在跑（浮层监控线程的循环条件，不能用 frame.isDisplayable 判断） */
     @Volatile private var shellRunning = true
 
+    /** 主窗口引用（浮层居中 / 焦点归还用） */
+    @Volatile private var shellFrame: JFrame? = null
+
     fun launch(
         controller: AppController,
         stressSwitch: Int = 0,
@@ -189,6 +192,7 @@ object AppShell {
             f.add(rightPanel, BorderLayout.EAST)
             f.add(bottomPanel, BorderLayout.SOUTH)
             f.add(centerHost, BorderLayout.CENTER)
+            shellFrame = f
 
             // 中心区要跟着 controller.view 走（阅读/浏览器/统计/队列/计划）：
             // 之前只按 readerBackend 装，导致点视图标签时高亮变了、内容不变 ——
@@ -216,6 +220,15 @@ object AppShell {
                 setSize(980, 720)
                 setLocationRelativeTo(f)
                 isVisible = false
+                // 用户用窗口 X 关掉浮层时，必须把所有 *Visible 标志复位，
+                // 否则 anyOverlayVisible() 恒为 true，下一个浮层再也弹不出来（实测踩过）。
+                defaultCloseOperation = JDialog.HIDE_ON_CLOSE
+                addWindowListener(object : WindowAdapter() {
+                    override fun windowClosing(e: WindowEvent) {
+                        runCatching { controller.dismissAllOverlays() }
+                        isVisible = false
+                    }
+                })
             }
             startOverlayWatcher(controller)
             startViewWatcher(controller, f)
@@ -755,11 +768,19 @@ object AppShell {
                         overlayDialog?.let { d ->
                             if (any) {
                                 if (!d.isVisible) {
+                                    // ⚠ 每次显示都**重新居中**：
+                                    //   对话框是在主窗口完成布局之前 setLocationRelativeTo 的，
+                                    //   之后主窗口被移动/改尺寸，弹层就停在旧位置（实测偏移 530x250px）。
+                                    d.setLocationRelativeTo(shellFrame)
                                     d.setVisible(true)
                                     d.toFront()
+                                    d.requestFocus()
                                 }
                             } else {
                                 d.isVisible = false
+                                // 关掉弹层后把焦点还给主窗口
+                                shellFrame?.toFront()
+                                shellFrame?.requestFocus()
                             }
                         }
                     }

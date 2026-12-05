@@ -180,6 +180,36 @@ themeMode: () -> ThemeMode = { ThemeMode.SYSTEM },
 因为 controller.settings 是 mutableStateOf，在对话框 composition 里读它就会订阅变化，
 主题一变对话框立即重组。
 
+### 第三轮补充实测
+
+| 能力 | 验证方式 | 结果 |
+|---|---|---|
+| **高 DPI 1.5×** | -Dsun.java2d.uiScale=1.5 | ✅ 对话框 640×330 → **960×495**（精确 1.5 倍） |
+| **浮层宿主居中** | 打开命令面板 / 笔记浮层，量中心偏移 | ❌→✅ 修复前偏移 **(530,250)**；修复后 **(0,0)** / (0,15) |
+| **浮层关闭复位** | 用 X 关掉笔记浮层→再按 Ctrl+K | ✅ 命令面板仍能弹出（修复前会永久失效） |
+| **浮层内容渲染** | 笔记浮层截图 | ✅ 980×720，内容完整（docs/fidelity/overlay_notes_host.png） |
+
+缩放矩阵（实测）：
+
+| 缩放 | 640×330 的对话框实际尺寸 |
+|---|---|
+| 100% | 640×330 |
+| 150% | 960×495 |
+| 200% | 1280×660 |
+
+### 第三轮修掉的两个真实缺陷
+
+**① 浮层宿主从不重新居中**
+overlayDialog 是在主窗口**完成布局之前**做 setLocationRelativeTo(f) 的，
+之后主窗口被移动/改尺寸，弹层就停在旧位置 —— 实测中心偏移 **(530,250) px**。
+修复：每次由隐藏变可见时重新 setLocationRelativeTo(shellFrame)。
+
+**② 用 X 关掉浮层后，所有浮层永久失效**
+浮层宿主是同一个 JDialog；用户点 X 只是把窗口隐藏，
+controller.*Visible 标志仍是 	rue → nyOverlayVisible() 恒为 true →
+监视器看不到 alse→true 的跳变 → **之后任何浮层都弹不出来**。
+修复：给 JDialog 加 windowClosing → controller.dismissAllOverlays() 复位全部标志。
+
 ### 仍未实测的项
 
 | 项 | 原因 |
