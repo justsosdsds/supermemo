@@ -381,6 +381,9 @@ internal class ReaderSession(
     /** 目录是否已经发布过（同一本书不重复渲染，避免滚动位置被打回顶部） */
     @Volatile private var tocPublished: Boolean = false
 
+    /** 上次发布的目录 JSON —— 页面重载后 JS 状态清零，用它重发 */
+    @Volatile private var tocJsonCache: String = ""
+
     /** 目录高亮所属的槽位。换了元素才允许用标记里的章节覆盖 */
     @Volatile private var tocSlot: Int = -1
 
@@ -419,11 +422,25 @@ internal class ReaderSession(
         tocSrcId = srcId
         tocSlot = slot
         if (!newElement && tocPublished) {
+            // 为什么重发整份 JSON 而不是只 update 高亮：
+            //   跨页跳转会**重新加载页面**，新页面的 JS 状态是空的（smTocItems=[]），
+            //   这时只调 smSetTocCurrent 会在空白页上渲染出「没有可用的目录」（实测 bug）。
+            //   重发是幂等的，JS 侧还会保留滚动位置。
             val cur = tocCurrentId
-            SwingUtilities.invokeLater { runCatching { backend.setTocCurrent(cur) } }
+            val cached = tocJsonCache
+            SwingUtilities.invokeLater {
+                runCatching {
+                    if (cached.isNotEmpty() && cached != "[]") backend.setToc(cached, cur)
+                    else backend.setTocCurrent(cur)
+                }
+            }
             return
         }
-        if (newElement) tocCurrentId = ""
+        if (newElement) {
+            tocCurrentId = ""
+            // 换元素时用标记里的章节做基准，否则「同页」判断永远失败
+            tocChapterId = markerChapter
+        }
 
         Thread {
             val payload = runCatching {
@@ -471,6 +488,7 @@ internal class ReaderSession(
             SwingUtilities.invokeLater {
                 tocCurrentId = wanted
                 tocPublished = json != "[]"
+                if (json != "[]") tocJsonCache = json
                 runCatching { backend.setToc(json, wanted) }
                 println("[TOC] 发布 " + (json.count { it == '{' }) + " 条, 高亮=" + wanted)
             }
