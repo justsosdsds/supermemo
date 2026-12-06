@@ -215,6 +215,54 @@ class JcefReaderBackend(
         println("[REGION] 进入框选模式")
     }
 
+    // ── 折页 ────────────────────────────────────────────────────
+
+    /** 折叠状态变化（index / folded / 文本前缀） */
+    @Volatile var onFoldChanged: ((String) -> Unit)? = null
+
+    /** 进入 / 退出「点段落即折」模式；返回可折叠块数量 */
+    fun setFoldMode(on: Boolean) {
+        val br = browser ?: return
+        runCatching {
+            br.executeJavaScript(
+                "console.log('[FOLD] blocks=' + (window.smFoldMode ? window.smFoldMode(" + on + ") : -1));",
+                "", 0
+            )
+        }
+        println("[FOLD] 折叠模式=" + on)
+    }
+
+    /** 应用已保存的折叠（items 是 JSON 数组：{index, folded, text}） */
+    fun applyFolds(itemsJson: String) {
+        val br = browser ?: return
+        runCatching {
+            br.executeJavaScript(
+                "window.smApplyFolds && window.smApplyFolds(" + itemsJson + ");", "", 0
+            )
+        }
+    }
+
+    fun unfoldAll() {
+        val br = browser ?: return
+        runCatching {
+            br.executeJavaScript(
+                "window.smUnfoldAll && window.smUnfoldAll();" +
+                    "window.smUnfoldBands && window.smUnfoldBands();", "", 0
+            )
+        }
+    }
+
+    /** PDF/图片：折叠一段纵向区间（比例） */
+    fun foldBand(pageNum: Int, ry: Double, rh: Double) {
+        val br = browser ?: return
+        runCatching {
+            br.executeJavaScript(
+                "window.smFoldBand && window.smFoldBand(" + pageNum + "," + ry + "," + rh + ");",
+                "", 0
+            )
+        }
+    }
+
     /** 在原页上画出已摘录区域的彩色边框（items 是 JSON 数组） */
     fun showRegions(itemsJson: String) {
         val br = browser ?: return
@@ -495,6 +543,11 @@ class JcefReaderBackend(
                             callback?.success("ok")
                             return true
                         }
+                        "foldChanged" -> {
+                            onFoldChanged?.invoke(request)
+                            callback?.success("ok")
+                            return true
+                        }
                         "gotoRegionSlot" -> {
                             val n = Regex("\"slot\"\\s*:\\s*(\\d+)")
                                 .find(request)?.groupValues?.get(1)?.toIntOrNull()
@@ -627,6 +680,10 @@ class JcefReaderBackend(
                         regionScript()?.let { js ->
                             b?.executeJavaScript(js, "", 0)
                         }
+                        // 折页脚本
+                        foldScript()?.let { js ->
+                            b?.executeJavaScript(js, "", 0)
+                        }
                         emit(ReaderStatus.LOADED, "页面加载完成", "HTTP $httpStatusCode")
                     }
                 }
@@ -745,6 +802,26 @@ class JcefReaderBackend(
         /** 区域框选脚本缓存（reader/region_select.js） */
         @Volatile private var regionCache: String? = null
         @Volatile private var regionTried = false
+
+        /** 折页脚本缓存（reader/fold.js） */
+        @Volatile private var foldCache: String? = null
+        @Volatile private var foldTried = false
+
+        fun foldScript(): String? {
+            if (foldTried) return foldCache
+            synchronized(this) {
+                if (foldTried) return foldCache
+                foldTried = true
+                foldCache = runCatching {
+                    JcefReaderBackend::class.java.classLoader
+                        ?.getResourceAsStream("reader/fold.js")
+                        ?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() }
+                }.getOrNull()
+                println("[FOLD] 脚本 " + (foldCache?.length ?: 0) + " 字节")
+                return foldCache
+            }
+        }
 
         fun regionScript(): String? {
             if (regionTried) return regionCache

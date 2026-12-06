@@ -518,6 +518,12 @@ internal fun ViewSwitcher(controller: AppController) {
         ActionChip("区域摘录", enabled = controller.onStartRegionMode != null) {
             controller.startRegionExtract()
         }
+        // 折页：MarginNote 式折叠（视觉裁剪，不动 DOM，码点偏移不变）
+        ActionChip(
+            if (controller.foldModeOn) "折叠中…" else "折叠",
+            enabled = controller.hasCollection
+        ) { controller.toggleFoldMode() }
+        ActionChip("展开全部", enabled = controller.hasCollection) { controller.unfoldAll() }
 
         // 学习会话（按 priority.sub 取到期元素）
         ActionChip(

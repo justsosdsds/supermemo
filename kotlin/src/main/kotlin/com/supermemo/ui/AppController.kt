@@ -1033,6 +1033,82 @@ evision 的 setter 是 private，
 
     private fun jsonInt(json: String, key: String): Int? = jsonNum(json, key)?.toInt()
 
+
+    // ══════════════════════════════════════════════════════════
+    //  折页折叠
+    // ══════════════════════════════════════════════════════════
+
+    /** 阅读区挂上来的：进入/退出折叠模式 */
+    var onFoldMode: (Boolean) -> Unit = { }
+    var onUnfoldAll: () -> Unit = { }
+
+    /** 折叠模式是否开启（工具栏按钮高亮用） */
+    var foldModeOn by androidx.compose.runtime.mutableStateOf(false)
+        private set
+
+    /** 摘录后自动折叠（可选，默认关） */
+    var autoFoldAfterExtract by androidx.compose.runtime.mutableStateOf(false)
+
+    fun toggleFoldMode() {
+        foldModeOn = !foldModeOn
+        onFoldMode(foldModeOn)
+        setStatus(
+            if (foldModeOn) "折叠模式：点击段落折起，再点展开"
+            else "已退出折叠模式"
+        )
+    }
+
+    fun unfoldAll() {
+        onUnfoldAll()
+        foldModeOn = false
+        onFoldMode(false)
+        setStatus("已全部展开")
+    }
+
+    /**
+     * 折叠状态变化（由页内脚本回传）。
+     * payload: {"kind":"foldChanged","index":3,"folded":true,"text":"..."}
+     *
+     * 持久化到原文 manifest 的 extra["folds"]，**不碰原文页**。
+     */
+    fun handleFoldChanged(payload: String) {
+        val root = collectionPath ?: return
+        val w = writer ?: return
+        val ref = runCatching { com.supermemo.reader.SourceResolver.parseRef(bodyHtml) }.getOrNull() ?: return
+        val index = jsonInt(payload, "index") ?: return
+        val folded = payload.contains("\"folded\":true")
+        val text = jsonStr(payload, "text").orEmpty()
+        runCatching {
+            val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
+            lib.setFold(ref.first, currentSlot, index, folded, text)
+        }
+        setStatus(if (folded) "已折叠第 $index 块" else "已展开第 $index 块")
+    }
+
+    /** 打开某个元素时应用已保存的折叠 */
+    fun applySavedFolds() {
+        val root = collectionPath ?: return
+        val w = writer ?: return
+        val ref = runCatching { com.supermemo.reader.SourceResolver.parseRef(bodyHtml) }.getOrNull() ?: return
+        val slot = currentSlot
+        Thread {
+            val json = runCatching {
+                val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
+                val list = lib.foldsOf(ref.first).filter { it.slot == slot }
+                if (list.isEmpty()) return@runCatching ""
+                list.joinToString(",", "[", "]") { m ->
+                    "{\"index\":" + m.index + ",\"folded\":true,\"text\":\"" +
+                        m.text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}"
+                }
+            }.getOrDefault("")
+            if (json.isBlank()) return@Thread
+            javax.swing.SwingUtilities.invokeLater { onApplyFolds(json) }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** 阅读区挂上来的：把折叠 JSON 交给页面 */
+    var onApplyFolds: (String) -> Unit = { }
+
     fun clozeSelection() {
         val sel = requireSelection() ?: return
         val w = writer ?: run {

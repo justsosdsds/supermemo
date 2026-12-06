@@ -306,6 +306,7 @@ object AppShell {
                             "open-collection" -> onBrowse()
                             // 诊断：直接进入区域框选模式（脚本化验证用）
                             "region" -> controller.startRegionExtract()
+                            "fold" -> controller.toggleFoldMode()
                         }
                         println("[SHELL] 打开浮层: " + openDialog)
                     }

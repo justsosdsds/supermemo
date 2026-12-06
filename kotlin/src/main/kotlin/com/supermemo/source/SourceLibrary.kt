@@ -662,6 +662,63 @@ class SourceLibraryImpl(
         return true
     }
 
+    // ── 折页状态（独立持久化，原文一个字节都不改） ────────────
+
+    /**
+     * 记录 / 取消一条折叠。
+     *
+     * 存 manifest 的 extra["folds"]：`[{"slot":14,"index":3,"text":"..."}]`
+     *  · 按 slot 分开：同一个原文页上，不同元素可以有不同的折叠
+     *  · 带 text 前缀：页面结构变化导致索引漂移时，可以按文本重新定位
+     */
+    fun setFold(sourceId: String, slot: Int, index: Int, folded: Boolean, text: String): Boolean {
+        val dir = sourceDirOrNull(sourceId) ?: return false
+        val mf = readManifest(dir) ?: return false
+        val list = parseFolds(mf.extra["folds"]).toMutableList()
+        list.removeAll { it.slot == slot && it.index == index }
+        if (folded) list.add(FoldMarker(slot, index, text.take(80)))
+        val json = list.joinToString(",", "[", "]") { m ->
+            "{\"slot\":" + m.slot + ",\"index\":" + m.index +
+                ",\"text\":\"" + jsonEsc(m.text) + "\"}"
+        }
+        val extra = LinkedHashMap(mf.extra)
+        if (list.isEmpty()) extra.remove("folds") else extra["folds"] = json
+        runCatching { writeManifest(dir, mf.copy(extra = extra)) }.getOrElse { return false }
+        return true
+    }
+
+    fun foldsOf(sourceId: String): List<FoldMarker> {
+        val dir = sourceDirOrNull(sourceId) ?: return emptyList()
+        val mf = readManifest(dir) ?: return emptyList()
+        return parseFolds(mf.extra["folds"])
+    }
+
+    private fun jsonEsc(s: String): String {
+        val sb = StringBuilder(s.length + 8)
+        for (c in s) {
+            when (c) {
+                '\\' -> sb.append("\\\\"); '"' -> sb.append("\\\"")
+                '\n' -> sb.append("\\n"); '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> if (c < ' ') sb.append(' ') else sb.append(c)
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun parseFolds(json: String?): List<FoldMarker> {
+        if (json.isNullOrBlank()) return emptyList()
+        val out = ArrayList<FoldMarker>()
+        for (m in Regex("\\{[^}]*\\}").findAll(json)) {
+            val t = m.value
+            val slot = Regex("\"slot\"\\s*:\\s*(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull() ?: continue
+            val idx = Regex("\"index\"\\s*:\\s*(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val text = Regex("\"text\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(t)?.groupValues?.get(1).orEmpty()
+            out.add(FoldMarker(slot, idx, text))
+        }
+        return out
+    }
+
     /** 某份原文上所有区域摘录标记 */
     fun regionsOf(sourceId: String): List<RegionMarker> {
         val dir = sourceDirOrNull(sourceId) ?: return emptyList()
@@ -1376,6 +1433,16 @@ data class RegionMarker(
     val ry: Double,
     val rw: Double,
     val rh: Double
+)
+
+/**
+ * 一条折叠记录：哪个元素、折了第几个块、以及该块的文本前缀
+ * （索引漂移时用文本重新定位）。
+ */
+data class FoldMarker(
+    val slot: Int,
+    val index: Int,
+    val text: String
 )
 
 data class SourceTocNode(

@@ -87,6 +87,11 @@ internal class ReaderSession(
         controller.onToggleToc = { toggleToc() }
         // 工具栏「区域摘录」→ 进入页面框选模式
         controller.onStartRegionMode = { runCatching { backend.startRegionMode() } }
+        // 折页
+        controller.onFoldMode = { on -> runCatching { backend.setFoldMode(on) } }
+        controller.onUnfoldAll = { runCatching { backend.unfoldAll() } }
+        controller.onApplyFolds = { json -> runCatching { backend.applyFolds(json) } }
+        backend.onFoldChanged = { payload -> controller.handleFoldChanged(payload) }
         backend.onRegionExtract = { payload -> controller.handleRegionExtract(payload) }
         backend.onGotoRegionSlot = { target ->
             SwingUtilities.invokeLater { runCatching { controller.selectSlot(target) } }
@@ -362,6 +367,10 @@ internal class ReaderSession(
         }
         // 已摘录区域的彩色边框
         applyRegionMarkers(slot)
+        // 已保存的折页状态
+        controller.applySavedFolds()
+        // 页面重载会丢掉折叠模式（JS 环境是新的），这里恢复
+        if (controller.foldModeOn) runCatching { backend.setFoldMode(true) }
         handlePendingJump(slot)
         // 桥脚本注入有几百毫秒延迟，重试一次
         Thread {
