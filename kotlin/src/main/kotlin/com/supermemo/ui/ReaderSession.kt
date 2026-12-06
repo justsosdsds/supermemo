@@ -205,7 +205,10 @@ internal class ReaderSession(
             val dir = File(System.getProperty("java.io.tmpdir"), "sm19-reader")
             dir.mkdirs()
             val f = File(dir, "slot_$slot.html")
-            f.writeText(withReaderChrome(resolveRegionImages(html)), Charsets.UTF_8)
+            f.writeText(
+                withReaderChrome(paragraphizeIfPlainText(resolveRegionImages(html))),
+                Charsets.UTF_8
+            )
             "file:///" + f.absolutePath.replace('\\', '/')
         }.getOrNull()
     }
@@ -266,6 +269,34 @@ internal class ReaderSession(
     }
 
     /** 注入阅读样式：保证高亮、图片、表格在阅读区里好看且不越界 */
+    /**
+     * 裸文本 → 段落化。
+     *
+     * 为什么需要：普通 Topic 的正文常常是**纯文本**（没有 <p>）。
+     * 这样的页面里 fold.js 的 collectBlocks() 收集到 0 个块，
+     * 折叠功能整体失效（实测：console 报 `[FOLD] blocks=0`）。
+     * 这里把裸文本按空行/换行包成 <p>，既让折叠可用，
+     * 又不改变文本内容（textContent 只多出换行，码点偏移规则不受影响 ——
+     * 因为纯文本元素本来就没有原文页锚点）。
+     */
+    private fun paragraphizeIfPlainText(html: String): String {
+        val lower = html.lowercase()
+        // 已含块级标签就不动
+        if (Regex("<(p|div|section|article|li|h[1-6]|table|blockquote|pre)[\\s>]").containsMatchIn(lower)) {
+            return html
+        }
+        // 纯文本：按空行分段
+        val text = html.replace("\r\n", "\n")
+        if (!text.contains('\n')) {
+            return if (text.isBlank()) html else "<p>" + text.trim() + "</p>"
+        }
+        val paras = text.split(Regex("\n\\s*\n"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (paras.isEmpty()) return html
+        return paras.joinToString("\n") { "<p>" + it.replace("\n", "<br/>") + "</p>" }
+    }
+
     private fun withReaderChrome(html: String): String {
         val style = """
 <style id="sm-reader-style">

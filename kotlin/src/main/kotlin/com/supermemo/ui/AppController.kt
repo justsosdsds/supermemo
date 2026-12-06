@@ -1088,6 +1088,12 @@ evision 的 setter 是 private，
         onUnfoldAll()
         foldModeOn = false
         onFoldMode(false)
+        // 同时清掉持久化的折叠记录，否则重新打开又折回去了
+        collectionPath?.let { root ->
+            runCatching {
+                com.supermemo.reader.FoldStore.clearSlot(java.io.File(root), currentSlot)
+            }
+        }
         setStatus("已全部展开")
     }
 
@@ -1099,15 +1105,15 @@ evision 的 setter 是 private，
      */
     fun handleFoldChanged(payload: String) {
         val root = collectionPath ?: return
-        val w = writer ?: return
-        val ref = runCatching { com.supermemo.reader.SourceResolver.parseRef(bodyHtml) }.getOrNull() ?: return
         val index = jsonInt(payload, "index") ?: return
         val folded = payload.contains("\"folded\":true")
         val text = jsonStr(payload, "text").orEmpty()
-        runCatching {
-            val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
-            lib.setFold(ref.first, currentSlot, index, folded, text)
-        }
+        // 存集合级（按槽位）：**不要求源文档** ——
+        // 普通 Topic 没有 manifest，原先那条路径会让折叠关掉就丢（实测缺口）
+        val ok = com.supermemo.reader.FoldStore.setFold(
+            java.io.File(root), currentSlot, index, folded, text
+        )
+        if (!ok) println("[FOLD] 写入失败 slot=$currentSlot index=$index")
         setStatus(if (folded) "已折叠第 $index 块" else "已展开第 $index 块")
     }
 
@@ -1152,13 +1158,11 @@ evision 的 setter 是 private，
     /** 打开某个元素时应用已保存的折叠 */
     fun applySavedFolds() {
         val root = collectionPath ?: return
-        val w = writer ?: return
-        val ref = runCatching { com.supermemo.reader.SourceResolver.parseRef(bodyHtml) }.getOrNull() ?: return
         val slot = currentSlot
         Thread {
             val json = runCatching {
-                val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
-                val list = lib.foldsOf(ref.first).filter { it.slot == slot }
+                // 集合级存储：普通 Topic 也能恢复折叠
+                val list = com.supermemo.reader.FoldStore.foldsOf(java.io.File(root), slot)
                 if (list.isEmpty()) return@runCatching ""
                 list.joinToString(",", "[", "]") { m ->
                     "{\"index\":" + m.index + ",\"folded\":true,\"text\":\"" +
@@ -1191,13 +1195,11 @@ evision 的 setter 是 private，
         if (!autoFoldAfterExtract) return
         if (text.isBlank()) return
         val root = collectionPath ?: return
-        val w = writer ?: return
-        val srcRef = lastRegionSourceRef ?: return
-        runCatching {
-            val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
-            lib.setFold(srcRef.first, sourceSlot, -1, true, text.take(40))
-            println("[FOLD] 已登记自动折叠 slot=$sourceSlot text=${text.take(20)}")
-        }
+        // 存集合级：纯 Topic 也能自动折叠（不再依赖源文档 manifest）
+        val ok = com.supermemo.reader.FoldStore.setFold(
+            java.io.File(root), sourceSlot, -1, true, text
+        )
+        println("[FOLD] 自动折叠登记 slot=$sourceSlot ok=$ok text=${text.take(20)}")
     }
 
     fun clozeSelection() {
