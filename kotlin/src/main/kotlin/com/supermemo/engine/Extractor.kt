@@ -538,6 +538,83 @@ object Extractor {
      *
      * @param startOffset 正文纯文本字符偏移（[stripTags] 之后），0-based、含头不含尾
      */
+    /**
+     * **区域摘录**：把选中矩形（已经由页内脚本抽成 PNG）建成子元素。
+     *
+     * 与 [extract] 的关系：流程骨架一样（transaction + createElement + LearnResult），
+     * 区别只是子元素正文换成一张图片，而不是文字切片。
+     *
+     * @param regionRelPath PNG 相对 `sources/` 的路径，例如 `src1/regions/r1.png`
+     *                      放在集合里 → 现有备份/恢复天然覆盖到
+     * @param meta          来源元数据（页码、比例坐标），写进正文的 data-* 属性
+     *                      —— 正文里存**比例**而不是像素，缩放/换设备后仍能定位
+     */
+    fun extractRegion(
+        writer: CollectionWriter,
+        slot: Int,
+        title: String,
+        regionRelPath: String,
+        page: Int,
+        rx: Double,
+        ry: Double,
+        rw: Double,
+        rh: Double,
+        /** 有文字版就一并存下来（HTML/EPUB 区域能拿到文本时） */
+        ocrText: String = ""
+    ): LearnResult {
+        if (!writer.loaded) {
+            return LearnResult(false, slot, "extractRegion: collection is not loaded")
+        }
+        val view = writer.element(slot)
+            ?: return LearnResult(false, slot, "extractRegion: slot $slot is an empty slot")
+        if (!view.isTopic && !view.isItem) {
+            return LearnResult(false, slot, "extractRegion: slot $slot is not a topic/item")
+        }
+        val body = buildString {
+            append("<div class=\"sm-region\">")
+            append("<img data-sm-region=\"").append(xmlEscapeAttr(regionRelPath)).append("\"")
+            append(" data-sm-page=\"").append(page).append("\"")
+            append(" data-sm-rx=\"").append(fmt(rx)).append("\"")
+            append(" data-sm-ry=\"").append(fmt(ry)).append("\"")
+            append(" data-sm-rw=\"").append(fmt(rw)).append("\"")
+            append(" data-sm-rh=\"").append(fmt(rh)).append("\"")
+            append(" alt=\"区域摘录\" />")
+            if (ocrText.isNotBlank()) {
+                append("<div class=\"sm-region-text\">")
+                append(xmlEscape(ocrText.take(2000)))
+                append("</div>")
+            }
+            append("</div>")
+        }
+        return try {
+            writer.transaction {
+                val newSlot = createElement(
+                    parentSlot = slot,
+                    type = ElementType.TOPIC,
+                    title = title.ifBlank { "区域摘录" },
+                    body = body,
+                    af = Scheduler.TOPIC_DEFAULT_AF,
+                    ordinal = -1.0
+                )
+                if (newSlot <= 0) {
+                    LearnResult(false, slot, "extractRegion: createElement returned $newSlot")
+                } else {
+                    LearnResult(true, newSlot, "区域摘录成功")
+                }
+            }
+        } catch (ex: Exception) {
+            LearnResult(false, slot, "extractRegion 失败：${ex.message}")
+        }
+    }
+
+    private fun fmt(d: Double): String = String.format(java.util.Locale.ROOT, "%.5f", d)
+
+    private fun xmlEscapeAttr(s: String): String = s
+        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+    private fun xmlEscape(s: String): String = s
+        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
     fun extract(
         writer: CollectionWriter,
         slot: Int,

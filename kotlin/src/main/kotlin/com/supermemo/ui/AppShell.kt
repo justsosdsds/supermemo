@@ -304,6 +304,8 @@ object AppShell {
                             // 诊断：直接弹系统文件/目录对话框，用于核验「是不是原生对话框」
                             "epub-import" -> controller.pickAndImportEpub()
                             "open-collection" -> onBrowse()
+                            // 诊断：直接进入区域框选模式（脚本化验证用）
+                            "region" -> controller.startRegionExtract()
                         }
                         println("[SHELL] 打开浮层: " + openDialog)
                     }

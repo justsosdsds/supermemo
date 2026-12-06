@@ -354,9 +354,48 @@
     return null;
   };
 
+  /**
+   * 高清导出某一页的矩形区域（区域摘录用）。
+   *
+   * @param pageNum  页码（1 基）
+   * @param rx,ry,rw,rh  区域在**页面宽度/高度上的比例**（0..1）
+   *                     —— 用比例而不是像素，所以缩放后仍然准
+   * @param outScale 导出倍率（3 表示 3 倍分辨率，字迹清晰）
+   * @returns Promise<string> PNG dataURL
+   *
+   * 为什么重新渲染而不是从屏幕上裁：屏幕上的是 1x（且受 devicePixelRatio 影响），
+   * 从原页面重新渲染到 outScale 倍能得到高清图，与用户当前缩放无关。
+   */
+  window.smPdfGrabRegion = function (pageNum, rx, ry, rw, rh, outScale) {
+    if (!pdf) return Promise.reject(new Error('PDF 未加载'));
+    outScale = outScale || 3;
+    return pdf.getPage(pageNum).then(function (page) {
+      var vp = page.getViewport({ scale: outScale });
+      var c = document.createElement('canvas');
+      c.width = Math.max(1, Math.floor(vp.width));
+      c.height = Math.max(1, Math.floor(vp.height));
+      var ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      return page.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
+        var sx = Math.max(0, Math.floor(rx * c.width));
+        var sy = Math.max(0, Math.floor(ry * c.height));
+        var sw = Math.max(1, Math.min(c.width - sx, Math.floor(rw * c.width)));
+        var sh = Math.max(1, Math.min(c.height - sy, Math.floor(rh * c.height)));
+        var out = document.createElement('canvas');
+        out.width = sw;
+        out.height = sh;
+        out.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh);
+        return out.toDataURL('image/png');
+      });
+    });
+  };
+
+  /** 当前页号（区域摘录要记录） */
+  window.smPdfPageOf = function () { return currentPage; };
+
   // ── 启动 ──────────────────────────────────────────────────
-  function boot() {
-    if (!window.pdfjsLib) { showError('PDF.js 未加载（资源缺失？）'); return; }
+  function boot() {    if (!window.pdfjsLib) { showError('PDF.js 未加载（资源缺失？）'); return; }
     try {
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.js';
     } catch (e) { }

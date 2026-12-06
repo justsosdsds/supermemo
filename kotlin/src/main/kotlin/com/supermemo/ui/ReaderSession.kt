@@ -85,6 +85,11 @@ internal class ReaderSession(
         }
         // 工具栏「目录」按钮 → 展开/收起页面侧栏
         controller.onToggleToc = { toggleToc() }
+        // 工具栏「区域摘录」→ 进入页面框选模式
+        controller.onStartRegionMode = { runCatching { backend.startRegionMode() } }
+        backend.onRegionExtract = { payload -> controller.handleRegionExtract(payload) }
+        backend.onRegionCancel = { controller.setStatus("已取消区域摘录") }
+        backend.onRegionFail = { reason -> controller.setStatus("区域摘录失败：$reason", StatusLevel.WARN) }
         // 选区 → 控制器
         backend.onSelection = { sel ->
             SwingUtilities.invokeLater {
@@ -186,7 +191,7 @@ internal class ReaderSession(
             val dir = File(System.getProperty("java.io.tmpdir"), "sm19-reader")
             dir.mkdirs()
             val f = File(dir, "slot_$slot.html")
-            f.writeText(withReaderChrome(html), Charsets.UTF_8)
+            f.writeText(withReaderChrome(resolveRegionImages(html)), Charsets.UTF_8)
             "file:///" + f.absolutePath.replace('\\', '/')
         }.getOrNull()
     }
@@ -213,6 +218,37 @@ internal class ReaderSession(
         val f = File(File(File(root, "sources"), srcId), pagePath)
         if (!f.exists()) return null
         return "file:///" + f.absolutePath.replace('\\', '/')
+    }
+
+    /**
+     * 把区域摘录里的 `data-sm-region="src1/regions/x.png"` 换成绝对 file:// URL。
+     *
+     * 为什么要换：子元素正文是普通 HTML，会被写到 %TEMP%/slot_N.html 再加载，
+     * 相对路径以临时目录为基准必然找不到图。正文里存**相对集合的路径**
+     * （而不是绝对路径）是为了让集合能整体搬走 / 恢复；
+     * 绝对 URL 只在渲染这一刻算出来。
+     */
+    private fun resolveRegionImages(html: String): String {
+        if (!html.contains("data-sm-region")) return html
+        val root = runCatching { controller.collectionPath }.getOrNull() ?: return html
+        val base = File(root, "sources").absolutePath.replace('\\', '/')
+        val out = StringBuilder(html.length + 256)
+        var i = 0
+        while (i < html.length) {
+            val idx = html.indexOf("data-sm-region=\"", i)
+            if (idx < 0) { out.append(html, i, html.length); break }
+            val vStart = idx + "data-sm-region=\"".length
+            val vEnd = html.indexOf('"', vStart)
+            if (vEnd < 0) { out.append(html, i, html.length); break }
+            // 把这段"data-sm-region=..."整体换成 src="file:///..."
+            val rel = html.substring(vStart, vEnd)
+            // 回退到属性名之前，丢掉 data-sm-region 前缀
+            val attrStart = idx
+            out.append(html, i, attrStart)
+            out.append("src=\"file:///").append(base).append('/').append(rel).append("\"")
+            i = vEnd + 1
+        }
+        return out.toString()
     }
 
     /** 注入阅读样式：保证高亮、图片、表格在阅读区里好看且不越界 */

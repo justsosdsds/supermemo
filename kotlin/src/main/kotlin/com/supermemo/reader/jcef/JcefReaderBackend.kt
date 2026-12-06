@@ -196,6 +196,30 @@ class JcefReaderBackend(
     /** 目录侧栏点击了某一章（id 来自 manifest.chapters） */
     @Volatile var onGotoChapter: ((String) -> Unit)? = null
 
+    // ── 区域框选（矩形摘录） ────────────────────────────────────
+
+    /** 框选完成：payload 是整条 JSON（含 png dataURL / 比例坐标 / 页码） */
+    @Volatile var onRegionExtract: ((String) -> Unit)? = null
+    @Volatile var onRegionCancel: (() -> Unit)? = null
+    @Volatile var onRegionFail: ((String) -> Unit)? = null
+
+    /** 进入矩形框选模式（页面出现十字光标 + 拖拽选框） */
+    fun startRegionMode() {
+        val b = browser ?: return
+        runCatching {
+            b.executeJavaScript(
+                "window.smRegionMode ? window.smRegionMode(true) : " +
+                    "console.log('[REGION] \u811A\u672C\u672A\u5C31\u7EEA');", "", 0
+            )
+        }
+        println("[REGION] 进入框选模式")
+    }
+
+    fun cancelRegionMode() {
+        val b = browser ?: return
+        runCatching { b.executeJavaScript("window.smRegionCancel && window.smRegionCancel();", "", 0) }
+    }
+
     // ── 目录侧栏 ────────────────────────────────────────────────
 
     /**
@@ -417,7 +441,11 @@ class JcefReaderBackend(
                     browser: CefBrowser?, frame: CefFrame?, queryId: Long,
                     request: String?, persistent: Boolean, callback: CefQueryCallback?
                 ): Boolean {
-                    if (request == null || request.length > MAX_BRIDGE_BYTES) {
+                    // 区域摘录要回传 PNG（dataURL 可达几 MB），单独放宽；
+                    // 其余消息保持 64 KB 上限，防止不可信页面把内存打爆。
+                    val isRegion = request != null && request.contains("\"kind\":\"region")
+                    val limit = if (isRegion) MAX_REGION_BYTES else MAX_BRIDGE_BYTES
+                    if (request == null || request.length > limit) {
                         callback?.failure(-1, "rejected")
                         return true
                     }
@@ -451,6 +479,21 @@ class JcefReaderBackend(
                                 lastReading = it
                                 onReading?.invoke(it)
                             }
+                            callback?.success("ok")
+                            return true
+                        }
+                        "regionExtract" -> {
+                            onRegionExtract?.invoke(request)
+                            callback?.success("ok")
+                            return true
+                        }
+                        "regionCancel" -> {
+                            onRegionCancel?.invoke()
+                            callback?.success("ok")
+                            return true
+                        }
+                        "regionFail" -> {
+                            onRegionFail?.invoke(request)
                             callback?.success("ok")
                             return true
                         }
@@ -558,6 +601,10 @@ class JcefReaderBackend(
                     if (f?.isMain == true) {
                         // 注入页内桥（选区偏移 / 高亮 / 滚动位置）
                         bridgeScript()?.let { js ->
+                            b?.executeJavaScript(js, "", 0)
+                        }
+                        // 区域框选脚本：每个新文档的 JS 环境都是空的，必须重新注入
+                        regionScript()?.let { js ->
                             b?.executeJavaScript(js, "", 0)
                         }
                         emit(ReaderStatus.LOADED, "页面加载完成", "HTTP $httpStatusCode")
@@ -675,6 +722,26 @@ class JcefReaderBackend(
         @Volatile private var bridgeCache: String? = null
         @Volatile private var bridgeTried = false
 
+        /** 区域框选脚本缓存（reader/region_select.js） */
+        @Volatile private var regionCache: String? = null
+        @Volatile private var regionTried = false
+
+        fun regionScript(): String? {
+            if (regionTried) return regionCache
+            synchronized(this) {
+                if (regionTried) return regionCache
+                regionTried = true
+                regionCache = runCatching {
+                    JcefReaderBackend::class.java.classLoader
+                        ?.getResourceAsStream("reader/region_select.js")
+                        ?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() }
+                }.getOrNull()
+                println("[REGION] 脚本 " + (regionCache?.length ?: 0) + " 字节")
+                return regionCache
+            }
+        }
+
         fun bridgeScript(): String? {
             if (bridgeTried) return bridgeCache
             synchronized(this) {
@@ -725,6 +792,9 @@ class JcefReaderBackend(
 
         /** JS 桥单条消息上限 */
         const val MAX_BRIDGE_BYTES = 64 * 1024
+
+        /** 区域摘录的载荷上限（PNG dataURL，几 MB 属正常） */
+        const val MAX_REGION_BYTES = 24 * 1024 * 1024
 
         /** 只允许本地与 about: —— EPUB/HTML 视为不可信输入 */
         fun isAllowedUrl(url: String): Boolean {

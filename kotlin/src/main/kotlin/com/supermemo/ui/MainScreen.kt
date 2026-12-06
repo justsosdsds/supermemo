@@ -514,6 +514,10 @@ internal fun ViewSwitcher(controller: AppController) {
         ActionChip("下一章", enabled = controller.hasCollection) { controller.nextChapter() }
         // 目录：整本书一个元素时，章节切换靠阅读器里的侧边目录
         ActionChip("目录", enabled = controller.onToggleToc != null) { controller.toggleToc() }
+        // 区域摘录：在页面上拖矩形 → 存成 PNG 子元素（PDF/图片/网页都支持）
+        ActionChip("区域摘录", enabled = controller.onStartRegionMode != null) {
+            controller.startRegionExtract()
+        }
 
         // 学习会话（按 priority.sub 取到期元素）
         ActionChip(

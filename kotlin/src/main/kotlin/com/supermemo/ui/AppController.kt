@@ -864,6 +864,168 @@ evision 的 setter 是 private，
         }
     }
 
+
+    // ══════════════════════════════════════════════════════════
+    //  区域摘录（矩形框选）
+    // ══════════════════════════════════════════════════════════
+
+    /** 由阅读区挂上来：进入页面框选模式 */
+    var onStartRegionMode: (() -> Unit)? = null
+
+    fun startRegionExtract() {
+        if (onStartRegionMode == null) {
+            setStatus("当前阅读器不支持区域摘录", StatusLevel.WARN); return
+        }
+        setStatus("在页面上拖出一个矩形：Esc 取消")
+        onStartRegionMode?.invoke()
+    }
+
+    /**
+     * 页内脚本回传的框选结果。
+     *
+     * payload 形如：
+     *   {"kind":"regionExtract","type":"pdf","png":"data:image/png;base64,...",
+     *    "page":3,"rx":0.1,"ry":0.2,"rw":0.5,"rh":0.1,"text":""}
+     *
+     * 坐标都是**比例**（0..1），所以应用缩放、PDF 缩放、窗口大小变化都不影响定位。
+     */
+    fun handleRegionExtract(payload: String) {
+        val w = writer ?: run { setStatus("区域摘录不可用：写事务未就绪", StatusLevel.WARN); return }
+        val root = collectionPath ?: return
+        val slot = currentSlot
+        if (slot <= 0) return
+
+        val type = jsonStr(payload, "type").orEmpty()
+        val text = jsonStr(payload, "text").orEmpty()
+        val png = jsonStr(payload, "png").orEmpty()
+        val page = jsonInt(payload, "page") ?: 1
+        val rx = jsonNum(payload, "rx") ?: 0.0
+        val ry = jsonNum(payload, "ry") ?: 0.0
+        val rw = jsonNum(payload, "rw") ?: 0.0
+        val rh = jsonNum(payload, "rh") ?: 0.0
+
+        // 没有图（HTML/EPUB 没压到图片）→ 退化为文字摘录，行为与原来的 Extract 一致
+        if (png.isBlank() || !png.startsWith("data:image/")) {
+            if (text.isBlank()) {
+                setStatus("这块区域没有可摘录的内容", StatusLevel.WARN); return
+            }
+            extractTextRegion(text)
+            return
+        }
+
+        // 解码 PNG
+        val bytes = runCatching {
+            val b64 = png.substringAfter("base64,")
+            java.util.Base64.getDecoder().decode(b64)
+        }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) {
+            setStatus("区域图片解码失败", StatusLevel.WARN); return
+        }
+
+        // 落盘到集合内的 sources/<srcId>/regions/ —— 这样现有备份/恢复天然覆盖
+        val ref = runCatching { com.supermemo.reader.SourceResolver.parseRef(bodyHtml) }.getOrNull()
+        val srcId = ref?.first ?: "_regions"
+        val relDir = "$srcId/regions"
+        val name = "region_" + System.currentTimeMillis() + ".png"
+        val dir = java.io.File(java.io.File(root, "sources"), relDir)
+        runCatching { dir.mkdirs() }
+        val out = java.io.File(dir, name)
+        val ok = runCatching { out.writeBytes(bytes) }.isSuccess
+        if (!ok) { setStatus("区域图片保存失败", StatusLevel.WARN); return }
+
+        val rel = "$relDir/$name"
+        val title = buildString {
+            append("区域摘录")
+            if (page > 1) append(" p").append(page)
+            if (text.isNotBlank()) append(" ").append(text.take(24))
+        }
+        val r = runCatching {
+            com.supermemo.engine.Extractor.extractRegion(
+                w, slot, title, rel, page, rx, ry, rw, rh, text
+            )
+        }.getOrElse { com.supermemo.core.LearnResult(false, slot, "异常：${it.message}") }
+
+        applyResult("区域摘录", r)
+        if (r.ok) {
+            refreshTreeQuietly()
+            r.newSlot?.takeIf { it > 0 }?.let { child ->
+                // 复用原有的原文锚点机制（跳回原文用）
+                if (ref != null) bindSourceAnchor(ref, child, 0, 0)
+            }
+            setStatus("区域摘录已保存（${bytes.size / 1024} KB）→ 槽位 #${r.newSlot}")
+            println("[REGION] 已保存 $rel (${bytes.size} 字节) -> slot ${r.newSlot}")
+        } else {
+            setStatus("区域摘录失败：${r.message}", StatusLevel.WARN)
+        }
+    }
+
+    /** 纯文字区域（HTML/EPUB 没有画布时的退路） */
+    private fun extractTextRegion(text: String) {
+        val w = writer ?: return
+        val slot = currentSlot
+        val body = "<div class=\"sm-region-text\">" +
+            text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</div>"
+        val r = runCatching {
+            w.transaction {
+                val newSlot = createElement(
+                    parentSlot = slot,
+                    type = com.supermemo.core.ElementType.TOPIC,
+                    title = "区域摘录 " + text.take(20),
+                    body = body,
+                    af = com.supermemo.engine.Scheduler.TOPIC_DEFAULT_AF,
+                    ordinal = -1.0
+                )
+                if (newSlot <= 0) com.supermemo.core.LearnResult(false, slot, "建元素失败")
+                else com.supermemo.core.LearnResult(true, newSlot, "区域文字摘录")
+            }
+        }.getOrElse { com.supermemo.core.LearnResult(false, slot, "异常：${it.message}") }
+        applyResult("区域摘录", r)
+        if (r.ok) refreshTreeQuietly()
+    }
+
+    // ── 极简 JSON 取值（只处理本文件产生的扁平对象） ──
+
+    private fun jsonStr(json: String, key: String): String? {
+        val k = "\"$key\""
+        val i = json.indexOf(k)
+        if (i < 0) return null
+        val colon = json.indexOf(':', i + k.length)
+        if (colon < 0) return null
+        var j = colon + 1
+        while (j < json.length && json[j].isWhitespace()) j++
+        if (j >= json.length || json[j] != '"') return null
+        j++
+        val sb = StringBuilder()
+        while (j < json.length) {
+            val c = json[j]
+            if (c == '\\' && j + 1 < json.length) {
+                when (json[j + 1]) {
+                    'n' -> sb.append('\n'); 'r' -> sb.append('\r'); 't' -> sb.append('\t')
+                    '"' -> sb.append('"'); '\\' -> sb.append('\\')
+                    else -> sb.append(json[j + 1])
+                }
+                j += 2
+            } else if (c == '"') {
+                return sb.toString()
+            } else {
+                sb.append(c); j++
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun jsonNum(json: String, key: String): Double? {
+        val k = "\"$key\""
+        val i = json.indexOf(k)
+        if (i < 0) return null
+        val colon = json.indexOf(':', i + k.length)
+        if (colon < 0) return null
+        val m = Regex("^-?[0-9.eE+-]+").find(json.substring(colon + 1).trimStart())
+        return m?.value?.toDoubleOrNull()
+    }
+
+    private fun jsonInt(json: String, key: String): Int? = jsonNum(json, key)?.toInt()
+
     fun clozeSelection() {
         val sel = requireSelection() ?: return
         val w = writer ?: run {

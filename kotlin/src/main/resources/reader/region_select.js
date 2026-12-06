@@ -1,0 +1,259 @@
+/*
+ * ═══════════════════════════════════════════════════════════════════════════
+ *  region_select.js —— 矩形框选区域摘录
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * 目标：在阅读区拖一个矩形，把**那块内容本身**抽成 PNG 存下来 ——
+ *       不是截屏窗口，所以不受工具栏遮挡、不受应用缩放影响、也不含界面元素。
+ *
+ * 三种页面各走各的路：
+ *   · PDF  → 让 PDF.js 以 3 倍分辨率**重新渲染该页**再裁（高清，与当前缩放无关）
+ *   · 图片 → 从 <img> 的 naturalWidth 原始像素裁（原图精度）
+ *   · HTML/EPUB → 没有 canvas，改为取矩形覆盖的**文本**（走原有的文字摘录）
+ *                 同时若矩形压到 <img>，把那张图的对应区域也裁出来
+ *
+ * 坐标一律用**比例**（0..1）上报，所以缩放、旋转、换设备都不会错位。
+ */
+(function () {
+  'use strict';
+
+  if (window.__SM_REGION_READY) return;
+  window.__SM_REGION_READY = 1;
+
+  var overlay = null;
+  var box = null;
+  var dragging = false;
+  var startX = 0, startY = 0;
+
+  function mk(tag, cls) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    return e;
+  }
+
+  function send(payload) {
+    try {
+      window.cefQuery({
+        request: JSON.stringify(payload),
+        onSuccess: function () { },
+        onFailure: function () { }
+      });
+    } catch (e) {
+      if (window.console) console.log('[REGION] send failed: ' + e);
+    }
+  }
+
+  // ── 覆盖层 ────────────────────────────────────────────────
+  function ensureOverlay() {
+    if (overlay) return overlay;
+    overlay = mk('div');
+    overlay.id = 'sm-region-overlay';
+    overlay.style.cssText = [
+      'position:fixed', 'left:0', 'top:0', 'right:0', 'bottom:0',
+      'z-index:2147483090', 'cursor:crosshair', 'background:rgba(0,0,0,0.10)',
+      'user-select:none'
+    ].join(';');
+
+    box = mk('div');
+    box.style.cssText = [
+      'position:fixed', 'border:2px dashed #4fc3f7', 'background:rgba(79,195,247,0.16)',
+      'display:none', 'pointer-events:none', 'box-sizing:border-box'
+    ].join(';');
+    overlay.appendChild(box);
+    (document.body || document.documentElement).appendChild(overlay);
+    return overlay;
+  }
+
+  function removeOverlay() {
+    if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    overlay = null;
+    box = null;
+    document.body.style.cursor = '';
+  }
+
+  // ── 几何：把屏幕矩形落到某个元素上，换算成比例 ──────────────
+  function ratioOf(el, rect) {
+    var r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    var x0 = Math.max(rect.left, r.left);
+    var y0 = Math.max(rect.top, r.top);
+    var x1 = Math.min(rect.right, r.right);
+    var y1 = Math.min(rect.bottom, r.bottom);
+    if (x1 - x0 < 3 || y1 - y0 < 3) return null;
+    return {
+      rx: (x0 - r.left) / r.width,
+      ry: (y0 - r.top) / r.height,
+      rw: (x1 - x0) / r.width,
+      rh: (y1 - y0) / r.height
+    };
+  }
+
+  /** PDF：找到最近的 .sm-pdf-page 元素 */
+  function findPdfPage(rect) {
+    var pages = document.querySelectorAll('.sm-pdf-page');
+    for (var i = 0; i < pages.length; i++) {
+      var r = pages[i].getBoundingClientRect();
+      if (rect.left < r.right && rect.right > r.left &&
+          rect.top < r.bottom && rect.bottom > r.top) {
+        return pages[i];
+      }
+    }
+    return null;
+  }
+
+  /** 图片：找到矩形覆盖面积最大的 <img> */
+  function findImage(rect) {
+    var imgs = document.querySelectorAll('img');
+    var best = null, bestArea = 0;
+    for (var i = 0; i < imgs.length; i++) {
+      var im = imgs[i];
+      var r = im.getBoundingClientRect();
+      var w = Math.min(rect.right, r.right) - Math.max(rect.left, r.left);
+      var h = Math.min(rect.bottom, r.bottom) - Math.max(rect.top, r.top);
+      if (w > 4 && h > 4) {
+        var a = w * h;
+        if (a > bestArea) { bestArea = a; best = im; }
+      }
+    }
+    return best;
+  }
+
+  /** 从图片原像素裁一块（比例 → naturalWidth/naturalHeight） */
+  function grabImage(el, g) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var iw = el.naturalWidth || el.width;
+        var ih = el.naturalHeight || el.height;
+        if (!iw || !ih) return reject(new Error('图片尺寸未知'));
+        var sx = Math.max(0, Math.floor(g.rx * iw));
+        var sy = Math.max(0, Math.floor(g.ry * ih));
+        var sw = Math.max(1, Math.min(iw - sx, Math.floor(g.rw * iw)));
+        var sh = Math.max(1, Math.min(ih - sy, Math.floor(g.rh * ih)));
+        var out = document.createElement('canvas');
+        out.width = sw;
+        out.height = sh;
+        out.getContext('2d').drawImage(el, sx, sy, sw, sh, 0, 0, sw, sh);
+        resolve(out.toDataURL('image/png'));
+      } catch (e) { reject(e); }
+    });
+  }
+
+  /** 取矩形覆盖的文本（HTML/EPUB 的退路） */
+  function textInRect(rect) {
+    var out = [];
+    try {
+      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+      var n;
+      while ((n = walker.nextNode())) {
+        if (!n.nodeValue || !n.nodeValue.trim()) continue;
+        var rg = document.createRange();
+        rg.selectNodeContents(n);
+        var rects = rg.getClientRects();
+        for (var i = 0; i < rects.length; i++) {
+          var r = rects[i];
+          if (r.left < rect.right && r.right > rect.left &&
+              r.top < rect.bottom && r.bottom > rect.top) {
+            out.push(n.nodeValue);
+            break;
+          }
+        }
+      }
+    } catch (e) { }
+    return out.join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  // ── 完成一次框选 ──────────────────────────────────────────
+  function finish(rect) {
+    var pdfPage = findPdfPage(rect);
+    if (pdfPage && window.smPdfGrabRegion) {
+      var g = ratioOf(pdfPage, rect);
+      if (!g) { send({ kind: 'regionCancel' }); return; }
+      var pageNum = parseInt(pdfPage.getAttribute('data-pdf-page') || '1', 10);
+      window.smPdfGrabRegion(pageNum, g.rx, g.ry, g.rw, g.rh, 3).then(function (png) {
+        send({
+          kind: 'regionExtract', type: 'pdf', png: png,
+          page: pageNum, rx: g.rx, ry: g.ry, rw: g.rw, rh: g.rh, text: ''
+        });
+      }, function (e) {
+        send({ kind: 'regionFail', reason: 'PDF 区域导出失败：' + e });
+      });
+      return;
+    }
+
+    var img = findImage(rect);
+    if (img) {
+      var gi = ratioOf(img, rect);
+      if (!gi) { send({ kind: 'regionCancel' }); return; }
+      grabImage(img, gi).then(function (png) {
+        send({
+          kind: 'regionExtract', type: 'image', png: png,
+          page: 1, rx: gi.rx, ry: gi.ry, rw: gi.rw, rh: gi.rh,
+          text: '', asset: img.getAttribute('src') || ''
+        });
+      }, function (e) {
+        send({ kind: 'regionFail', reason: '图片区域导出失败：' + e });
+      });
+      return;
+    }
+
+    // HTML/EPUB：只取文字（没有可栅格化的画布）
+    var t = textInRect(rect);
+    if (!t) { send({ kind: 'regionCancel' }); return; }
+    send({ kind: 'regionExtract', type: 'text', png: '', text: t });
+  }
+
+  // ── 事件 ──────────────────────────────────────────────────
+  function onDown(e) {
+    if (!overlay) return;
+    dragging = true;
+    startX = e.clientX;
+    startY = e.clientY;
+    box.style.display = 'block';
+    box.style.left = startX + 'px';
+    box.style.top = startY + 'px';
+    box.style.width = '0px';
+    box.style.height = '0px';
+    e.preventDefault();
+  }
+
+  function onMove(e) {
+    if (!dragging || !box) return;
+    var x = Math.min(startX, e.clientX);
+    var y = Math.min(startY, e.clientY);
+    var w = Math.abs(e.clientX - startX);
+    var h = Math.abs(e.clientY - startY);
+    box.style.left = x + 'px';
+    box.style.top = y + 'px';
+    box.style.width = w + 'px';
+    box.style.height = h + 'px';
+    e.preventDefault();
+  }
+
+  function onUp(e) {
+    if (!dragging) return;
+    dragging = false;
+    var rect = {
+      left: Math.min(startX, e.clientX),
+      top: Math.min(startY, e.clientY),
+      right: Math.max(startX, e.clientX),
+      bottom: Math.max(startY, e.clientY)
+    };
+    removeOverlay();
+    if (rect.right - rect.left < 6 || rect.bottom - rect.top < 6) {
+      send({ kind: 'regionCancel' });
+      return;
+    }
+    finish(rect);
+  }
+
+  // ── 对外 API（Kotlin 调用） ───────────────────────────────
+  window.smRegionMode = function (on) {
+    if (!on) { removeOverlay(); return; }
+    ensureOverlay();
+    overlay.addEventListener('mousedown', onDown, true);
+    overlay.addEventListener('mousemove', onMove, true);
+    overlay.addEventListener('mouseup', onUp, true);
+  };
+
+  window.smRegionCancel = function () { removeOverlay(); };
+})();
