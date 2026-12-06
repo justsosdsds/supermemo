@@ -732,6 +732,16 @@ class JcefReaderBackend(
             })
 
             // ── 标题转发（上层可用于状态栏/窗口标题）──
+            // 页内 console → 宿主日志（诊断 JS 用：区域框选/折叠都靠它排查）
+            c.addDisplayHandler(object : CefDisplayHandlerAdapter() {
+                override fun onConsoleMessage(
+                    b: CefBrowser?, level: org.cef.CefSettings.LogSeverity?,
+                    message: String?, source: String?, line: Int
+                ): Boolean {
+                    if (!message.isNullOrBlank()) println("[JS] $message")
+                    return false
+                }
+            })
             c.addDisplayHandler(object : CefDisplayHandlerAdapter() {
                 override fun onTitleChange(b: CefBrowser?, title: String?) {
                     onTitle?.invoke(title ?: "")

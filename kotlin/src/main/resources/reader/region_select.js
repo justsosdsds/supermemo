@@ -141,10 +141,12 @@
   /** 取矩形覆盖的文本（HTML/EPUB 的退路） */
   function textInRect(rect) {
     var out = [];
+    var nodes = 0, hits = 0;
     try {
       var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
       var n;
       while ((n = walker.nextNode())) {
+        nodes++;
         if (!n.nodeValue || !n.nodeValue.trim()) continue;
         var rg = document.createRange();
         rg.selectNodeContents(n);
@@ -153,6 +155,7 @@
           var r = rects[i];
           if (r.left < rect.right && r.right > rect.left &&
               r.top < rect.bottom && r.bottom > rect.top) {
+            hits++;
             out.push(n.nodeValue);
             break;
           }
