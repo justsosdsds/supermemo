@@ -459,6 +459,14 @@
     });
   };
 
+  /** 折叠/展开后重画区域标记（比例映射变了） */
+  function smRerenderRegions() {
+    try {
+      if (window.__smLastRegions && window.smShowRegions) {
+        window.smShowRegions(window.__smLastRegions);
+      }
+    } catch (e) { }
+  }
   /** PDF：把某一页的某段纵向区间折起来（页面高度会真的变矮） */
   window.smPdfFoldBand = function (pageNum, ry, rh) {
     var arr = pageFolds[pageNum] || (pageFolds[pageNum] = []);
@@ -488,6 +496,11 @@
         renderPage(i);
       });
     }
+  };
+
+  /** 某页当前的折叠区间（供区域边框做坐标映射） */
+  window.smPdfFoldMap = function (pageNum) {
+    return (pageFolds[pageNum] || []).slice().sort(function (a, b) { return a.ry - b.ry; });
   };
 
   /** 当前页号（区域摘录要记录） */

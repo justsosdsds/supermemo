@@ -372,7 +372,16 @@ internal class ReaderSession(
         applyRegionMarkers(slot)
         // 已保存的折页状态
         controller.applySavedFolds()
-        controller.applySavedBands()
+        // PDF 的页是异步创建的：折叠必须等 PDF.js 就绪后再应用，
+        // 否则 smPdfFoldBand 找不到页面对象（实测：页面不会被压缩）
+        if (sourceKindOf(slot) == com.supermemo.core.SourceKind.PDF) {
+            Thread {
+                runCatching { Thread.sleep(2200) }
+                SwingUtilities.invokeLater { controller.applySavedBands() }
+            }.apply { isDaemon = true }.start()
+        } else {
+            controller.applySavedBands()
+        }
         // 页面重载会丢掉折叠模式（JS 环境是新的），这里恢复
         if (controller.foldModeOn) runCatching { backend.setFoldMode(true) }
         handlePendingJump(slot)

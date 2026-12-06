@@ -263,7 +263,37 @@
   //
   // Kotlin 在页面加载后把该原文上所有区域标记传进来，
   // 这里在**原文页面**上按比例画框 —— 不改内容，只叠加一层 div。
+  /**
+   * 把「原始页比例」映射到「折叠压缩后的可见比例」。
+   *
+   * 为什么需要：PDF 折叠是真压缩 —— 被折掉的那几段从画面上消失了，
+   * 页面高度变矮。区域标记存的是**原始比例**，不换算就会整体偏移。
+   *
+   * @return null 表示这块区域整个落在折叠里（不需要画）
+   */
+  function smRemapForFolds(ry, rh, folds) {
+    if (!folds || !folds.length) return { ry: ry, rh: rh };
+    var total = 0;
+    for (var i = 0; i < folds.length; i++) total += folds[i].rh;
+    if (total >= 0.999) return null;
+    var shift = 0;
+    for (var j = 0; j < folds.length; j++) {
+      var f = folds[j];
+      if (f.ry + f.rh <= ry + 1e-6) {
+        shift += f.rh;                        // 整段在标记上方 → 上移
+      } else if (f.ry < ry + rh && f.ry + f.rh > ry + 1e-6) {
+        return null;                          // 与折叠重叠 → 不画（已被折掉）
+      }
+    }
+    var mapped = {
+      ry: Math.max(0, (ry - shift) / (1 - total)),
+      rh: Math.max(0.001, rh / (1 - total))
+    };
+    return mapped;
+  }
+
   window.smShowRegions = function (items) {
+    window.__smLastRegions = items || [];
     var old = document.querySelectorAll('.sm-region-marker');
     for (var i = 0; i < old.length; i++) {
       if (old[i].parentNode) old[i].parentNode.removeChild(old[i]);
@@ -284,15 +314,28 @@
         }
       } catch (e) { }
 
+      // PDF 页有折叠时，先把原始比例映射到压缩后的比例
+      var mry = it.ry, mrh = it.rh;
+      try {
+        if (it.page && window.smPdfFoldMap) {
+          var folds = window.smPdfFoldMap(it.page);
+          if (folds && folds.length) {
+            var mapped = smRemapForFolds(it.ry, it.rh, folds);
+            if (!mapped) return;              // 被折掉了，不画
+            mry = mapped.ry; mrh = mapped.rh;
+          }
+        }
+      } catch (e) { }
+
       var d = document.createElement('div');
       d.className = 'sm-region-marker';
       d.setAttribute('data-sm-region-slot', it.slot || 0);
       d.style.cssText = [
         'position:absolute',
         'left:' + (it.rx * 100) + '%',
-        'top:' + (it.ry * 100) + '%',
+        'top:' + (mry * 100) + '%',
         'width:' + (it.rw * 100) + '%',
-        'height:' + (it.rh * 100) + '%',
+        'height:' + (mrh * 100) + '%',
         'border:2px solid ' + (it.color || '#4fc3f7'),
         'background:' + (it.color || '#4fc3f7') + '1f',
         'box-sizing:border-box',
