@@ -292,25 +292,46 @@ class JcefReaderBackend(
     /** 点击某个区域边框 → 跳到对应元素 */
     @Volatile var onGotoRegionSlot: ((Int) -> Unit)? = null
 
-    /** 诊断：在页面上合成一次框选拖拽（不依赖系统鼠标，便于脚本化验证） */
+    /**
+     * 诊断：向 JCEF 的 AWT 组件派发一次真实的鼠标拖拽（按下→拖动→抬起）。
+     *
+     * 为什么不用 JS 合成 MouseEvent：那条路在实测中没能触发页面上的
+     * mousedown（dragging 没置位，onUp 直接 return）。
+     * 直接派发 AWT 事件走的是和真鼠标完全相同的链路
+     * （Component → JCEF MouseHandler → Chromium）。
+     *
+     * 坐标是**页内 viewport 坐标**（= JCEF 组件坐标）。
+     */
     fun dispatchRegionDrag(x1: Int, y1: Int, x2: Int, y2: Int) {
         val br = browser ?: return
-        val js = "(function(){" +
-            "var ov=document.getElementById('sm-region-overlay');" +
-            "if(!ov){console.log('[REGION] no overlay');return;}" +
-            "function ev(t,x,y){ov.dispatchEvent(new MouseEvent(t,{clientX:x,clientY:y,bubbles:true,cancelable:true}));}" +
-            "ev('mousedown',$x1,$y1);ev('mousemove',$x2,$y2);ev('mouseup',$x2,$y2);" +
-            "})();"
-        runCatching { br.executeJavaScript(js, "", 0) }
-        println("[REGION] 合成拖拽 ($x1,$y1)->($x2,$y2)")
+        val comp = br.uiComponent ?: return
+        javax.swing.SwingUtilities.invokeLater {
+            runCatching {
+                comp.requestFocusInWindow()
+                val now = System.currentTimeMillis()
+                fun send(id: Int, x: Int, y: Int, mods: Int, button: Int) {
+                    comp.dispatchEvent(
+                        java.awt.event.MouseEvent(
+                            comp, id, now, mods, x, y, 1, false, button
+                        )
+                    )
+                }
+                val down = java.awt.event.InputEvent.BUTTON1_DOWN_MASK
+                send(java.awt.event.MouseEvent.MOUSE_PRESSED, x1, y1, down, java.awt.event.MouseEvent.BUTTON1)
+                // 中间几个点，让页面的 mousemove 有轨迹
+                send(java.awt.event.MouseEvent.MOUSE_DRAGGED, (x1 + x2) / 2, (y1 + y2) / 2, down, java.awt.event.MouseEvent.NOBUTTON)
+                send(java.awt.event.MouseEvent.MOUSE_DRAGGED, x2, y2, down, java.awt.event.MouseEvent.NOBUTTON)
+                send(java.awt.event.MouseEvent.MOUSE_RELEASED, x2, y2, 0, java.awt.event.MouseEvent.BUTTON1)
+            }
+        }
+        // 先确认页面上的状态（console 转发不可靠，直接问页面）
+        val hasMode = evalNumber("window.smRegionMode ? 1 : 0")
+        val hasOv = evalNumber("document.getElementById(\"sm-region-overlay\") ? 1 : 0")
+        println(
+            "[REGION] AWT 派发拖拽 ($x1,$y1)->($x2,$y2) " +
+                "mode=$hasMode overlay=$hasOv comp=${comp.width}x${comp.height}"
+        )
     }
-    fun cancelRegionMode() {
-        val b = browser ?: return
-        runCatching { b.executeJavaScript("window.smRegionCancel && window.smRegionCancel();", "", 0) }
-    }
-
-    // ── 目录侧栏 ────────────────────────────────────────────────
-
     /**
      * 把目录数据交给页面渲染侧栏。
      *
@@ -320,7 +341,9 @@ class JcefReaderBackend(
     fun setToc(itemsJson: String, currentId: String) {
         val b = browser ?: return
         runCatching {
-            b.executeJavaScript("window.smSetToc(" + itemsJson + ", " + jsStr(currentId) + ");", "", 0)
+            b.executeJavaScript(
+                "window.smSetToc(" + itemsJson + ", " + jsStr(currentId) + ");", "", 0
+            )
         }
     }
 
@@ -332,7 +355,6 @@ class JcefReaderBackend(
         }
     }
 
-    /** 展开 / 收起目录（Kotlin 工具栏按钮用） */
     fun toggleToc() {
         val b = browser ?: return
         runCatching { b.executeJavaScript("window.smToggleToc();", "", 0) }

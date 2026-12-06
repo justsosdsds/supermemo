@@ -911,6 +911,8 @@ evision 的 setter 是 private，
         val rw = jsonNum(payload, "rw") ?: 0.0
         val rh = jsonNum(payload, "rh") ?: 0.0
 
+        println("[REGION] 收到 type=" + type + " pngLen=" + png.length + " textLen=" + text.length +
+            " page=" + page + " rect=" + rx + "," + ry + "," + rw + "," + rh)
         // 没有图（HTML/EPUB 没压到图片）→ 退化为文字摘录，行为与原来的 Extract 一致
         if (png.isBlank() || !png.startsWith("data:image/")) {
             if (text.isBlank()) {

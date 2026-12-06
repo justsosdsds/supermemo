@@ -138,31 +138,51 @@
     });
   }
 
-  /** 取矩形覆盖的文本（HTML/EPUB 的退路） */
+  /**
+   * 取矩形覆盖的文本（HTML/EPUB 的退路）。
+   *
+   * 实测教训：原先按「文本节点 + Range.getClientRects()」收集，
+   * 在阅读器的包裹容器里一个都没命中（用户拖了文字，却提示没有内容）。
+   * 改为**按元素包围盒**判断：只看叶子级块元素，避免父子重复计入。
+   */
   function textInRect(rect) {
     var out = [];
-    var nodes = 0, hits = 0;
-    try {
-      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
-      var n;
-      while ((n = walker.nextNode())) {
-        nodes++;
-        if (!n.nodeValue || !n.nodeValue.trim()) continue;
-        var rg = document.createRange();
-        rg.selectNodeContents(n);
-        var rects = rg.getClientRects();
-        for (var i = 0; i < rects.length; i++) {
-          var r = rects[i];
-          if (r.left < rect.right && r.right > rect.left &&
-              r.top < rect.bottom && r.bottom > rect.top) {
-            hits++;
-            out.push(n.nodeValue);
-            break;
+    var BLOCKS = 'p,div,li,h1,h2,h3,h4,h5,h6,td,th,blockquote,pre,span,a';
+    var els = document.querySelectorAll(BLOCKS);
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      // 只取叶子级（没有子块元素），避免把整页文本都算进来
+      if (el.querySelector('p,div,li,h1,h2,h3,h4,h5,h6,td,th,blockquote,pre')) continue;
+      var r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (r.left < rect.right && r.right > rect.left &&
+          r.top < rect.bottom && r.bottom > rect.top) {
+        var t = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+        if (t) out.push(t);
+      }
+    }
+    // 退路：叶子元素也没命中时，用文本节点 + Range 再试一次
+    if (!out.length) {
+      try {
+        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+        var n;
+        while ((n = walker.nextNode())) {
+          if (!n.nodeValue || !n.nodeValue.trim()) continue;
+          var rg = document.createRange();
+          rg.selectNodeContents(n);
+          var rects = rg.getClientRects();
+          for (var k = 0; k < rects.length; k++) {
+            var rr = rects[k];
+            if (rr.left < rect.right && rr.right > rect.left &&
+                rr.top < rect.bottom && rr.bottom > rect.top) {
+              out.push(n.nodeValue);
+              break;
+            }
           }
         }
-      }
-    } catch (e) { }
-    return out.join(' ').replace(/\s+/g, ' ').trim();
+      } catch (e) { }
+    }
+    return out.join(' ').replace(/\\s+/g, ' ').trim();
   }
 
   // ── 完成一次框选 ──────────────────────────────────────────
