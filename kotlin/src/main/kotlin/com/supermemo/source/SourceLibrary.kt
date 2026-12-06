@@ -139,8 +139,10 @@ class SourceLibraryImpl(
             when (k) {
                 SourceKind.EPUB -> importEpubFile(file)
                 SourceKind.HTML -> importHtmlFile(file)
+                SourceKind.PDF -> importPdfFile(file)
+                SourceKind.IMAGE -> importImageFile(file)
                 else -> {
-                    lastError = "不支持的原文格式：$k（当前支持 EPUB / HTML；Markdown / 纯文本请先用对应转换器转成 HTML）"
+                    lastError = "不支持的原文格式：$k（当前支持 EPUB / HTML / PDF / 图片；Markdown / 纯文本请先转成 HTML）"
                     null
                 }
             }
@@ -157,6 +159,160 @@ class SourceLibraryImpl(
      * EPUB 导入：先解析（DRM/结构错误在这里明确失败，不落地半成品），
      * 再复制原文件 → 解页面/资源 → 写 manifest。
      */
+    /**
+     * PDF 导入：只复制原文件 + 生成一个**极轻量的壳页面**。
+     *
+     * 刻意不做的事（用户明确要求）：
+     *   · 不把 PDF 预先转成图片 —— 整本几百页转图既慢又占空间
+     *   · 不改动原文件 —— `original.pdf` 是逐字节副本
+     *
+     * 页面里只有一句 `<div data-pdf="../original.pdf">`，
+     * 真正的渲染由 PDF.js 在阅读时**按需**完成（只画当前可视页）。
+     * 壳页面本身是机器无关的相对路径，换机器/挪集合都能用。
+     */
+    private fun importPdfFile(pdf: File): SourceDocument? {
+        val (sourceId, dir) = newSourceDir()
+        try {
+            val original = File(dir, "original.pdf")
+            pdf.copyTo(original, overwrite = true)
+            val sha = sha256(original)
+
+            val pagesDir = File(dir, "pages")
+            pagesDir.mkdirs()
+            val pageName = "p1.xhtml"
+            File(pagesDir, pageName).writeText(pdfShellPage(pdf.nameWithoutExtension), Charsets.UTF_8)
+
+            val chapter = SourceChapter(
+                id = "pdf",
+                title = pdf.nameWithoutExtension.ifBlank { "PDF 文档" },
+                renderPath = "pages/$pageName",
+                depth = 0,
+                cfi = ""
+            )
+            val doc = SourceDocument(
+                sourceId = sourceId,
+                kind = SourceKind.PDF,
+                originalName = pdf.name,
+                originalPath = original.absolutePath,
+                title = pdf.nameWithoutExtension.ifBlank { pdf.name },
+                chapters = listOf(chapter),
+                assetCount = 0,
+                assetBytes = pdf.length(),
+                warnings = emptyList()
+            )
+            val extra = linkedMapOf(
+                "importer" to "PdfImporter",
+                "originalFile" to "original.pdf",
+                "sha256" to sha,
+                "pageCount" to "0",          // 阅读时由 PDF.js 回报真实页数
+                "renderedBy" to "pdfjs"
+            )
+            saveManifest(doc, emptyList(), emptyList(), emptyList(), extra, emptyList())
+            return doc
+        } catch (e: Exception) {
+            runCatching { dir.deleteRecursively() }
+            throw e
+        }
+    }
+
+    /** PDF 壳页面：只有一个容器，渲染交给注入的 PDF.js */
+    private fun pdfShellPage(title: String): String = """
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>${title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")}</title>
+<style type="text/css">
+  html, body { margin: 0; padding: 0; background: #1c1f24; color: #d7dbe0;
+    font-family: system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; overflow-x: hidden; }
+  #sm-pdf-root { width: 100%; }
+</style>
+</head>
+<body>
+<div id="sm-pdf-root" data-pdf="../original.pdf" />
+</body>
+</html>
+""".trimIndent()
+
+    /**
+     * 图片导入（JPG / PNG / WebP）：同样只保留原文件 + 壳页面。
+     *
+     * 图片不重编码 —— 原文件即权威副本；页面里直接引用它，
+     * 缩放时由浏览器按原图像素重采样，不做二次压缩。
+     */
+    private fun importImageFile(img: File): SourceDocument? {
+        val (sourceId, dir) = newSourceDir()
+        try {
+            val ext = img.extension.lowercase()
+            val safeExt = when (ext) {
+                "jpg", "jpeg", "png", "webp" -> ext
+                else -> "png"
+            }
+            val original = File(dir, "original.$safeExt")
+            img.copyTo(original, overwrite = true)
+            val sha = sha256(original)
+
+            val pagesDir = File(dir, "pages")
+            pagesDir.mkdirs()
+            val pageName = "p1.xhtml"
+            File(pagesDir, pageName).writeText(
+                imageShellPage(img.nameWithoutExtension, safeExt), Charsets.UTF_8
+            )
+
+            val chapter = SourceChapter(
+                id = "img",
+                title = img.nameWithoutExtension.ifBlank { img.name },
+                renderPath = "pages/$pageName",
+                depth = 0,
+                cfi = ""
+            )
+            val doc = SourceDocument(
+                sourceId = sourceId,
+                kind = SourceKind.IMAGE,
+                originalName = img.name,
+                originalPath = original.absolutePath,
+                title = img.nameWithoutExtension.ifBlank { img.name },
+                chapters = listOf(chapter),
+                assetCount = 1,
+                assetBytes = img.length(),
+                warnings = emptyList()
+            )
+            val extra = linkedMapOf(
+                "importer" to "ImageImporter",
+                "originalFile" to "original.$safeExt",
+                "sha256" to sha,
+                "renderedBy" to "html"
+            )
+            saveManifest(doc, emptyList(), emptyList(), emptyList(), extra, emptyList())
+            return doc
+        } catch (e: Exception) {
+            runCatching { dir.deleteRecursively() }
+            throw e
+        }
+    }
+
+    private fun imageShellPage(title: String, ext: String): String = """
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>${title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")}</title>
+<style type="text/css">
+  html, body { margin: 0; padding: 0; background: #1c1f24; }
+  #sm-img-root { min-height: 100vh; display: flex; align-items: flex-start;
+    justify-content: center; padding: 8px; box-sizing: border-box; }
+  #sm-img-root img { max-width: 100%; height: auto; display: block;
+    box-shadow: 0 2px 16px rgba(0,0,0,0.45); }
+</style>
+</head>
+<body>
+<div id="sm-img-root">
+  <img src="../original.${ext}" alt="" />
+</div>
+</body>
+</html>
+""".trimIndent()
+
     private fun importEpubFile(epub: File): SourceDocument? {
         val (sourceId, dir) = newSourceDir()
         try {
@@ -1006,6 +1162,10 @@ class SourceLibraryImpl(
             if (name.endsWith(".html") || name.endsWith(".htm") || name.endsWith(".xhtml")) return SourceKind.HTML
             if (name.endsWith(".md") || name.endsWith(".markdown")) return SourceKind.MARKDOWN
             if (name.endsWith(".txt")) return SourceKind.PLAIN
+            if (name.endsWith(".pdf")) return SourceKind.PDF
+            if (name.endsWith(".jpg") || name.endsWith(".jpeg") ||
+                name.endsWith(".png") || name.endsWith(".webp")
+            ) return SourceKind.IMAGE
             val head = runCatching {
                 file.inputStream().use { ins ->
                     val b = ByteArray(1024)
@@ -1018,6 +1178,23 @@ class SourceLibraryImpl(
             ) {
                 return SourceKind.EPUB
             }
+            // %PDF-1.x
+            if (head.size >= 5 && head[0] == 0x25.toByte() && head[1] == 0x50.toByte() &&
+                head[2] == 0x44.toByte() && head[3] == 0x46.toByte()
+            ) {
+                return SourceKind.PDF
+            }
+            // 图片魔数：PNG / JPEG / WebP
+            if (head.size >= 8 &&
+                head[0] == 0x89.toByte() && head[1] == 0x50.toByte() &&
+                head[2] == 0x4E.toByte() && head[3] == 0x47.toByte()
+            ) return SourceKind.IMAGE
+            if (head.size >= 3 && head[0] == 0xFF.toByte() && head[1] == 0xD8.toByte() &&
+                head[2] == 0xFF.toByte()
+            ) return SourceKind.IMAGE
+            if (head.size >= 12 && String(head, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                String(head, 8, 4, Charsets.US_ASCII) == "WEBP"
+            ) return SourceKind.IMAGE
             val text = String(head, Charsets.UTF_8).lowercase(Locale.ROOT)
             if (text.contains("<!doctype html") || text.contains("<html") || text.contains("<head")) {
                 return SourceKind.HTML

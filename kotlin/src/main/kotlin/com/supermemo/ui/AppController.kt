@@ -1076,6 +1076,83 @@ evision 的 setter 是 private，
      *
      * @return 是否成功启动（不代表导入成功，结果通过 status 通知）
      */
+
+    /**
+     * 通用原文导入：EPUB / HTML / PDF / 图片都走这里。
+     *
+     * 与 [importEpubFile] 的区别：
+     *   · 类型由 [com.supermemo.source.SourceLibraryImpl.detectKind] 自己识别
+     *   · PDF / 图片**整份建一个元素**（它们本来就没有章节概念）
+     *   · EPUB 仍走 EpubImporter（整本一个元素，章节靠阅读器目录）
+     *
+     * 为什么单独开一个函数而不是改 importEpubFile：
+     *   EPUB 路径已经验证过上千次，不动它；新格式走新路径，互不影响。
+     */
+    fun importSourceFile(file: java.io.File): Boolean {
+        val root = collectionPath
+        if (root == null) {
+            setStatus("请先打开一个集合，再导入", StatusLevel.WARN); return false
+        }
+        val w = writer ?: run {
+            setStatus("导入不可用：写事务未就绪", StatusLevel.WARN); return false
+        }
+        if (!file.isFile) {
+            setStatus("文件不存在：${file.name}", StatusLevel.WARN); return false
+        }
+        val kind = com.supermemo.source.SourceLibraryImpl.detectKind(file)
+        // EPUB / HTML 走各自已有的导入器
+        if (kind == com.supermemo.core.SourceKind.EPUB) return importEpubFile(file)
+        if (kind == com.supermemo.core.SourceKind.HTML) return importEpubFile(file) // HtmlImporter 兜底在 importSource 内
+
+        if (epubImportBusy != null) {
+            setStatus("已有导入任务在跑：$epubImportBusy", StatusLevel.WARN); return false
+        }
+        epubImportBusy = file.name
+        setStatus("正在导入 ${kind}：${file.name} …")
+        println("[IMPORT] 开始导入 " + kind + " " + file.absolutePath)
+
+        Thread {
+            val outcome: Result<Pair<com.supermemo.core.SourceDocument, Int>> = runCatching {
+                val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
+                // importSource 内部按 kind 分发：PDF → importPdfFile，IMAGE → importImageFile
+                val doc = lib.importSource(file, kind)
+                    ?: throw RuntimeException(lib.lastError ?: "导入失败")
+                // 整份建一个元素（PDF/图片没有章节）
+                val slot = lib.importBookAsTopic(doc.sourceId, 1)
+                    ?: throw RuntimeException(lib.lastError ?: "建元素失败")
+                Pair(doc, slot)
+            }
+
+            javax.swing.SwingUtilities.invokeLater {
+                epubImportBusy = null
+                outcome.onSuccess { (doc, slot) ->
+                    parentCache.clear()
+                    runCatching { refreshTreeQuietly() }
+                    if (slot > 0) {
+                        view = MainView.READER
+                        selectSlot(slot)
+                    }
+                    setStatus("导入成功：${doc.title}（${doc.kind}）→ 槽位 #$slot")
+                    println("[IMPORT] 成功 sourceId=" + doc.sourceId + " slot=" + slot)
+                }.onFailure { e ->
+                    setStatus("导入失败：${e.message}", StatusLevel.WARN)
+                    println("[IMPORT] 失败: " + e.javaClass.simpleName + ": " + e.message)
+                }
+            }
+        }.apply { isDaemon = true; name = "source-import" }.start()
+        return true
+    }
+
+    /** 弹出系统文件对话框选一份原文（EPUB / PDF / 图片 / HTML），然后导入 */
+    fun pickAndImportAny() {
+        val picked = NativeFile.openFile(
+            "选择要导入的文件（EPUB / PDF / 图片）",
+            listOf("epub", "pdf", "png", "jpg", "jpeg", "webp", "html", "htm"),
+            collectionPath
+        )
+        if (picked != null) importSourceFile(picked)
+    }
+
     fun importEpubFile(file: java.io.File): Boolean {
         val root = collectionPath
         if (root == null) {
@@ -1135,15 +1212,7 @@ evision 的 setter 是 private，
     }
 
     /** 弹出文件选择框选 EPUB，然后导入 */
-    fun pickAndImportEpub() {
-        // 系统自带文件对话框（java.awt.FileDialog），不再是 Swing 自绘的
-        val picked = NativeFile.openFile(
-            "选择要导入的 EPUB 文件",
-            listOf("epub"),
-            collectionPath
-        )
-        if (picked != null) importEpubFile(picked)
-    }
+    fun pickAndImportEpub() = pickAndImportAny()
 
     // ══════════════════════════════════════════════════════════
     //  原文定位：摘录 ↔ 原文双向关联

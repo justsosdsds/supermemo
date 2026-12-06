@@ -132,7 +132,16 @@ data class SelectionOffsets(
 // 2. 原文文档管理（EPUB / HTML 原文件完整保存）
 // ══════════════════════════════════════════════════════════════
 
-enum class SourceKind { HTML, EPUB, MARKDOWN, PLAIN }
+enum class SourceKind {
+    HTML,
+    EPUB,
+    MARKDOWN,
+    PLAIN,
+    /** PDF：原文件整份保留，阅读时由 PDF.js **按需渲染**页面，不预转图片 */
+    PDF,
+    /** 单张图片（JPG / PNG / WebP）：原文件整份保留 */
+    IMAGE
+}
 
 /**
  * 一份「原文」—— 用户导入的原始文档，**不做有损转换**。

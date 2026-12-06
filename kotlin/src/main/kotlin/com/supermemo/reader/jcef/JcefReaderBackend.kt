@@ -27,6 +27,7 @@ import org.cef.misc.BoolRef
 import org.cef.network.CefRequest
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.swing.SwingUtilities
 
 /**
  * 阅读器的真实生命周期状态。**状态栏只能根据这个显示**，
@@ -249,6 +250,81 @@ class JcefReaderBackend(
         }
     }
 
+    // ── PDF ────────────────────────────────────────────────────
+
+    /**
+     * 给当前页面装上内置 PDF 阅读器。
+     *
+     * 三步：
+     *   1. 告诉页面 PDF.js 资源在哪（绝对 file:// 前缀）
+     *   2. 插 <script src=.../pdf.min.js>（浏览器从磁盘加载，不经过 jar）
+     *   3. 等它加载完，注入 viewer 脚本把页面渲染起来
+     *
+     * 为什么脚本要分开注入：pdf.min.js 有 313 KB，塞进 executeJavaScript
+     * 的字符串里既慢又危险；用 <script src> 让浏览器自己按需加载最稳。
+     */
+    fun installPdfViewer() {
+        val b = browser ?: return
+        val base = com.supermemo.reader.pdf.PdfAssets.baseUrl()
+        if (base == null) {
+            println("[PDFJS] 资源不可用，无法安装阅读器")
+            runCatching {
+                b.executeJavaScript(
+                    "(function(){var r=document.getElementById('sm-pdf-root');" +
+                        "if(r)r.innerHTML='<div style=\"padding:24px;color:#ff9e95;font:14px sans-serif\">" +
+                        "PDF.js 资源缺失，无法显示 PDF</div>';})();", "", 0
+                )
+            }
+            return
+        }
+        runCatching {
+            b.executeJavaScript("window.__SM_PDFJS_BASE = " + jsStr(base) + ";", "", 0)
+            b.executeJavaScript(
+                "(function(){if(document.getElementById('sm-pdfjs-lib'))return;" +
+                    "var s=document.createElement('script');s.id='sm-pdfjs-lib';" +
+                    "s.src=" + jsStr(base + "pdf.min.js") + ";" +
+                    "(document.head||document.documentElement).appendChild(s);})();", "", 0
+            )
+        }
+        val viewer = loadResourceText("/reader/pdf_viewer.js")
+        if (viewer == null) {
+            println("[PDFJS] 找不到 reader/pdf_viewer.js")
+            return
+        }
+        Thread {
+            // 等 pdf.min.js 落地（本地文件，通常几十毫秒）
+            runCatching { Thread.sleep(500) }
+            SwingUtilities.invokeLater {
+                runCatching { b.executeJavaScript(viewer, "", 0) }
+                println("[PDFJS] 已注入阅读器脚本")
+            }
+        }.apply { isDaemon = true; name = "pdf-install" }.start()
+    }
+
+    /** 跳到 PDF 第 n 页（1 基）；非 PDF 页面调用无副作用 */
+    fun pdfGotoPage(n: Int) {
+        val b = browser ?: return
+        runCatching {
+            b.executeJavaScript(
+                "window.smPdfGotoPage && window.smPdfGotoPage(" + n + ");", "", 0
+            )
+        }
+    }
+
+    fun pdfZoom(factor: Double) {
+        val b = browser ?: return
+        runCatching {
+            b.executeJavaScript("window.smPdfZoom && window.smPdfZoom(" + factor + ");", "", 0)
+        }
+    }
+
+    /** 读 classpath 上的文本资源（脚本随 jar 打包） */
+    private fun loadResourceText(path: String): String? = runCatching {
+        JcefReaderBackend::class.java.getResourceAsStream(path)?.use {
+            it.readBytes().toString(Charsets.UTF_8)
+        }
+    }.getOrNull()
+
     /** Kotlin 字符串 → JS 字符串字面量（转义引号/反斜杠/换行） */
     private fun jsStr(s: String): String {
         val sb = StringBuilder(s.length + 2)
@@ -318,6 +394,10 @@ class JcefReaderBackend(
             builder.setInstallDir(dir)
             // ★ windowed 模式必须显式关掉 OSR
             builder.getCefSettings().windowless_rendering_enabled = false
+            // PDF.js 要用 XHR 读**本地** PDF；Chromium 默认禁止 file:// 之间的
+            // 跨文件读取（origin 是 opaque），必须显式放开，否则 PDF 打不开。
+            // 只开这一项 —— 不关 web security，保持其余同源策略不变。
+            builder.addJcefArgs("--allow-file-access-from-files")
             builder.setAppHandler(object : MavenCefAppHandlerAdapter() {
                 override fun stateHasChanged(state: CefAppState?) {
                     if (state == CefAppState.TERMINATED) emit(ReaderStatus.DISPOSED, "内核已终止")
@@ -371,6 +451,14 @@ class JcefReaderBackend(
                                 lastReading = it
                                 onReading?.invoke(it)
                             }
+                            callback?.success("ok")
+                            return true
+                        }
+                        "pdfOpened" -> {
+                            // PDF.js 报来真实页数（manifest 里导入时还不知道）
+                            val pages = Regex("\"pages\"\\s*:\\s*(\\d+)")
+                                .find(request)?.groupValues?.get(1)?.toIntOrNull()
+                            if (pages != null) println("[PDF] 文档共 " + pages + " 页")
                             callback?.success("ok")
                             return true
                         }

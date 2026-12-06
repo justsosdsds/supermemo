@@ -317,6 +317,10 @@ internal class ReaderSession(
         runCatching { backend.setReaderDark(controller.isDarkTheme) }
         // 目录侧栏：每次加载完重新发布（章节列表来自 manifest）
         publishToc(slot)
+        // PDF：页面只是壳，需要把 PDF.js 阅读器装进去（按需渲染）
+        if (sourceKindOf(slot) == com.supermemo.core.SourceKind.PDF) {
+            runCatching { backend.installPdfViewer() }
+        }
         handlePendingJump(slot)
         // 桥脚本注入有几百毫秒延迟，重试一次
         Thread {
@@ -378,6 +382,25 @@ internal class ReaderSession(
     /** 待跳转的页面内锚点：跨页跳转时加载完再滚过去 */
     @Volatile private var pendingAnchor: String? = null
 
+    /** 当前元素对应的原文类型（PDF / IMAGE / EPUB / HTML），换元素时失效 */
+    @Volatile private var kindSlot: Int = -1
+    @Volatile private var kindValue: com.supermemo.core.SourceKind? = null
+
+    /** 取当前元素原文的类型；取不到返回 null */
+    private fun sourceKindOf(slot: Int): com.supermemo.core.SourceKind? {
+        if (kindSlot == slot) return kindValue
+        val root = runCatching { controller.collectionPath }.getOrNull() ?: return null
+        val html = runCatching { controller.bodyHtml }.getOrDefault("")
+        val ref = com.supermemo.reader.SourceResolver.parseRef(html) ?: return null
+        val kind = runCatching {
+            com.supermemo.source.SourceLibraryImpl(File(root), controller.writer)
+                .source(ref.first)?.kind
+        }.getOrNull()
+        kindSlot = slot
+        kindValue = kind
+        return kind
+    }
+
     /** 目录是否已经发布过（同一本书不重复渲染，避免滚动位置被打回顶部） */
     @Volatile private var tocPublished: Boolean = false
 
@@ -416,6 +439,22 @@ internal class ReaderSession(
         }
         val srcId = ref.first
         val markerChapter = chapterIdOf(html)
+
+        // 图片没有目录概念；PDF 的目录由页内 PDF.js 从 outline 生成后自己喂给面板。
+        // 这两种情况都不要用 manifest 的（空）目录去覆盖，否则会显示
+        // 「这本书没有可用的目录」并把内容挡住。
+        when (sourceKindOf(slot)) {
+            com.supermemo.core.SourceKind.IMAGE -> {
+                runCatching { backend.hideToc() }
+                return
+            }
+            com.supermemo.core.SourceKind.PDF -> {
+                // 先收起，等 PDF.js 把 outline 送上来再展开由用户点开
+                runCatching { backend.hideToc() }
+                return
+            }
+            else -> { }
+        }
         // 换了元素/换了书才重建目录；同一本书内翻页只更新高亮 ——
         // 否则每翻一次页列表都重新渲染，563 条的滚动位置会被打回顶部（实测）
         val newElement = tocSlot != slot || tocSrcId != srcId
@@ -520,6 +559,16 @@ internal class ReaderSession(
      */
     fun jumpToc(itemId: String) {
         if (itemId.isBlank()) return
+        // PDF 目录项：id = p<页码>，交给页内的 PDF.js 滚动
+        if (itemId.startsWith("p") && sourceKindOf(currentSlot) == com.supermemo.core.SourceKind.PDF) {
+            val page = itemId.drop(1).toIntOrNull()
+            if (page != null && page > 0) {
+                tocCurrentId = itemId
+                runCatching { backend.pdfGotoPage(page) }
+                println("[PDF] 跳页 -> " + page)
+                return
+            }
+        }
         val root = runCatching { controller.collectionPath }.getOrNull() ?: return
         val ref = com.supermemo.reader.SourceResolver.parseRef(
             runCatching { controller.bodyHtml }.getOrDefault("")

@@ -122,7 +122,7 @@ private fun runChromiumShell() {
             Runtime.getRuntime().halt(2)
         }
         val before = runCatching { controller.reader?.allSlots()?.size ?: 0 }.getOrDefault(0)
-        controller.importEpubFile(epub)
+        controller.importSourceFile(epub)
         // 等后台导入线程跑完（最多 60 秒）
         var waited = 0
         while (controller.epubImportBusy != null && waited < 60_000) {
