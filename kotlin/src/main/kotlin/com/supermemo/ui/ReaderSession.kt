@@ -87,6 +87,9 @@ internal class ReaderSession(
         controller.onToggleToc = { toggleToc() }
         // 工具栏「区域摘录」→ 进入页面框选模式
         controller.onStartRegionMode = { runCatching { backend.startRegionMode() } }
+        controller.onDebugRegionDrag = { ax, ay, bx2, by2 ->
+            runCatching { backend.dispatchRegionDrag(ax, ay, bx2, by2) }
+        }
         // 折页
         controller.onFoldMode = { on -> runCatching { backend.setFoldMode(on) } }
         controller.onUnfoldAll = { runCatching { backend.unfoldAll() } }

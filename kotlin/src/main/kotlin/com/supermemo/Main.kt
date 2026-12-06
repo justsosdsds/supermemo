@@ -143,7 +143,8 @@ private fun runChromiumShell() {
     val fidelity = argOpt("fidelity-shot") ?: ""
     com.supermemo.ui.AppShell.launch(
         controller, stressSwitch = stress, rapidSwitch = rapid,
-        e2eReadingSlot = e2e, openDialog = openDialog, fidelityShots = fidelity
+        e2eReadingSlot = e2e, openDialog = openDialog, fidelityShots = fidelity,
+        regionRect = (argOpt("region-rect") ?: "")
     )
 }
 

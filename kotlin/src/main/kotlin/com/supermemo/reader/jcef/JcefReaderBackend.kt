@@ -292,6 +292,18 @@ class JcefReaderBackend(
     /** 点击某个区域边框 → 跳到对应元素 */
     @Volatile var onGotoRegionSlot: ((Int) -> Unit)? = null
 
+    /** 诊断：在页面上合成一次框选拖拽（不依赖系统鼠标，便于脚本化验证） */
+    fun dispatchRegionDrag(x1: Int, y1: Int, x2: Int, y2: Int) {
+        val br = browser ?: return
+        val js = "(function(){" +
+            "var ov=document.getElementById('sm-region-overlay');" +
+            "if(!ov){console.log('[REGION] no overlay');return;}" +
+            "function ev(t,x,y){ov.dispatchEvent(new MouseEvent(t,{clientX:x,clientY:y,bubbles:true,cancelable:true}));}" +
+            "ev('mousedown',$x1,$y1);ev('mousemove',$x2,$y2);ev('mouseup',$x2,$y2);" +
+            "})();"
+        runCatching { br.executeJavaScript(js, "", 0) }
+        println("[REGION] 合成拖拽 ($x1,$y1)->($x2,$y2)")
+    }
     fun cancelRegionMode() {
         val b = browser ?: return
         runCatching { b.executeJavaScript("window.smRegionCancel && window.smRegionCancel();", "", 0) }

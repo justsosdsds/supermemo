@@ -872,6 +872,13 @@ evision 的 setter 是 private，
     /** 由阅读区挂上来：进入页面框选模式 */
     var onStartRegionMode: (() -> Unit)? = null
 
+    /** 诊断用：把合成拖拽转给阅读区 */
+    var onDebugRegionDrag: ((Int, Int, Int, Int) -> Unit)? = null
+
+    fun debugRegionDrag(x1: Int, y1: Int, x2: Int, y2: Int) {
+        onDebugRegionDrag?.invoke(x1, y1, x2, y2)
+    }
+
     fun startRegionExtract() {
         if (onStartRegionMode == null) {
             setStatus("当前阅读器不支持区域摘录", StatusLevel.WARN); return

@@ -104,7 +104,8 @@ object AppShell {
         rapidSwitch: Int = 0,
         e2eReadingSlot: Int = 0,
         openDialog: String = "",
-        fidelityShots: String = ""
+        fidelityShots: String = "",
+        regionRect: String = ""
     ) {
         fidelityShotDir = fidelityShots
         rapidSwitches = rapidSwitch
@@ -306,6 +307,18 @@ object AppShell {
                             "open-collection" -> onBrowse()
                             // 诊断：直接进入区域框选模式（脚本化验证用）
                             "region" -> controller.startRegionExtract()
+                            "region-drag" -> {
+                                controller.startRegionExtract()
+                                val p = regionRect.split(",").mapNotNull { it.trim().toIntOrNull() }
+                                if (p.size == 4) {
+                                    Thread {
+                                        runCatching { Thread.sleep(1500) }
+                                        SwingUtilities.invokeLater {
+                                            runCatching { controller.debugRegionDrag(p[0], p[1], p[2], p[3]) }
+                                        }
+                                    }.apply { isDaemon = true }.start()
+                                }
+                            }
                             "fold" -> controller.toggleFoldMode()
                         }
                         println("[SHELL] 打开浮层: " + openDialog)
