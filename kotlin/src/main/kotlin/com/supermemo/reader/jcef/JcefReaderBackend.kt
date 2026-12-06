@@ -217,6 +217,9 @@ class JcefReaderBackend(
 
     // ── 折页 ────────────────────────────────────────────────────
 
+    /** PDF/图片的纵向区间折叠变化（page / ry / rh） */
+    @Volatile var onBandFoldChanged: ((String) -> Unit)? = null
+
     /** 折叠状态变化（index / folded / 文本前缀） */
     @Volatile var onFoldChanged: ((String) -> Unit)? = null
 
@@ -551,6 +554,11 @@ class JcefReaderBackend(
                                 lastReading = it
                                 onReading?.invoke(it)
                             }
+                            callback?.success("ok")
+                            return true
+                        }
+                        "bandFoldChanged" -> {
+                            onBandFoldChanged?.invoke(request)
                             callback?.success("ok")
                             return true
                         }

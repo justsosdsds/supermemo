@@ -719,6 +719,36 @@ class SourceLibraryImpl(
         return out
     }
 
+    /** 记录一条 PDF/图片的纵向区间折叠 */
+    fun setBandFold(sourceId: String, slot: Int, page: Int, ry: Double, rh: Double): Boolean {
+        val dir = sourceDirOrNull(sourceId) ?: return false
+        val mf = readManifest(dir) ?: return false
+        val cur = mf.extra["bandfolds"] ?: "[]"
+        val entry = "{\"slot\":" + slot + ",\"page\":" + page +
+            ",\"ry\":" + fmt6(ry) + ",\"rh\":" + fmt6(rh) + "}"
+        val trimmed = cur.trim().removePrefix("[").removeSuffix("]")
+        val merged = if (trimmed.isBlank()) "[$entry]" else "[$trimmed,$entry]"
+        val extra = LinkedHashMap(mf.extra)
+        extra["bandfolds"] = merged
+        runCatching { writeManifest(dir, mf.copy(extra = extra)) }.getOrElse { return false }
+        return true
+    }
+
+    /** 某元素的所有区间折叠（只在打开该元素时应用） */
+    fun bandsOf(sourceId: String, slot: Int): List<DoubleArray> {
+        val dir = sourceDirOrNull(sourceId) ?: return emptyList()
+        val mf = readManifest(dir) ?: return emptyList()
+        val json = mf.extra["bandfolds"] ?: return emptyList()
+        return Regex("\\{[^}]*\\}").findAll(json).mapNotNull { m ->
+            val t = m.value
+            val s = Regex("\"slot\"\\s*:\\s*(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
+            if (s != slot) return@mapNotNull null
+            val page = Regex("\"page\"\\s*:\\s*(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val ry = Regex("\"ry\"\\s*:\\s*(-?[0-9.eE+-]+)").find(t)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+            val rh = Regex("\"rh\"\\s*:\\s*(-?[0-9.eE+-]+)").find(t)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+            doubleArrayOf(page.toDouble(), ry, rh)
+        }.toList()
+    }
     /** 某份原文上所有区域摘录标记 */
     fun regionsOf(sourceId: String): List<RegionMarker> {
         val dir = sourceDirOrNull(sourceId) ?: return emptyList()

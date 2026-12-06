@@ -238,4 +238,59 @@
     }
     return false;
   };
+
+  // ── PDF / 图片：拖一个纵向区间把它折起来 ──────────────────
+  var bandDrag = null;
+
+  function bandHost(e) {
+    var t = e.target;
+    if (!t || !t.closest) return null;
+    var pg = t.closest('.sm-pdf-page');
+    if (pg) return { el: pg, page: parseInt(pg.getAttribute('data-pdf-page') || '1', 10) };
+    var img = t.closest('#sm-img-root img') || (t.tagName === 'IMG' ? t : null);
+    if (img) return { el: img, page: 0 };
+    return null;
+  }
+
+  function onBandDown(e) {
+    if (!mode) return;
+    var h = bandHost(e);
+    if (!h) return;
+    var r = h.el.getBoundingClientRect();
+    bandDrag = {
+      host: h.el, page: h.page,
+      rect: r,
+      y0: Math.max(r.top, e.clientY)
+    };
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function onBandUp(e) {
+    if (!bandDrag) return;
+    var d = bandDrag;
+    bandDrag = null;
+    var r = d.rect;
+    if (r.height <= 0) return;
+    var y1 = Math.min(r.bottom, e.clientY);
+    var y0 = Math.min(d.y0, y1);
+    var y2 = Math.max(d.y0, y1);
+    var ry = (y0 - r.top) / r.height;
+    var rh = (y2 - y0) / r.height;
+    if (rh < 0.01) return;
+    window.smFoldBand(d.page, ry, rh);
+    try {
+      window.cefQuery({
+        request: JSON.stringify({
+          kind: 'bandFoldChanged', page: d.page, ry: ry, rh: rh
+        }),
+        onSuccess: function () { }, onFailure: function () { }
+      });
+    } catch (er) { }
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  document.addEventListener('mousedown', onBandDown, true);
+  document.addEventListener('mouseup', onBandUp, true);
 })();

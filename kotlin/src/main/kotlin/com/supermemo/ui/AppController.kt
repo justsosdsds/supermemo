@@ -1089,6 +1089,44 @@ evision 的 setter 是 private，
         setStatus(if (folded) "已折叠第 $index 块" else "已展开第 $index 块")
     }
 
+    /** PDF/图片的纵向区间折叠变化：持久化 */
+    fun handleBandFoldChanged(payload: String) {
+        val root = collectionPath ?: return
+        val w = writer ?: return
+        val ref = runCatching { com.supermemo.reader.SourceResolver.parseRef(bodyHtml) }.getOrNull() ?: return
+        val page = jsonInt(payload, "page") ?: 0
+        val ry = jsonNum(payload, "ry") ?: return
+        val rh = jsonNum(payload, "rh") ?: return
+        runCatching {
+            val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
+            lib.setBandFold(ref.first, currentSlot, page, ry, rh)
+        }
+        setStatus("已折叠该区间（${(rh * 100).toInt()}%）")
+    }
+
+    /** 打开元素时把已保存的区间折叠画上去 */
+    fun applySavedBands() {
+        val root = collectionPath ?: return
+        val w = writer ?: return
+        val ref = runCatching { com.supermemo.reader.SourceResolver.parseRef(bodyHtml) }.getOrNull() ?: return
+        val slot = currentSlot
+        Thread {
+            val bands = runCatching {
+                com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
+                    .bandsOf(ref.first, slot)
+            }.getOrDefault(emptyList())
+            if (bands.isEmpty()) return@Thread
+            javax.swing.SwingUtilities.invokeLater {
+                bands.forEach { b ->
+                    runCatching { onFoldBand(b[0].toInt(), b[1], b[2]) }
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** 阅读区挂上来的：画一条区间折叠 */
+    var onFoldBand: (Int, Double, Double) -> Unit = { _, _, _ -> }
+
     /** 打开某个元素时应用已保存的折叠 */
     fun applySavedFolds() {
         val root = collectionPath ?: return

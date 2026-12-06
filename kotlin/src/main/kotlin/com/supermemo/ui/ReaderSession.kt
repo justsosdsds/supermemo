@@ -93,6 +93,8 @@ internal class ReaderSession(
         controller.onApplyFolds = { json -> runCatching { backend.applyFolds(json) } }
         controller.onAutoFold = { text -> runCatching { backend.foldByText(text) } }
         backend.onFoldChanged = { payload -> controller.handleFoldChanged(payload) }
+        backend.onBandFoldChanged = { payload -> controller.handleBandFoldChanged(payload) }
+        controller.onFoldBand = { page, ry, rh -> runCatching { backend.foldBand(page, ry, rh) } }
         backend.onRegionExtract = { payload -> controller.handleRegionExtract(payload) }
         backend.onGotoRegionSlot = { target ->
             SwingUtilities.invokeLater { runCatching { controller.selectSlot(target) } }
@@ -370,6 +372,7 @@ internal class ReaderSession(
         applyRegionMarkers(slot)
         // 已保存的折页状态
         controller.applySavedFolds()
+        controller.applySavedBands()
         // 页面重载会丢掉折叠模式（JS 环境是新的），这里恢复
         if (controller.foldModeOn) runCatching { backend.setFoldMode(true) }
         handlePendingJump(slot)
