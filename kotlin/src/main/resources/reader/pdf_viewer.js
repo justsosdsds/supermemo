@@ -395,7 +395,21 @@
   window.smPdfPageOf = function () { return currentPage; };
 
   // ── 启动 ──────────────────────────────────────────────────
-  function boot() {    if (!window.pdfjsLib) { showError('PDF.js 未加载（资源缺失？）'); return; }
+  // PDF.js 的文本层需要这些规则才能正确定位 span（否则全叠在 0,0，选不中）
+  function ensureTextLayerCss() {
+    if (document.getElementById('sm-pdf-text-css')) return;
+    var st = document.createElement('style');
+    st.id = 'sm-pdf-text-css';
+    st.textContent =
+      '.sm-pdf-text-layer{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;opacity:1;line-height:1;}' +
+      '.sm-pdf-text-layer > span{position:absolute;white-space:pre;transform-origin:0% 0%;color:transparent;cursor:text;}' +
+      '.sm-pdf-text-layer > span::selection{background:rgba(0,120,255,0.35);}' +
+      '.sm-pdf-text-layer ::selection{background:rgba(0,120,255,0.35);}';
+    (document.head || document.documentElement).appendChild(st);
+  }
+
+  function boot() {
+    ensureTextLayerCss();    if (!window.pdfjsLib) { showError('PDF.js 未加载（资源缺失？）'); return; }
     try {
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.js';
     } catch (e) { }
