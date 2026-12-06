@@ -215,6 +215,19 @@ class JcefReaderBackend(
         println("[REGION] 进入框选模式")
     }
 
+    /** 在原页上画出已摘录区域的彩色边框（items 是 JSON 数组） */
+    fun showRegions(itemsJson: String) {
+        val br = browser ?: return
+        runCatching {
+            br.executeJavaScript(
+                "window.smShowRegions && window.smShowRegions(" + itemsJson + ");", "", 0
+            )
+        }
+    }
+
+    /** 点击某个区域边框 → 跳到对应元素 */
+    @Volatile var onGotoRegionSlot: ((Int) -> Unit)? = null
+
     fun cancelRegionMode() {
         val b = browser ?: return
         runCatching { b.executeJavaScript("window.smRegionCancel && window.smRegionCancel();", "", 0) }
@@ -479,6 +492,13 @@ class JcefReaderBackend(
                                 lastReading = it
                                 onReading?.invoke(it)
                             }
+                            callback?.success("ok")
+                            return true
+                        }
+                        "gotoRegionSlot" -> {
+                            val n = Regex("\"slot\"\\s*:\\s*(\\d+)")
+                                .find(request)?.groupValues?.get(1)?.toIntOrNull()
+                            if (n != null && n > 0) onGotoRegionSlot?.invoke(n)
                             callback?.success("ok")
                             return true
                         }

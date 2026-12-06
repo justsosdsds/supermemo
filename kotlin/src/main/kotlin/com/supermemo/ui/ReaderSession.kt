@@ -88,6 +88,9 @@ internal class ReaderSession(
         // 工具栏「区域摘录」→ 进入页面框选模式
         controller.onStartRegionMode = { runCatching { backend.startRegionMode() } }
         backend.onRegionExtract = { payload -> controller.handleRegionExtract(payload) }
+        backend.onGotoRegionSlot = { target ->
+            SwingUtilities.invokeLater { runCatching { controller.selectSlot(target) } }
+        }
         backend.onRegionCancel = { controller.setStatus("已取消区域摘录") }
         backend.onRegionFail = { reason -> controller.setStatus("区域摘录失败：$reason", StatusLevel.WARN) }
         // 选区 → 控制器
@@ -357,6 +360,8 @@ internal class ReaderSession(
         if (sourceKindOf(slot) == com.supermemo.core.SourceKind.PDF) {
             runCatching { backend.installPdfViewer() }
         }
+        // 已摘录区域的彩色边框
+        applyRegionMarkers(slot)
         handlePendingJump(slot)
         // 桥脚本注入有几百毫秒延迟，重试一次
         Thread {
@@ -681,6 +686,52 @@ internal class ReaderSession(
             }.getOrDefault("")
             if (id.isNotBlank()) jumpToc(id)
         }.apply { isDaemon = true; name = "toc-switch" }.start()
+    }
+
+    /**
+     * 在原页上画出「已摘录区域」的彩色边框。
+     *
+     * 数据来自 manifest 的 extra["regions"]（见 SourceLibraryImpl.addRegionMarker），
+     * 坐标是比例，所以缩放/换设备后仍对齐。
+     *
+     * PDF 页面是异步创建的（PDF.js 要先建 .sm-pdf-page），所以延迟一点再画；
+     * 时机不对画不上去也不会报错，下一次翻页/重载还会再试。
+     */
+    private fun applyRegionMarkers(slot: Int) {
+        val root = runCatching { controller.collectionPath }.getOrNull() ?: return
+        val html = runCatching { controller.bodyHtml }.getOrDefault("")
+        val ref = com.supermemo.reader.SourceResolver.parseRef(html) ?: return
+        val srcId = ref.first
+        val isPdf = sourceKindOf(slot) == com.supermemo.core.SourceKind.PDF
+        Thread {
+            val json = runCatching {
+                val lib = com.supermemo.source.SourceLibraryImpl(File(root), controller.writer)
+                val list = lib.regionsOf(srcId)
+                if (list.isEmpty()) return@runCatching ""
+                val palette = listOf("#4fc3f7", "#ffb74d", "#81c784", "#ba68c8", "#e57373", "#ffd54f")
+                buildString {
+                    append('[')
+                    list.forEachIndexed { i, m ->
+                        if (i > 0) append(',')
+                        append("{\"slot\":").append(m.slot)
+                        append(",\"page\":").append(m.page)
+                        append(",\"rx\":").append(m.rx)
+                        append(",\"ry\":").append(m.ry)
+                        append(",\"rw\":").append(m.rw)
+                        append(",\"rh\":").append(m.rh)
+                        append(",\"color\":\"").append(palette[i % palette.size]).append("\"")
+                        append(",\"title\":\"区域摘录 #").append(m.slot).append("\"}")
+                    }
+                    append(']')
+                }
+            }.getOrDefault("")
+            if (json.isBlank()) return@Thread
+            if (isPdf) runCatching { Thread.sleep(1800) }
+            SwingUtilities.invokeLater {
+                runCatching { backend.showRegions(json) }
+                println("[REGION] 已画 " + json.count { it == '{' } + " 个区域边框")
+            }
+        }.apply { isDaemon = true; name = "region-markers" }.start()
     }
 
     /** 工具栏「目录」按钮：展开/收起 */

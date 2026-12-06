@@ -625,6 +625,77 @@ class SourceLibraryImpl(
     //  目录 / 小节级 Topic（EPUB 的「小节加入增量阅读队列」）
     // ══════════════════════════════════════════════════════════════
 
+    // ══════════════════════════════════════════════════════════════
+    //  区域摘录标记（在原文页上画彩色边框）
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * 记录一条区域摘录标记。
+     *
+     * 存进 manifest 的 extra["regions"]（JSON 数组），而不是单独文件：
+     *   · manifest 本来就随集合备份，不用改备份逻辑
+     *   · 一条区域只有 6 个数字，几百条也就几十 KB
+     *
+     * 坐标是**比例**（0..1），与缩放无关。
+     */
+    fun addRegionMarker(
+        sourceId: String,
+        slot: Int,
+        page: Int,
+        rx: Double,
+        ry: Double,
+        rw: Double,
+        rh: Double
+    ): Boolean {
+        val dir = sourceDirOrNull(sourceId) ?: return false
+        val mf = readManifest(dir) ?: return false
+        val list = parseRegions(mf.extra["regions"])
+            .filterNot { it.slot == slot } + RegionMarker(slot, page, rx, ry, rw, rh)
+        val json = list.joinToString(",", "[", "]") { m ->
+            "{\"slot\":" + m.slot + ",\"page\":" + m.page +
+                ",\"rx\":" + fmt6(m.rx) + ",\"ry\":" + fmt6(m.ry) +
+                ",\"rw\":" + fmt6(m.rw) + ",\"rh\":" + fmt6(m.rh) + "}"
+        }
+        val extra = LinkedHashMap(mf.extra)
+        extra["regions"] = json
+        runCatching { writeManifest(dir, mf.copy(extra = extra)) }.getOrElse { return false }
+        return true
+    }
+
+    /** 某份原文上所有区域摘录标记 */
+    fun regionsOf(sourceId: String): List<RegionMarker> {
+        val dir = sourceDirOrNull(sourceId) ?: return emptyList()
+        val mf = readManifest(dir) ?: return emptyList()
+        return parseRegions(mf.extra["regions"])
+    }
+
+    private fun fmt6(d: Double): String = String.format(java.util.Locale.ROOT, "%.6f", d)
+
+    private fun parseRegions(json: String?): List<RegionMarker> {
+        if (json.isNullOrBlank()) return emptyList()
+        val out = ArrayList<RegionMarker>()
+        val re = Regex("\\{[^}]*\\}")
+        for (m in re.findAll(json)) {
+            val t = m.value
+            fun num(k: String): Double? =
+                Regex("\"" + k + "\"\\s*:\\s*(-?[0-9.eE+-]+)")
+                    .find(t)?.groupValues?.get(1)?.toDoubleOrNull()
+            fun int(k: String): Int? = num(k)?.toInt()
+            val slot = int("slot") ?: continue
+            out.add(
+                RegionMarker(
+                    slot = slot,
+                    page = int("page") ?: 1,
+                    rx = num("rx") ?: 0.0,
+                    ry = num("ry") ?: 0.0,
+                    rw = num("rw") ?: 0.0,
+                    rh = num("rh") ?: 0.0
+                )
+            )
+        }
+        return out
+    }
+
     /** 目录节点（含同一 XHTML 内的小节）。索引与 [importTocNodeAsTopic] 的 tocIndex 对应。 */
     fun tocOf(sourceId: String): List<SourceTocNode> {
         val dir = sourceDirOrNull(sourceId) ?: return emptyList()
@@ -1292,6 +1363,21 @@ data class SourcePage(val page: String, val src: String)
  * 章节 = spine 文件（[SourceChapter]）；小节 = 同一 XHTML 内的 `#fragment`，
  * 小节也能单独建成 Topic（[SourceLibraryImpl.importTocNodeAsTopic]）。
  */
+/**
+ * 一条区域摘录标记：哪个元素、在原文的哪一页、哪个比例矩形。
+ *
+ * 坐标是 0..1 的比例（不是像素）—— 所以应用缩放、PDF 缩放、窗口大小变化、
+ * 换机器之后，重新定位到同一块内容仍然准确。
+ */
+data class RegionMarker(
+    val slot: Int,
+    val page: Int,
+    val rx: Double,
+    val ry: Double,
+    val rw: Double,
+    val rh: Double
+)
+
 data class SourceTocNode(
     val title: String,
     val chapterId: String,

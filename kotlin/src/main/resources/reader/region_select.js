@@ -257,3 +257,65 @@
 
   window.smRegionCancel = function () { removeOverlay(); };
 })();
+
+
+  // ── 已摘录区域的彩色边框 ────────────────────────────────
+  //
+  // Kotlin 在页面加载后把该原文上所有区域标记传进来，
+  // 这里在**原文页面**上按比例画框 —— 不改内容，只叠加一层 div。
+  window.smShowRegions = function (items) {
+    var old = document.querySelectorAll('.sm-region-marker');
+    for (var i = 0; i < old.length; i++) {
+      if (old[i].parentNode) old[i].parentNode.removeChild(old[i]);
+    }
+    if (!items || !items.length) return;
+
+    items.forEach(function (it) {
+      var host = null;
+      if (it.page) {
+        host = document.querySelector('.sm-pdf-page[data-pdf-page="' + it.page + '"]');
+      }
+      if (!host) host = document.querySelector('#sm-img-root img');
+      if (!host) host = document.querySelector('#sm-pdf-root');
+      if (!host) host = document.body;
+      try {
+        if (window.getComputedStyle(host).position === 'static') {
+          host.style.position = 'relative';
+        }
+      } catch (e) { }
+
+      var d = document.createElement('div');
+      d.className = 'sm-region-marker';
+      d.setAttribute('data-sm-region-slot', it.slot || 0);
+      d.style.cssText = [
+        'position:absolute',
+        'left:' + (it.rx * 100) + '%',
+        'top:' + (it.ry * 100) + '%',
+        'width:' + (it.rw * 100) + '%',
+        'height:' + (it.rh * 100) + '%',
+        'border:2px solid ' + (it.color || '#4fc3f7'),
+        'background:' + (it.color || '#4fc3f7') + '1f',
+        'box-sizing:border-box',
+        'border-radius:2px',
+        'pointer-events:auto',
+        'z-index:2147482800'
+      ].join(';');
+      d.title = (it.title || '区域摘录') + '（槽位 #' + (it.slot || 0) + '）';
+      d.onclick = function () {
+        try {
+          window.cefQuery({
+            request: JSON.stringify({ kind: 'gotoRegionSlot', slot: it.slot || 0 }),
+            onSuccess: function () { }, onFailure: function () { }
+          });
+        } catch (e) { }
+      };
+      host.appendChild(d);
+    });
+  };
+
+  window.smClearRegions = function () {
+    var old = document.querySelectorAll('.sm-region-marker');
+    for (var i = 0; i < old.length; i++) {
+      if (old[i].parentNode) old[i].parentNode.removeChild(old[i]);
+    }
+  };

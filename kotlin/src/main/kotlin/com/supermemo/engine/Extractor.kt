@@ -599,7 +599,7 @@ object Extractor {
                 if (newSlot <= 0) {
                     LearnResult(false, slot, "extractRegion: createElement returned $newSlot")
                 } else {
-                    LearnResult(true, newSlot, "区域摘录成功")
+                    LearnResult(true, slot, "区域摘录成功", newSlot = newSlot)
                 }
             }
         } catch (ex: Exception) {

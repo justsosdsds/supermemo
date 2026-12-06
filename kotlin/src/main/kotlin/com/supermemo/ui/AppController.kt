@@ -951,6 +951,13 @@ evision 的 setter 是 private，
             r.newSlot?.takeIf { it > 0 }?.let { child ->
                 // 复用原有的原文锚点机制（跳回原文用）
                 if (ref != null) bindSourceAnchor(ref, child, 0, 0)
+                // 记一条区域标记，下次打开原文页能画出彩色边框
+                if (ref != null) {
+                    runCatching {
+                        val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
+                        lib.addRegionMarker(ref.first, child, page, rx, ry, rw, rh)
+                    }
+                }
             }
             setStatus("区域摘录已保存（${bytes.size / 1024} KB）→ 槽位 #${r.newSlot}")
             println("[REGION] 已保存 $rel (${bytes.size} 字节) -> slot ${r.newSlot}")
@@ -976,7 +983,7 @@ evision 的 setter 是 private，
                     ordinal = -1.0
                 )
                 if (newSlot <= 0) com.supermemo.core.LearnResult(false, slot, "建元素失败")
-                else com.supermemo.core.LearnResult(true, newSlot, "区域文字摘录")
+                else com.supermemo.core.LearnResult(true, slot, "区域文字摘录", newSlot = newSlot)
             }
         }.getOrElse { com.supermemo.core.LearnResult(false, slot, "异常：${it.message}") }
         applyResult("区域摘录", r)
