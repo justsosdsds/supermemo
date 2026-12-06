@@ -109,6 +109,9 @@ private fun runChromiumShell() {
     val controller = AppController()
     argOpt("open")?.takeIf { it.isNotBlank() }?.let { controller.openCollection(it) }
     argOpt("slot")?.toIntOrNull()?.let { if (it > 0) controller.selectSlot(it) }
+    // --auto-fold  启动即开启「摘录后自动折叠」（脚本化验证用）
+    if (argOpt("auto-fold") != null) controller.autoFoldAfterExtract = true
+
     // --zoom=1.5  启动时设定整体缩放（也方便脚本化截图验证）
     argOpt("zoom")?.toDoubleOrNull()?.let { if (it > 0) controller.applyAppZoom(it) }
 
@@ -155,6 +158,9 @@ private fun runComposeShell() = application {
     LaunchedEffect(Unit) {
         argOpt("open")?.takeIf { it.isNotBlank() }?.let { controller.openCollection(it) }
         argOpt("slot")?.toIntOrNull()?.let { if (it > 0) controller.selectSlot(it) }
+    // --auto-fold  启动即开启「摘录后自动折叠」（脚本化验证用）
+    if (argOpt("auto-fold") != null) controller.autoFoldAfterExtract = true
+
     // --zoom=1.5  启动时设定整体缩放（也方便脚本化截图验证）
     argOpt("zoom")?.toDoubleOrNull()?.let { if (it > 0) controller.applyAppZoom(it) }
         when (argOpt("view")) {

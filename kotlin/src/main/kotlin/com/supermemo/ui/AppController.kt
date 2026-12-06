@@ -969,7 +969,7 @@ evision 的 setter 是 private，
                 }
             }
             setStatus("区域摘录已保存（${bytes.size / 1024} KB）→ 槽位 #${r.newSlot}")
-            maybeAutoFold(text)
+            maybeAutoFold(text, slot)
             println("[REGION] 已保存 $rel (${bytes.size} 字节) -> slot ${r.newSlot}")
         } else {
             setStatus("区域摘录失败：${r.message}", StatusLevel.WARN)
@@ -999,7 +999,7 @@ evision 的 setter 是 private，
         applyResult("区域摘录", r)
         if (r.ok) {
             refreshTreeQuietly()
-            maybeAutoFold(text)
+            maybeAutoFold(text, slot)
         }
     }
 
@@ -1176,11 +1176,28 @@ evision 的 setter 是 private，
     /** 阅读区挂上来的：按文本前缀折叠（摘录后自动折叠） */
     var onAutoFold: (String) -> Unit = { }
 
-    /** 摘录完成后按开关决定是否自动折叠这段 */
-    private fun maybeAutoFold(text: String) {
+    /** 摘录时捕获的源引用（applyResult 切走后就取不到了） */
+    @Volatile private var lastRegionSourceRef: Pair<String, String>? = null
+
+    /**
+     * 摘录完成后按开关决定是否自动折叠这段。
+     *
+     * ⚠ 不能直接调页内 smFoldByText：摘录成功后 applyResult 已经把阅读区
+     *   切到**新元素**了，此时折叠会作用在错误的页面上（实测无效）。
+     *   正确做法是把折叠记录写进**源元素**，等它下次被打开时由
+     *   applySavedFolds 应用（index = -1 表示按文本前缀匹配）。
+     */
+    private fun maybeAutoFold(text: String, sourceSlot: Int) {
         if (!autoFoldAfterExtract) return
         if (text.isBlank()) return
-        runCatching { onAutoFold(text.take(40)) }
+        val root = collectionPath ?: return
+        val w = writer ?: return
+        val srcRef = lastRegionSourceRef ?: return
+        runCatching {
+            val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
+            lib.setFold(srcRef.first, sourceSlot, -1, true, text.take(40))
+            println("[FOLD] 已登记自动折叠 slot=$sourceSlot text=${text.take(20)}")
+        }
     }
 
     fun clozeSelection() {

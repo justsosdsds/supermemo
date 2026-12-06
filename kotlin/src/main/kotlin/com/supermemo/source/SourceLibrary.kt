@@ -712,7 +712,7 @@ class SourceLibraryImpl(
         for (m in Regex("\\{[^}]*\\}").findAll(json)) {
             val t = m.value
             val slot = Regex("\"slot\"\\s*:\\s*(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull() ?: continue
-            val idx = Regex("\"index\"\\s*:\\s*(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val idx = Regex("\"index\"\\s*:\\s*(-?\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull() ?: 0
             val text = Regex("\"text\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(t)?.groupValues?.get(1).orEmpty()
             out.add(FoldMarker(slot, idx, text))
         }
