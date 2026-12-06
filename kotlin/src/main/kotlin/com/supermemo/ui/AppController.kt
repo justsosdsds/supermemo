@@ -1004,14 +1004,20 @@ evision 的 setter 是 private，
     }
 
     // ── 极简 JSON 取值（只处理本文件产生的扁平对象） ──
+    //
+    // ⚠ 键必须连冒号一起匹配：`"text"` 这种只找引号会误命中**值**。
+    //   实例：payload 里有 `"type":"text"`，按 `"text"` 搜索会先命中那个值，
+    //   然后从它后面找冒号，取到的是 `"png":""` 的空串 ——
+    //   表现为「文字区域摘录拿到了空文字」（实测踩过）。
+    //   改成匹配 `"key"\s*:` 就只认真正的键。
+
+    private fun jsonKeyEnd(json: String, key: String): Int? {
+        val m = Regex("\"" + Regex.escape(key) + "\"\\s*:").find(json) ?: return null
+        return m.range.last + 1
+    }
 
     private fun jsonStr(json: String, key: String): String? {
-        val k = "\"$key\""
-        val i = json.indexOf(k)
-        if (i < 0) return null
-        val colon = json.indexOf(':', i + k.length)
-        if (colon < 0) return null
-        var j = colon + 1
+        var j = jsonKeyEnd(json, key) ?: return null
         while (j < json.length && json[j].isWhitespace()) j++
         if (j >= json.length || json[j] != '"') return null
         j++
@@ -1021,10 +1027,20 @@ evision 的 setter 是 private，
             if (c == '\\' && j + 1 < json.length) {
                 when (json[j + 1]) {
                     'n' -> sb.append('\n'); 'r' -> sb.append('\r'); 't' -> sb.append('\t')
-                    '"' -> sb.append('"'); '\\' -> sb.append('\\')
+                    '"' -> sb.append('"'); '\\' -> sb.append('\\'); '/' -> sb.append('/')
+                    'u' -> {
+                        // \uXXXX
+                        if (j + 5 < json.length) {
+                            val hex = json.substring(j + 2, j + 6)
+                            val code = hex.toIntOrNull(16)
+                            if (code != null) {
+                                sb.append(code.toChar()); j += 6
+                            } else { sb.append(json[j + 1]); j += 2 }
+                        } else { sb.append(json[j + 1]); j += 2 }
+                    }
                     else -> sb.append(json[j + 1])
                 }
-                j += 2
+                if (json[j - 1] != 'u') j += 2
             } else if (c == '"') {
                 return sb.toString()
             } else {
@@ -1035,13 +1051,10 @@ evision 的 setter 是 private，
     }
 
     private fun jsonNum(json: String, key: String): Double? {
-        val k = "\"$key\""
-        val i = json.indexOf(k)
-        if (i < 0) return null
-        val colon = json.indexOf(':', i + k.length)
-        if (colon < 0) return null
-        val m = Regex("^-?[0-9.eE+-]+").find(json.substring(colon + 1).trimStart())
-        return m?.value?.toDoubleOrNull()
+        val end = jsonKeyEnd(json, key) ?: return null
+        val rest = json.substring(end).trimStart()
+        val m = Regex("^-?[0-9.eE+-]+").find(rest) ?: return null
+        return m.value.toDoubleOrNull()
     }
 
     private fun jsonInt(json: String, key: String): Int? = jsonNum(json, key)?.toInt()
