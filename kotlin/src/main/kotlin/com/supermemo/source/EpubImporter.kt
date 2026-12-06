@@ -125,7 +125,18 @@ class EpubImporterImpl(
      * 每章正文只写引用标记（见 SourceLibraryImpl 类注释），不复制原文。
      */
     private fun createTopics(doc: SourceDocument, parentSlot: Int, splitDepth: Int) {
-        val selected = doc.chapters.filter { splitDepth < 0 || it.depth <= splitDepth }
+        // splitDepth < 0 = **整本一个元素**（用户 2026-12-06 的选择）：
+        // 一本书只产生一个 Topic，标题是书名，章节切换靠阅读器里的目录侧栏。
+        // 这样做的好处：知识树不会被 30 个并列章节撑爆，书还是「一本书」。
+        if (splitDepth < 0) {
+            val slot = library.importBookAsTopic(doc.sourceId, parentSlot)
+            if (slot == null) {
+                lastDiagnostics = lastDiagnostics +
+                    (library.lastError ?: "建书籍元素失败")
+            }
+            return
+        }
+        val selected = doc.chapters.filter { it.depth <= splitDepth }
         if (selected.isEmpty()) return
         val stack = ArrayList<Pair<Int, Int>>()   // depth → topicSlot
         for (ch in selected) {

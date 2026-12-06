@@ -56,7 +56,7 @@ object EpubImportCli {
         }
 
         println("--- importEpub ---")
-        val doc = imp.importEpub(epub, 1, 0)
+        val doc = imp.importEpub(epub, 1, -1)  // -1 = 整本一个元素
         if (doc == null) {
             println("  ❌ 导入失败: ${imp.lastError}")
             return

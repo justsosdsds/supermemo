@@ -512,6 +512,8 @@ internal fun ViewSwitcher(controller: AppController) {
         // 章节导航：同层兄弟之间前后移动（与「返回/前进」的历史导航不是一回事）
         ActionChip("上一章", enabled = controller.hasCollection) { controller.prevChapter() }
         ActionChip("下一章", enabled = controller.hasCollection) { controller.nextChapter() }
+        // 目录：整本书一个元素时，章节切换靠阅读器里的侧边目录
+        ActionChip("目录", enabled = controller.onToggleToc != null) { controller.toggleToc() }
 
         // 学习会话（按 priority.sub 取到期元素）
         ActionChip(

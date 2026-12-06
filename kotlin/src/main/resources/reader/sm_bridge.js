@@ -374,3 +374,153 @@
   window.smIsDark = function () {
     return !!document.getElementById(SM_DARK_ID);
   };
+
+  // ══════════════════════════════════════════════════════════════════
+  //  目录侧栏（整本书一个元素时，章节切换靠它）
+  // ══════════════════════════════════════════════════════════════════
+  //
+  // 设计取舍：
+  //   · 用**浮层**而不是把正文挤右 —— 固定版式 EPUB 对 body margin 很敏感，
+  //     挤动布局可能把页面搞乱；浮层只盖住左边一条，随时可收起。
+  //   · 目录数据由 Kotlin 侧从 manifest.chapters 现取后传进来，
+  //     不在页面里硬编码，重开/换机器都还能用。
+  //   · 点击通过 cefQuery 回传 {kind:'gotoChapter', id}，由 Kotlin 换页。
+
+  var SM_TOC_ID = 'sm-toc-panel';
+  var SM_TOC_TOGGLE_ID = 'sm-toc-toggle';
+  var smTocOpen = true;
+  var smTocItems = [];
+  var smTocCurrent = '';
+
+  function smTocIsDark() {
+    try { return typeof window.smIsDark === 'function' && window.smIsDark(); }
+    catch (e) { return false; }
+  }
+
+  function smTocColors() {
+    var dark = smTocIsDark();
+    return {
+      bg: dark ? 'rgba(24,27,32,0.97)' : 'rgba(250,250,251,0.97)',
+      fg: dark ? '#d7dbe0' : '#1f2328',
+      muted: dark ? '#8b929c' : '#6b7280',
+      line: dark ? '#31363d' : '#e3e5e8',
+      hover: dark ? '#262b32' : '#eef1f5',
+      active: dark ? '#2b4c7e' : '#d6e4f7',
+      activeFg: dark ? '#ffffff' : '#123a63'
+    };
+  }
+
+  function smTocRemoveAll() {
+    var a = document.getElementById(SM_TOC_ID);
+    if (a && a.parentNode) a.parentNode.removeChild(a);
+    var b = document.getElementById(SM_TOC_TOGGLE_ID);
+    if (b && b.parentNode) b.parentNode.removeChild(b);
+  }
+
+  function smTocRender() {
+    var c = smTocColors();
+    smTocRemoveAll();
+    var host = document.body || document.documentElement;
+    if (!host) return;
+
+    if (!smTocOpen) {
+      var tab = document.createElement('div');
+      tab.id = SM_TOC_TOGGLE_ID;
+      tab.textContent = '\u2630 \u76EE\u5F55';
+      tab.style.cssText = [
+        'position:fixed', 'left:0', 'top:80px', 'z-index:2147483002',
+        'padding:6px 10px', 'border-radius:0 6px 6px 0',
+        'background:' + c.bg, 'color:' + c.fg,
+        'border:1px solid ' + c.line, 'border-left:none',
+        'font:12px/1.4 system-ui,"Microsoft YaHei",sans-serif',
+        'cursor:pointer', 'user-select:none',
+        'box-shadow:0 2px 8px rgba(0,0,0,0.18)'
+      ].join(';');
+      tab.onclick = function () { window.smToggleToc(true); };
+      host.appendChild(tab);
+      return;
+    }
+
+    var panel = document.createElement('div');
+    panel.id = SM_TOC_ID;
+    panel.style.cssText = [
+      'position:fixed', 'left:0', 'top:0', 'bottom:0', 'width:290px',
+      'z-index:2147483001', 'overflow-y:auto', 'overflow-x:hidden',
+      'background:' + c.bg, 'color:' + c.fg,
+      'border-right:1px solid ' + c.line,
+      'font:12.5px/1.5 system-ui,"Microsoft YaHei",sans-serif',
+      'box-shadow:2px 0 12px rgba(0,0,0,0.16)',
+      'padding:10px 0 24px 0', 'box-sizing:border-box'
+    ].join(';');
+
+    var head = document.createElement('div');
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;' +
+      'padding:2px 14px 10px 14px;border-bottom:1px solid ' + c.line + ';margin-bottom:6px';
+    var t = document.createElement('span');
+    t.textContent = '\u76EE\u5F55';
+    t.style.cssText = 'font-weight:600;font-size:13px';
+    var x = document.createElement('span');
+    x.textContent = '\u6536\u8D77 \u00D7';
+    x.style.cssText = 'cursor:pointer;color:' + c.muted + ';font-size:11.5px';
+    x.onclick = function () { window.smToggleToc(false); };
+    head.appendChild(t); head.appendChild(x);
+    panel.appendChild(head);
+
+    if (!smTocItems.length) {
+      var empty = document.createElement('div');
+      empty.textContent = '\uFF08\u8FD9\u672C\u4E66\u6CA1\u6709\u53EF\u7528\u7684\u76EE\u5F55\uFF09';
+      empty.style.cssText = 'padding:10px 14px;color:' + c.muted;
+      panel.appendChild(empty);
+    }
+
+    smTocItems.forEach(function (it) {
+      var row = document.createElement('div');
+      var active = it.id === smTocCurrent;
+      row.textContent = it.title || it.id;
+      row.title = it.title || it.id;
+      row.style.cssText = [
+        'padding:5px 14px 5px ' + (14 + (it.depth || 0) * 14) + 'px',
+        'cursor:pointer',
+        'white-space:nowrap', 'overflow:hidden', 'text-overflow:ellipsis',
+        'color:' + (active ? c.activeFg : c.fg),
+        'background:' + (active ? c.active : 'transparent'),
+        'border-left:3px solid ' + (active ? c.activeFg : 'transparent')
+      ].join(';');
+      row.onmouseenter = function () { if (!active) row.style.background = c.hover; };
+      row.onmouseleave = function () { if (!active) row.style.background = 'transparent'; };
+      row.onclick = function () {
+        try {
+          window.cefQuery({
+            request: JSON.stringify({ kind: 'gotoChapter', id: it.id }),
+            onSuccess: function () { },
+            onFailure: function () { }
+          });
+        } catch (e) { }
+      };
+      panel.appendChild(row);
+    });
+
+    host.appendChild(panel);
+  }
+
+  /** Kotlin 侧调用：设置目录数据并显示 */
+  window.smSetToc = function (items, currentId) {
+    smTocItems = items || [];
+    smTocCurrent = currentId || '';
+    smTocRender();
+  };
+
+  /** Kotlin 侧调用：只更新当前章节高亮 */
+  window.smSetTocCurrent = function (id) {
+    smTocCurrent = id || '';
+    if (smTocOpen) smTocRender();
+  };
+
+  /** 展开 / 收起目录（Kotlin 工具栏按钮也调这个） */
+  window.smToggleToc = function (open) {
+    smTocOpen = (open === undefined) ? !smTocOpen : !!open;
+    smTocRender();
+    return smTocOpen;
+  };
+
+  window.smIsTocOpen = function () { return smTocOpen; };

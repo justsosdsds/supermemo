@@ -340,6 +340,75 @@ class SourceLibraryImpl(
      * 正文只写引用标记，**不复制原文**（理由见类注释）。
      * 同时写一条 0..0 的 [SourceAnchor]，让 `anchorOf(slot)` 立刻能查回来。
      */
+    /**
+     * 把**整本书**建成一个 Topic（不拆章节）。
+     *
+     * 与 [importChapterAsTopic] 的区别：
+     *   · 标题用**书名**（manifest.title），不是章节标题
+     *   · 正文标记指向**第一章**的页面 —— 阅读器打开就是第一章
+     *   · 不再为后续章节建任何元素；章节切换靠阅读器里的目录侧栏
+     *
+     * 目录数据不落在这里：阅读器在打开时会从 manifest.chapters 现取，
+     * 这样重新导入/换机器也不会出现「目录和数据不同步」。
+     */
+    fun importBookAsTopic(sourceId: String, parentSlot: Int): Int? {
+        lastError = null
+        val dir = sourceDirOrNull(sourceId) ?: run {
+            lastError = "原文不存在：$sourceId"
+            return null
+        }
+        val mf = readManifest(dir) ?: run {
+            lastError = "原文 manifest 读取失败：$sourceId"
+            return null
+        }
+        val w = writer ?: run {
+            lastError = "原文库未绑定 CollectionWriter，无法建 Topic"
+            return null
+        }
+        val first = mf.chapters.firstOrNull { !it.renderPath.isNullOrBlank() } ?: run {
+            lastError = "原文没有可读章节：$sourceId"
+            return null
+        }
+        if (!File(dir, first.renderPath).isFile) {
+            lastError = "页面缺失：sources/$sourceId/${first.renderPath}"
+            return null
+        }
+        val title = mf.title.ifBlank { mf.originalName }.ifBlank { sourceId }
+        // 标记里额外带 data-sm-book="1"，UI 用它判断「这是一个书籍元素」
+        val marker = "<div data-sm-source=\"$sourceId/${first.id}\" " +
+            "data-sm-page=\"${xmlEscape(first.renderPath)}\" data-sm-book=\"1\"></div>"
+        return try {
+            var created = 0
+            w.transaction {
+                created = createElement(parentSlot, ElementType.TOPIC, title, marker)
+            }
+            if (created <= 0) {
+                lastError = "建书籍 Topic 失败：createElement 返回 0"
+                return null
+            }
+            // 和 importChapterAsTopic 一样记下「槽位 → 原文」：
+            //   chapters[0].topicSlot = 槽位（slotsOfSource 靠它）
+            //   anchors += 一条 slot → sourceId/chapterId（摘录回原文靠它）
+            val newChapters = mf.chapters.map {
+                if (it.id == first.id) it.copy(topicSlot = created) else it
+            }
+            val newAnchors = mf.anchors.filterNot { it.slot == created } +
+                SourceAnchor(
+                    sourceId = sourceId,
+                    chapterId = first.id,
+                    startCodepoint = 0,
+                    endCodepoint = 0,
+                    slot = created,
+                    cfi = first.cfi
+                )
+            writeManifest(dir, mf.copy(chapters = newChapters, anchors = newAnchors))
+            created
+        } catch (e: Exception) {
+            lastError = "建书籍 Topic 失败：${e.message}"
+            null
+        }
+    }
+
     override fun importChapterAsTopic(sourceId: String, chapterId: String, parentSlot: Int): Int? {
         lastError = null
         val dir = sourceDirOrNull(sourceId) ?: run {

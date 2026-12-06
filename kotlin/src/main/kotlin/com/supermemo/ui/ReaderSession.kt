@@ -83,6 +83,8 @@ internal class ReaderSession(
         controller.onThemeChanged = {
             runCatching { backend.setReaderDark(controller.isDarkTheme) }
         }
+        // 工具栏「目录」按钮 → 展开/收起页面侧栏
+        controller.onToggleToc = { toggleToc() }
         // 选区 → 控制器
         backend.onSelection = { sel ->
             SwingUtilities.invokeLater {
@@ -99,6 +101,11 @@ internal class ReaderSession(
 
         // 阅读位置回报 → 落盘
         backend.onReading = { info -> handleReading(info) }
+
+        // 目录侧栏点击了某一章 → 在当前元素里换页（不切槽位）
+        backend.onGotoChapter = { chapterId ->
+            switchChapter(chapterId)
+        }
 
         // 高亮变化 → 重画当前页
         controller.onHighlightsChanged = { slot ->
@@ -297,6 +304,8 @@ internal class ReaderSession(
         runCatching { backend.setZoomFactor(controller.appZoom) }
         // 阅读区深色：跟随应用主题（深色主题 → 页面也用深色）
         runCatching { backend.setReaderDark(controller.isDarkTheme) }
+        // 目录侧栏：每次加载完重新发布（章节列表来自 manifest）
+        publishToc(slot)
         handlePendingJump(slot)
         // 桥脚本注入有几百毫秒延迟，重试一次
         Thread {
@@ -343,6 +352,129 @@ internal class ReaderSession(
         )
         println("[JUMP] 已下发跳转 slot=" + slot + " [" + from + "," + to + ")")
     }
+
+    // ══════════════════════════════════════════════════════════════
+    //  目录（整本书一个元素时，章节切换靠这里）
+    // ══════════════════════════════════════════════════════════════
+
+    /** 当前元素指向的原文 id / 章节 id（用于目录高亮与跳转） */
+    @Volatile private var tocSrcId: String = ""
+    @Volatile private var tocChapterId: String = ""
+
+    /** 目录高亮所属的槽位。换了元素才允许用标记里的章节覆盖 tocChapterId */
+    @Volatile private var tocSlot: Int = -1
+
+    /** 从正文标记里取章节 id（`data-sm-source="src1/ch2"` → ch2） */
+    private fun chapterIdOf(html: String): String {
+        val ref = Regex("""data-sm-source\s*=\s*"([^"]+)"""").find(html)
+            ?.groupValues?.get(1) ?: return ""
+        return ref.substringAfter('/', "")
+    }
+
+    /**
+     * 把这本书的目录交给页面侧栏。
+     *
+     * 目录从 `manifest.chapters` **现取**（不缓存到元素里）：
+     * 重新导入、换机器、修 bug 之后都能立刻对上，不会出现目录和数据不同步。
+     */
+    private fun publishToc(slot: Int = currentSlot) {
+        val root = runCatching { controller.collectionPath }.getOrNull() ?: return
+        val html = runCatching { controller.bodyHtml }.getOrDefault("")
+        val ref = com.supermemo.reader.SourceResolver.parseRef(html)
+        if (ref == null) {
+            runCatching { backend.hideToc() }
+            return
+        }
+        tocSrcId = ref.first
+        // 只在**换了元素**时才用标记里的章节；同一本书内跳章之后要保留用户选的那一章，
+        // 否则每次加载完高亮都会弹回第一章（实测踩过）。
+        val markerChapter = chapterIdOf(html)
+        if (tocSlot != slot || tocChapterId.isBlank()) {
+            tocChapterId = markerChapter
+        }
+        tocSlot = slot
+        val srcId = tocSrcId
+        val highlightId = tocChapterId
+        Thread {
+            val json = runCatching {
+                val lib = com.supermemo.source.SourceLibraryImpl(File(root), controller.writer)
+                val doc = lib.source(srcId) ?: return@runCatching "[]"
+                if (doc.chapters.size <= 1) return@runCatching "[]"
+                buildString {
+                    append('[')
+                    doc.chapters.forEachIndexed { i, ch ->
+                        if (i > 0) append(',')
+                        append("{\"id\":\"").append(jsEscape(ch.id)).append("\",")
+                        append("\"title\":\"").append(jsEscape(ch.title.ifBlank { ch.id })).append("\",")
+                        append("\"depth\":").append(ch.depth).append('}')
+                    }
+                    append(']')
+                }
+            }.getOrDefault("[]")
+            SwingUtilities.invokeLater {
+                runCatching { backend.setToc(json, highlightId) }
+            }
+        }.apply { isDaemon = true; name = "toc-publish" }.start()
+    }
+
+    /** JSON 字符串转义（只处理最小必要集） */
+    private fun jsEscape(s: String): String {
+        val sb = StringBuilder(s.length + 8)
+        for (ch in s) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> if (ch < ' ') sb.append(' ') else sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * 切到同一本书的另一章：**不换槽位**，只换阅读区显示的页面。
+     *
+     * 为什么不动槽位：整本书就是一个元素，章节只是它的不同页面；
+     * 换槽位会把学习状态、阅读点、高亮全部搬到别的元素上去。
+     */
+    fun switchChapter(chapterId: String) {
+        val root = runCatching { controller.collectionPath }.getOrNull() ?: return
+        val ref = com.supermemo.reader.SourceResolver.parseRef(
+            runCatching { controller.bodyHtml }.getOrDefault("")
+        ) ?: return
+        val srcId = ref.first
+        if (chapterId.isBlank()) return
+        Thread {
+            val target = runCatching {
+                val lib = com.supermemo.source.SourceLibraryImpl(File(root), controller.writer)
+                val doc = lib.source(srcId) ?: return@runCatching null
+                val ch = doc.chapters.firstOrNull { it.id == chapterId } ?: return@runCatching null
+                val f = File(File(File(File(root), "sources"), srcId), ch.renderPath)
+                if (!f.isFile) null else f
+            }.getOrNull()
+            if (target == null) {
+                println("[TOC] 章节页面不存在: " + srcId + "/" + chapterId)
+                return@Thread
+            }
+            SwingUtilities.invokeLater {
+                tocChapterId = chapterId
+                val url = "file:///" + target.absolutePath.replace('\\', '/')
+                println("[TOC] 切章 -> " + srcId + "/" + chapterId + "  " + url)
+                backend.load("book:" + srcId + ":" + chapterId, url, controller.collectionPath)
+            }
+        }.apply { isDaemon = true; name = "toc-switch" }.start()
+    }
+
+    /** 工具栏「目录」按钮：展开/收起 */
+    fun toggleToc() {
+        runCatching { backend.toggleToc() }
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    //  原文定位
+    // ══════════════════════════════════════════════════════════════
 
     /** 把该槽位已存的高亮画到页面上 */
     private fun applyHighlightsToPage(slot: Int) {

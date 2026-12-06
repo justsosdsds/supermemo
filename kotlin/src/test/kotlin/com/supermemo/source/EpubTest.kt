@@ -350,14 +350,14 @@ class EpubTest {
             assertEquals(2, lib.slotsOfSource(doc.sourceId).size)
         }
 
-        // splitDepth = -1：全部建，ch2 挂在 ch1 下
+        // splitDepth = 99：全部建（负数现在表示「整本一个元素」，见下一个用例）
         run {
             val root2 = File(tmp, "collection2")
             root2.mkdirs()
             val writer = FakeWriter()
             val lib = SourceLibraryImpl(root2, writer)
             val importer = EpubImporterImpl(lib)
-            val doc = assertNotNull(importer.importEpub(epub, 0, -1), importer.lastError)
+            val doc = assertNotNull(importer.importEpub(epub, 0, 99), importer.lastError)
             assertEquals(setOf("第一章", "第二章", "第三章"), writer.titles.values.toSet())
             assertEquals(3, lib.slotsOfSource(doc.sourceId).size)
             val ch1Slot = writer.titles.entries.first { it.value == "第一章" }.key
@@ -366,6 +366,40 @@ class EpubTest {
             assertTrue(writer.childrenOf(ch1Slot).contains(ch2Slot), "第二章（depth1）应挂在第一章下")
             assertFalse(writer.childrenOf(ch1Slot).contains(ch3Slot), "第三章是顶层章，不能挂第一章下")
         }
+    }
+
+    /**
+     * splitDepth < 0 = **整本书一个元素**（用户 2026-12-06 的要求）。
+     *
+     * 一本书只产生 1 个 Topic，标题是**书名**，正文标记指向**第一章**；
+     * 章节切换靠阅读器里的目录侧栏，不在知识树里铺开。
+     */
+    @Test
+    fun importEpubAsWholeBookCreatesSingleTopic() {
+        val epub = epub3File()
+        val root3 = File(tmp, "collection-book")
+        root3.mkdirs()
+        val writer = FakeWriter()
+        val lib = SourceLibraryImpl(root3, writer)
+        val importer = EpubImporterImpl(lib)
+
+        val doc = assertNotNull(importer.importEpub(epub, 0, -1), importer.lastError)
+
+        assertEquals(1, lib.slotsOfSource(doc.sourceId).size, "整本模式只应建 1 个元素")
+        val only = writer.titles.values.single()
+        assertFalse(
+            only.startsWith("第"),
+            "标题应当是书名而不是章节名，实际=$only"
+        )
+
+        // 正文标记必须指向第一章，且带 data-sm-book 供 UI 识别
+        val body = writer.bodies.values.single()
+        assertTrue(body.contains("data-sm-source"), "标记里要有 data-sm-source，实际=$body")
+        assertTrue(body.contains("data-sm-book"), "标记里要有 data-sm-book，实际=$body")
+        assertTrue(
+            body.contains(doc.chapters.first().id),
+            "标记应指向第一章 ${doc.chapters.first().id}，实际=$body"
+        )
     }
 
     // ══════════════════════════════════════════════════════════════

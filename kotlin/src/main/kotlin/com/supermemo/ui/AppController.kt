@@ -937,6 +937,11 @@ evision 的 setter 是 private，
     /** 阅读区挂上来的回调：倍率变了就同步应用到 JCEF 页面 */
     var onAppZoomChanged: ((Double) -> Unit)? = null
 
+    /** 阅读区挂上来的回调：展开/收起目录侧栏（null = 当前后端不支持） */
+    var onToggleToc: (() -> Unit)? = null
+
+    fun toggleToc() { onToggleToc?.invoke() }
+
     // ══════════════════════════════════════════════════════════
     //  知识树多选
     // ══════════════════════════════════════════════════════════
@@ -1095,7 +1100,8 @@ evision 的 setter 是 private，
             val outcome = runCatching {
                 val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
                 val imp = com.supermemo.source.EpubImporterImpl(lib)
-                val doc = imp.importEpub(file, 1, 0)
+                // splitDepth = -1 → 整本书一个元素（章节靠阅读器目录切换）
+                val doc = imp.importEpub(file, 1, -1)
                 if (doc == null) {
                     Result.failure<Pair<com.supermemo.core.SourceDocument, List<String>>>(
                         RuntimeException(imp.lastError ?: "未知错误")

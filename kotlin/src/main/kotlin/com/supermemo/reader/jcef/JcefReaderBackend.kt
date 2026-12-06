@@ -192,6 +192,61 @@ class JcefReaderBackend(
      */
     @Volatile var onShortcut: ((String) -> Unit)? = null
 
+    /** 目录侧栏点击了某一章（id 来自 manifest.chapters） */
+    @Volatile var onGotoChapter: ((String) -> Unit)? = null
+
+    // ── 目录侧栏 ────────────────────────────────────────────────
+
+    /**
+     * 把目录数据交给页面渲染侧栏。
+     *
+     * @param itemsJson 形如 `[{"id":"ch1","title":"第一章","depth":0},...]`
+     * @param currentId 当前章节 id（高亮）
+     */
+    fun setToc(itemsJson: String, currentId: String) {
+        val b = browser ?: return
+        runCatching {
+            b.executeJavaScript("window.smSetToc(" + itemsJson + ", " + jsStr(currentId) + ");", "", 0)
+        }
+    }
+
+    /** 只更新当前章节高亮 */
+    fun setTocCurrent(currentId: String) {
+        val b = browser ?: return
+        runCatching {
+            b.executeJavaScript("window.smSetTocCurrent(" + jsStr(currentId) + ");", "", 0)
+        }
+    }
+
+    /** 展开 / 收起目录（Kotlin 工具栏按钮用） */
+    fun toggleToc() {
+        val b = browser ?: return
+        runCatching { b.executeJavaScript("window.smToggleToc();", "", 0) }
+    }
+
+    fun hideToc() {
+        val b = browser ?: return
+        runCatching { b.executeJavaScript("window.smToggleToc(false);", "", 0) }
+    }
+
+    /** Kotlin 字符串 → JS 字符串字面量（转义引号/反斜杠/换行） */
+    private fun jsStr(s: String): String {
+        val sb = StringBuilder(s.length + 2)
+        sb.append('"')
+        for (ch in s) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> if (ch < ' ') sb.append(' ') else sb.append(ch)
+            }
+        }
+        sb.append('"')
+        return sb.toString()
+    }
+
     /** 选区被清空（用户点了别处 / 空选区） */
     @Volatile var onSelectionCleared: (() -> Unit)? = null
 
@@ -267,7 +322,9 @@ class JcefReaderBackend(
                         return true
                     }
                     val kind = runCatching {
-                        Regex("\"kind\"\\s*:\\s*\"([a-z]+)\"").find(request)?.groupValues?.get(1)
+                        // 注意：必须允许大写字母 —— 'gotoChapter' 这种驼峰 kind
+                        // 用 [a-z]+ 会只截到 "goto"，然后掉进 else 分支当选区处理（实测踩过）
+                        Regex("\"kind\"\\s*:\\s*\"([A-Za-z]+)\"").find(request)?.groupValues?.get(1)
                     }.getOrNull()
 
                     when (kind) {
@@ -294,6 +351,14 @@ class JcefReaderBackend(
                                 lastReading = it
                                 onReading?.invoke(it)
                             }
+                            callback?.success("ok")
+                            return true
+                        }
+                        "gotoChapter" -> {
+                            // 目录侧栏点了某一章：把 id 交回上层去换页
+                            val id = Regex("\"id\"\\s*:\\s*\"([^\"]+)\"")
+                                .find(request)?.groupValues?.get(1)
+                            if (id != null) onGotoChapter?.invoke(id)
                             callback?.success("ok")
                             return true
                         }

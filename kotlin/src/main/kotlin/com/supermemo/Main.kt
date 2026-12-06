@@ -111,6 +111,29 @@ private fun runChromiumShell() {
     argOpt("slot")?.toIntOrNull()?.let { if (it > 0) controller.selectSlot(it) }
     // --zoom=1.5  启动时设定整体缩放（也方便脚本化截图验证）
     argOpt("zoom")?.toDoubleOrNull()?.let { if (it > 0) controller.applyAppZoom(it) }
+
+    // --import-epub=<path>  无界面导入一本 EPUB 后退出（脚本化验证 / 批量导入用）
+    // 集合由 --open 指定。走的是和 GUI 完全相同的路径：splitDepth = -1 → 整本一个元素。
+    argOpt("import-epub")?.takeIf { it.isNotBlank() }?.let { epubPath ->
+        val epub = java.io.File(epubPath)
+        println("[IMPORT] 开始导入 " + epub.absolutePath + " -> " + controller.collectionPath)
+        if (!epub.isFile) {
+            println("[IMPORT] EPUB 不存在")
+            Runtime.getRuntime().halt(2)
+        }
+        val before = runCatching { controller.reader?.allSlots()?.size ?: 0 }.getOrDefault(0)
+        controller.importEpubFile(epub)
+        // 等后台导入线程跑完（最多 60 秒）
+        var waited = 0
+        while (controller.epubImportBusy != null && waited < 60_000) {
+            Thread.sleep(200); waited += 200
+        }
+        Thread.sleep(1500)
+        val after = runCatching { controller.reader?.allSlots()?.size ?: 0 }.getOrDefault(0)
+        println("[IMPORT] 元素数 " + before + " -> " + after + "（新增 " + (after - before) + "）")
+        println("[IMPORT] 状态: " + controller.status)
+        Runtime.getRuntime().halt(if (after > before) 0 else 3)
+    }
     controller.applyReaderBackend(com.supermemo.ui.ReaderBackendChoice.CHROMIUM)
     // 诊断：--stress-switch=N 连续切换 N 次并校验（0 = 关闭）
     val stress = argOpt("stress-switch")?.toIntOrNull() ?: 0
