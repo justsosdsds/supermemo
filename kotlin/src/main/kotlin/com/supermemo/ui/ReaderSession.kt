@@ -98,6 +98,9 @@ internal class ReaderSession(
         backend.onFoldChanged = { payload -> controller.handleFoldChanged(payload) }
         backend.onBandFoldChanged = { payload -> controller.handleBandFoldChanged(payload) }
         controller.onFoldBand = { page, ry, rh -> runCatching { backend.foldBand(page, ry, rh) } }
+        controller.onRefreshRegions = {
+            runCatching { applyRegionMarkers(currentSlot) }
+        }
         backend.onRegionExtract = { payload -> controller.handleRegionExtract(payload) }
         backend.onGotoRegionSlot = { target ->
             SwingUtilities.invokeLater { runCatching { controller.selectSlot(target) } }

@@ -30,6 +30,25 @@ import java.awt.Dimension
  *   --slot=<N>          打开后选中第 N 个元素
  *   --view=reader|browser|stats   启动视图
  */
+/**
+ * 布尔开关：`--flag` 或 `--flag=1` 都算开，`--flag=0/false/no` 算关。
+ *
+ * 为什么单独写一个：`argOpt` 只认 `--name=value`，
+ * 直接写 `--auto-fold` 会返回 null（实测踩过，参数静默失效）。
+ */
+fun argFlag(name: String): Boolean {
+    val all = System.getProperty("sm19.args").orEmpty()
+    return all.split("--").any { seg ->
+        val s = seg.trim()
+        if (s == name) return@any true
+        if (s.startsWith("$name=")) {
+            val v = s.substringAfter('=').trim().lowercase()
+            return@any !(v == "0" || v == "false" || v == "no" || v.isEmpty())
+        }
+        false
+    }
+}
+
 fun argOpt(name: String): String? {
     val prefix = "--" + name + "="
     val all = System.getProperty("sm19.args").orEmpty()
@@ -110,7 +129,7 @@ private fun runChromiumShell() {
     argOpt("open")?.takeIf { it.isNotBlank() }?.let { controller.openCollection(it) }
     argOpt("slot")?.toIntOrNull()?.let { if (it > 0) controller.selectSlot(it) }
     // --auto-fold  启动即开启「摘录后自动折叠」（脚本化验证用）
-    if (argOpt("auto-fold") != null) controller.autoFoldAfterExtract = true
+    if (argFlag("auto-fold")) controller.autoFoldAfterExtract = true
 
     // --zoom=1.5  启动时设定整体缩放（也方便脚本化截图验证）
     argOpt("zoom")?.toDoubleOrNull()?.let { if (it > 0) controller.applyAppZoom(it) }
@@ -159,7 +178,7 @@ private fun runComposeShell() = application {
         argOpt("open")?.takeIf { it.isNotBlank() }?.let { controller.openCollection(it) }
         argOpt("slot")?.toIntOrNull()?.let { if (it > 0) controller.selectSlot(it) }
     // --auto-fold  启动即开启「摘录后自动折叠」（脚本化验证用）
-    if (argOpt("auto-fold") != null) controller.autoFoldAfterExtract = true
+    if (argFlag("auto-fold")) controller.autoFoldAfterExtract = true
 
     // --zoom=1.5  启动时设定整体缩放（也方便脚本化截图验证）
     argOpt("zoom")?.toDoubleOrNull()?.let { if (it > 0) controller.applyAppZoom(it) }

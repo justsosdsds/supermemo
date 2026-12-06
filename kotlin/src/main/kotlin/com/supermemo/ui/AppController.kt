@@ -1148,9 +1148,19 @@ evision 的 setter 是 private，
                 bands.forEach { b ->
                     runCatching { onFoldBand(b[0].toInt(), b[1], b[2]) }
                 }
+                // 折叠改变了页面高度 → 区域边框的百分比基准变了，必须重画。
+                // 不能靠固定延迟猜时机（早先标记 1800ms、折叠 2200ms，
+                // 标记先画就会错位 —— 实测踩过）
+                Thread {
+                    runCatching { Thread.sleep(900) }
+                    javax.swing.SwingUtilities.invokeLater { onRefreshRegions?.invoke() }
+                }.apply { isDaemon = true }.start()
             }
         }.apply { isDaemon = true }.start()
     }
+
+    /** 阅读区挂上来的：重画区域边框（折叠应用后比例变了） */
+    var onRefreshRegions: (() -> Unit)? = null
 
     /** 阅读区挂上来的：画一条区间折叠 */
     var onFoldBand: (Int, Double, Double) -> Unit = { _, _, _ -> }
