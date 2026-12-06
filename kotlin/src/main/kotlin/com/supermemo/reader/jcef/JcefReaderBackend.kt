@@ -229,6 +229,26 @@ class JcefReaderBackend(
         runCatching { b.executeJavaScript("window.smToggleToc(false);", "", 0) }
     }
 
+    /**
+     * 滚到页面内锚点。
+     *
+     * 用于「同一页里的不同小节」—— 整本书压在一个 XHTML 里时，
+     * 目录的大部分条目都指向同一页的不同 `#fragment`，
+     * 这时**不该重载页面**（会把阅读点、滚动位置都冲掉）。
+     */
+    fun scrollToAnchor(anchor: String) {
+        val b = browser ?: return
+        if (anchor.isBlank()) return
+        runCatching {
+            b.executeJavaScript(
+                "(function(){" +
+                    "var e=document.getElementById(" + jsStr(anchor) + ");" +
+                    "if(e){e.scrollIntoView({block:'start'});}" +
+                    "})();", "", 0
+            )
+        }
+    }
+
     /** Kotlin 字符串 → JS 字符串字面量（转义引号/反斜杠/换行） */
     private fun jsStr(s: String): String {
         val sb = StringBuilder(s.length + 2)
@@ -625,11 +645,43 @@ class JcefReaderBackend(
                 u.startsWith("data:text/html")
         }
 
+        /**
+         * CEF 运行时的安装目录。
+         *
+         * 查找顺序（**便携包优先**，这样 exe 可以直接双击）：
+         *   1. 程序自己所在目录下的 `localappdata/SuperMemoKotlin/cef`
+         *      —— 便携包里预置了 CEF，靠这条实现「双击 exe 就能用」，
+         *         不需要启动脚本去改 LOCALAPPDATA 环境变量
+         *   2. `%LOCALAPPDATA%\SuperMemoKotlin\cef`（常规安装 / 首次运行自动下载）
+         */
         fun defaultInstallDir(): File {
+            appDir()?.let { dir ->
+                val bundled = File(dir, "localappdata/SuperMemoKotlin/cef")
+                if (bundled.isDirectory) return bundled
+            }
             val base = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
                 ?: System.getProperty("user.home")
             return File(base, "SuperMemoKotlin/cef")
         }
+
+        /** 可执行文件（或 jar）所在目录；取不到返回 null */
+        fun appDir(): File? = runCatching {
+            // jpackage 生成的启动器会设置这个属性，指向 SuperMemoKotlin.exe
+            val appPath = System.getProperty("jpackage.app-path")
+            if (!appPath.isNullOrBlank()) {
+                return File(appPath).parentFile
+            }
+            // 退化：当前进程的可执行文件路径
+            val cmd = ProcessHandle.current().info().command().orElse(null)
+            if (!cmd.isNullOrBlank()) {
+                val f = File(cmd)
+                // 开发模式跑的是 java.exe，不是我们的程序目录，直接放弃
+                if (!f.name.equals("java.exe", true) && !f.name.equals("javaw.exe", true)) {
+                    return f.parentFile
+                }
+            }
+            null
+        }.getOrNull()
 
         /**
          * 解析选区 JSON。**只认这一种形状**，其它一律返回 null。

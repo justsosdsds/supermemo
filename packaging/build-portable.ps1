@@ -40,6 +40,11 @@
 
 .PARAMETER NoZip
   只生成目录，不压 zip（调试用）
+
+.PARAMETER DeployDir
+  构建完把这个包**直接镜像到**这个目录（默认 C:\SuperMemoKotlin），
+  使「打包」与「用户机器上那份」保持同一个动作 —— 避免改完代码忘了部署，
+  用户打开的还是旧版。传空字符串 '' 表示不部署。
 #>
 [CmdletBinding()]
 param(
@@ -52,13 +57,15 @@ param(
     [string]$GradleExe = '',
     [string]$ProxyHost = '127.0.0.1',
     [int]$ProxyPort = 10808,
+    [string]$DeployDir = 'C:\SuperMemoKotlin',
     [switch]$UseProxy,
     [switch]$Offline,
     [switch]$InPlace,
     [switch]$SkipGradle,
     [switch]$KillRunning,
     [switch]$KeepDiag,
-    [switch]$NoZip
+    [switch]$NoZip,
+    [switch]$NoDeploy
 )
 
 $ErrorActionPreference = 'Stop'
@@ -380,5 +387,48 @@ if (-not $NoZip) {
     $result.zipMB = [math]::Round($zi.Length / 1MB, 1)
 }
 $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Dist 'portable-manifest.json') -Encoding utf8
+
+# ─────────────────────────────────────────────────────────────
+#  部署：镜像到 DeployDir，使「打包」= 「用户那份是最新的」
+#
+#  为什么要这一步：
+#    之前打包只产出 dist\*.zip，用户那份 C:\SuperMemoKotlin 要另外手工解压。
+#    结果就是「代码改了、包也打了、用户打开的还是旧版」。
+#    现在构建完直接 /MIR 过去，同一个动作，不可能忘。
+# ─────────────────────────────────────────────────────────────
+if (-not $NoDeploy -and $DeployDir) {
+    $builtAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+    $info = [ordered]@{ version = $Version; builtAt = $builtAt; zip = (Split-Path -Leaf $zip) }
+    $info | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage 'build-info.json') -Encoding utf8
+
+    Write-Host "  部署 -> $DeployDir" -ForegroundColor Cyan
+    # 正在运行的实例会锁住文件，先结束
+    Get-Process -Name 'SuperMemoKotlin', 'jcef_helper' -ErrorAction SilentlyContinue |
+        ForEach-Object { try { $_.Kill() } catch {} }
+    Start-Sleep -Milliseconds 1200
+
+    $target = Join-Path $DeployDir $stageName
+    New-Item -ItemType Directory -Path $DeployDir -Force | Out-Null
+    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue }
+    robocopy $stage $target /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) {
+        Write-Host "  [error] robocopy 失败 (exit $LASTEXITCODE)" -ForegroundColor Red
+        throw "部署失败"
+    }
+
+    # 顶层入口（固定名字，重建后路径不变）
+    $launcher = Join-Path $DeployDir '启动 SuperMemo.cmd'
+    @"
+@echo off
+rem  SuperMemo Kotlin 便携版启动入口（固定位置，重建包后仍在这里）
+rem  由 packaging\build-portable.ps1 自动生成 —— 每次打包都会覆盖到最新版
+cd /d "%~dp0$stageName"
+call "SuperMemoKotlin-portable.cmd" %*
+"@ | Out-File -LiteralPath $launcher -Encoding OEM
+
+    Write-Host "  ✔ 已部署，构建时间 $builtAt" -ForegroundColor Green
+    Write-Host "    入口: $launcher" -ForegroundColor Green
+}
+
 Write-Host "  完成。" -ForegroundColor Green
 exit 0

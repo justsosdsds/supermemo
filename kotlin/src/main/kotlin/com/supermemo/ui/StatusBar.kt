@@ -71,6 +71,9 @@ fun StatusBar(controller: AppController, modifier: Modifier = Modifier) {
                         append(" · ")
                         append(controller.collectionName)
                     }
+                    // 构建时间：用来核对「我打开的是不是最新版」
+                    append(" · ")
+                    append(BuildInfo.shortLabel)
                 },
                 fontSize = 10.sp,
                 color = AppTheme.colors.statusBarText.copy(alpha = 0.75f),

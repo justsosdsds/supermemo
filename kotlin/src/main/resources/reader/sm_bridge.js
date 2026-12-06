@@ -419,6 +419,9 @@
 
   function smTocRender() {
     var c = smTocColors();
+    // 重新渲染前记住滚动位置：563 条目录被重置到顶部很难用
+    var oldPanel = document.getElementById(SM_TOC_ID);
+    var keepScroll = oldPanel ? oldPanel.scrollTop : 0;
     smTocRemoveAll();
     var host = document.body || document.documentElement;
     if (!host) return;
@@ -501,6 +504,7 @@
     });
 
     host.appendChild(panel);
+    if (keepScroll > 0) panel.scrollTop = keepScroll;
   }
 
   /** Kotlin 侧调用：设置目录数据并显示 */

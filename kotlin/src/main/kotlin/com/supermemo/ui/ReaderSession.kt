@@ -102,9 +102,9 @@ internal class ReaderSession(
         // 阅读位置回报 → 落盘
         backend.onReading = { info -> handleReading(info) }
 
-        // 目录侧栏点击了某一章 → 在当前元素里换页（不切槽位）
-        backend.onGotoChapter = { chapterId ->
-            switchChapter(chapterId)
+        // 目录侧栏点了某一项 → 在当前元素里移动（不切槽位）
+        backend.onGotoChapter = { itemId ->
+            jumpToc(itemId)
         }
 
         // 高亮变化 → 重画当前页
@@ -299,7 +299,18 @@ internal class ReaderSession(
         loadedCount += 1
         val gen = generation
         applyHighlightsToPage(slot)
-        restoreReadPoint(slot)
+        val anchor = pendingAnchor
+        pendingAnchor = null
+        if (anchor.isNullOrBlank()) {
+            restoreReadPoint(slot)
+        } else {
+            // 跨页跳到某个小节：等桥脚本就绪后滚过去，**不要**恢复阅读点（会打架）
+            val a = anchor
+            Thread {
+                runCatching { Thread.sleep(600) }
+                SwingUtilities.invokeLater { runCatching { backend.scrollToAnchor(a) } }
+            }.apply { isDaemon = true }.start()
+        }
         // 每次加载完都重新应用缩放（Chromium 的 zoom 不保证跟着新文档走）
         runCatching { backend.setZoomFactor(controller.appZoom) }
         // 阅读区深色：跟随应用主题（深色主题 → 页面也用深色）
@@ -361,7 +372,16 @@ internal class ReaderSession(
     @Volatile private var tocSrcId: String = ""
     @Volatile private var tocChapterId: String = ""
 
-    /** 目录高亮所属的槽位。换了元素才允许用标记里的章节覆盖 tocChapterId */
+    /** 当前高亮的目录项 id（形如 t12 或 c3） */
+    @Volatile private var tocCurrentId: String = ""
+
+    /** 待跳转的页面内锚点：跨页跳转时加载完再滚过去 */
+    @Volatile private var pendingAnchor: String? = null
+
+    /** 目录是否已经发布过（同一本书不重复渲染，避免滚动位置被打回顶部） */
+    @Volatile private var tocPublished: Boolean = false
+
+    /** 目录高亮所属的槽位。换了元素才允许用标记里的章节覆盖 */
     @Volatile private var tocSlot: Int = -1
 
     /** 从正文标记里取章节 id（`data-sm-source="src1/ch2"` → ch2） */
@@ -374,8 +394,14 @@ internal class ReaderSession(
     /**
      * 把这本书的目录交给页面侧栏。
      *
-     * 目录从 `manifest.chapters` **现取**（不缓存到元素里）：
-     * 重新导入、换机器、修 bug 之后都能立刻对上，不会出现目录和数据不同步。
+     * **目录来源必须是 `manifest.toc`，不是 `manifest.chapters`。**
+     *   实测教训：一本中文书的 spine 只有 2 个 XHTML（整本书压在一个大文件里），
+     *   但它的 NCX 目录有 563 条，每条指向 `item1.xhtml#nav_point_N`。
+     *   早先用 chapters 当目录 → 界面只显示 2 条，用户一眼看出不对。
+     *
+     * 目录条目 id 约定：
+     *   `t<下标>` → manifest.toc[下标]
+     *   `c<下标>` → manifest.chapters[下标]（书没有 NCX 时的退路）
      */
     private fun publishToc(slot: Int = currentSlot) {
         val root = runCatching { controller.collectionPath }.getOrNull() ?: return
@@ -385,34 +411,68 @@ internal class ReaderSession(
             runCatching { backend.hideToc() }
             return
         }
-        tocSrcId = ref.first
-        // 只在**换了元素**时才用标记里的章节；同一本书内跳章之后要保留用户选的那一章，
-        // 否则每次加载完高亮都会弹回第一章（实测踩过）。
+        val srcId = ref.first
         val markerChapter = chapterIdOf(html)
-        if (tocSlot != slot || tocChapterId.isBlank()) {
-            tocChapterId = markerChapter
-        }
+        // 换了元素/换了书才重建目录；同一本书内翻页只更新高亮 ——
+        // 否则每翻一次页列表都重新渲染，563 条的滚动位置会被打回顶部（实测）
+        val newElement = tocSlot != slot || tocSrcId != srcId
+        tocSrcId = srcId
         tocSlot = slot
-        val srcId = tocSrcId
-        val highlightId = tocChapterId
+        if (!newElement && tocPublished) {
+            val cur = tocCurrentId
+            SwingUtilities.invokeLater { runCatching { backend.setTocCurrent(cur) } }
+            return
+        }
+        if (newElement) tocCurrentId = ""
+
         Thread {
-            val json = runCatching {
+            val payload = runCatching {
                 val lib = com.supermemo.source.SourceLibraryImpl(File(root), controller.writer)
-                val doc = lib.source(srcId) ?: return@runCatching "[]"
-                if (doc.chapters.size <= 1) return@runCatching "[]"
-                buildString {
+                val doc = lib.source(srcId) ?: return@runCatching "[]" to ""
+                // 目录来自 manifest.toc（NCX/nav），不是 chapters ——
+                // 有的书 spine 只有 2 个文件，但 NCX 有几百条指向页内锚点
+                val toc = lib.tocOf(srcId)
+                val entries: List<Triple<String, String, Int>>    // id, title, depth
+                entries = if (toc.isNotEmpty()) {
+                    toc.mapIndexed { i, t ->
+                        Triple("t$i", t.title.ifBlank { t.chapterId }, t.depth)
+                    }
+                } else {
+                    doc.chapters.mapIndexed { i, ch ->
+                        Triple("c$i", ch.title.ifBlank { ch.id }, ch.depth)
+                    }
+                }
+                if (entries.size <= 1) return@runCatching "[]" to ""
+
+                // 换元素时，高亮定位到「标记所指章节」对应的第一个目录项
+                val wanted = if (newElement || tocCurrentId.isBlank()) {
+                    if (toc.isNotEmpty()) {
+                        val idx = toc.indexOfFirst { it.chapterId == markerChapter }
+                        if (idx >= 0) "t$idx" else ""
+                    } else {
+                        val idx = doc.chapters.indexOfFirst { it.id == markerChapter }
+                        if (idx >= 0) "c$idx" else ""
+                    }
+                } else tocCurrentId
+
+                val json = buildString {
                     append('[')
-                    doc.chapters.forEachIndexed { i, ch ->
+                    entries.forEachIndexed { i, e ->
                         if (i > 0) append(',')
-                        append("{\"id\":\"").append(jsEscape(ch.id)).append("\",")
-                        append("\"title\":\"").append(jsEscape(ch.title.ifBlank { ch.id })).append("\",")
-                        append("\"depth\":").append(ch.depth).append('}')
+                        append("{\"id\":\"").append(jsEscape(e.first)).append("\",")
+                        append("\"title\":\"").append(jsEscape(e.second)).append("\",")
+                        append("\"depth\":").append(e.third).append('}')
                     }
                     append(']')
                 }
-            }.getOrDefault("[]")
+                json to wanted
+            }.getOrDefault("[]" to "")
+            val (json, wanted) = payload
             SwingUtilities.invokeLater {
-                runCatching { backend.setToc(json, highlightId) }
+                tocCurrentId = wanted
+                tocPublished = json != "[]"
+                runCatching { backend.setToc(json, wanted) }
+                println("[TOC] 发布 " + (json.count { it == '{' }) + " 条, 高亮=" + wanted)
             }
         }.apply { isDaemon = true; name = "toc-publish" }.start()
     }
@@ -434,36 +494,89 @@ internal class ReaderSession(
     }
 
     /**
-     * 切到同一本书的另一章：**不换槽位**，只换阅读区显示的页面。
+     * 点目录里的某一项：**不换槽位**，只移动阅读区的位置。
      *
-     * 为什么不动槽位：整本书就是一个元素，章节只是它的不同页面；
-     * 换槽位会把学习状态、阅读点、高亮全部搬到别的元素上去。
+     * 两种情况：
+     *   · 目标在本页 → 直接 `scrollToAnchor`，不重载（保住阅读点/滚动位置）
+     *   · 目标在别的页 → 加载该页，加载完再滚到锚点（`pendingAnchor`）
      */
-    fun switchChapter(chapterId: String) {
+    fun jumpToc(itemId: String) {
+        if (itemId.isBlank()) return
         val root = runCatching { controller.collectionPath }.getOrNull() ?: return
         val ref = com.supermemo.reader.SourceResolver.parseRef(
             runCatching { controller.bodyHtml }.getOrDefault("")
         ) ?: return
         val srcId = ref.first
-        if (chapterId.isBlank()) return
+
         Thread {
-            val target = runCatching {
+            val resolved = runCatching {
                 val lib = com.supermemo.source.SourceLibraryImpl(File(root), controller.writer)
                 val doc = lib.source(srcId) ?: return@runCatching null
-                val ch = doc.chapters.firstOrNull { it.id == chapterId } ?: return@runCatching null
+                val toc = lib.tocOf(srcId)
+                // 解析 id → (章节, 锚点)
+                val chapterId: String
+                val fragment: String
+                val idx = itemId.drop(1).toIntOrNull() ?: return@runCatching null
+                if (itemId.startsWith("t")) {
+                    val node = toc.getOrNull(idx) ?: return@runCatching null
+                    chapterId = node.chapterId
+                    fragment = node.fragment
+                } else {
+                    val ch = doc.chapters.getOrNull(idx) ?: return@runCatching null
+                    chapterId = ch.id
+                    fragment = ""
+                }
+                val ch = doc.chapters.firstOrNull { it.id == chapterId }
+                    ?: return@runCatching null
                 val f = File(File(File(File(root), "sources"), srcId), ch.renderPath)
-                if (!f.isFile) null else f
+                if (!f.isFile) return@runCatching null
+                Triple(chapterId, fragment, f)
             }.getOrNull()
-            if (target == null) {
-                println("[TOC] 章节页面不存在: " + srcId + "/" + chapterId)
+
+            if (resolved == null) {
+                println("[TOC] 无法定位目录项: " + itemId)
                 return@Thread
             }
+            val (chapterId, fragment, page) = resolved
             SwingUtilities.invokeLater {
-                tocChapterId = chapterId
-                val url = "file:///" + target.absolutePath.replace('\\', '/')
-                println("[TOC] 切章 -> " + srcId + "/" + chapterId + "  " + url)
-                backend.load("book:" + srcId + ":" + chapterId, url, controller.collectionPath)
+                tocCurrentId = itemId
+                if (chapterId == tocChapterId && fragment.isNotBlank()) {
+                    // 同页：只滚动
+                    runCatching { backend.scrollToAnchor(fragment) }
+                    runCatching { backend.setTocCurrent(itemId) }
+                    println("[TOC] 同页滚动 -> #$fragment")
+                } else {
+                    tocChapterId = chapterId
+                    pendingAnchor = fragment
+                    val url = "file:///" + page.absolutePath.replace('\\', '/')
+                    println("[TOC] 换页 -> $srcId/$chapterId#$fragment")
+                    backend.load("book:$srcId:$chapterId:$fragment", url, controller.collectionPath)
+                }
             }
+        }.apply { isDaemon = true; name = "toc-jump" }.start()
+    }
+
+    /** 保留给旧调用点：按章节 id 跳（等价于在该章第一个目录项上跳） */
+    fun switchChapter(chapterId: String) {
+        Thread {
+            val root = runCatching { controller.collectionPath }.getOrNull() ?: return@Thread
+            val ref = com.supermemo.reader.SourceResolver.parseRef(
+                runCatching { controller.bodyHtml }.getOrDefault("")
+            ) ?: return@Thread
+            val srcId = ref.first
+            val id = runCatching {
+                val lib = com.supermemo.source.SourceLibraryImpl(File(root), controller.writer)
+                val doc = lib.source(srcId) ?: return@runCatching ""
+                val toc = lib.tocOf(srcId)
+                if (toc.isNotEmpty()) {
+                    val i = toc.indexOfFirst { it.chapterId == chapterId }
+                    if (i >= 0) "t$i" else ""
+                } else {
+                    val i = doc.chapters.indexOfFirst { it.id == chapterId }
+                    if (i >= 0) "c$i" else ""
+                }
+            }.getOrDefault("")
+            if (id.isNotBlank()) jumpToc(id)
         }.apply { isDaemon = true; name = "toc-switch" }.start()
     }
 
