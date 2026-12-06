@@ -78,7 +78,7 @@ object AwtMenuBar {
         }
         item(m, "导入文件…", c.writer != null) { c.importVisible = true }
         // ★ EPUB 入口：Compose 版菜单里有，JFrame 外壳缺了它用户就导不进 EPUB
-        item(m, "导入 EPUB…", c.writer != null) { c.pickAndImportEpub() }
+        item(m, "导入 EPUB…", c.writer != null, key = KeyEvent.VK_E, mods = CTRL_SHIFT) { c.pickAndImportEpub() }
         item(m, "导出…", c.hasCollection) { c.exportVisible = true }
         item(m, "备份与恢复…", c.hasCollection) { c.backupVisible = true }
         sep(m)

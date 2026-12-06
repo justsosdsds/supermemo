@@ -1,5 +1,7 @@
 package com.supermemo.ui.tools
 
+import com.supermemo.ui.NativeFile
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -213,55 +215,17 @@ internal fun DialogCaption(text: String, warn: Boolean = false) {
 /** Swing 文件/目录选择器（Compose Desktop 没有内置；取消/异常一律返回空）。 */
 internal object DialogPickers {
 
-    fun files(title: String, extensions: List<String>): List<String> = runCatching {
-        val chooser = JFileChooser().apply {
-            dialogTitle = title
-            isMultiSelectionEnabled = true
-            fileSelectionMode = JFileChooser.FILES_ONLY
-            if (extensions.isNotEmpty()) {
-                fileFilter = FileNameExtensionFilter(
-                    extensions.joinToString(", ") { "*.$it" },
-                    *extensions.toTypedArray()
-                )
-            }
-        }
-        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-            chooser.selectedFiles.map { it.absolutePath }
-        } else emptyList()
-    }.getOrDefault(emptyList())
+    fun files(title: String, extensions: List<String>): List<String> =
+        NativeFile.openFiles(title, extensions, multi = true).map { it.absolutePath }
 
     fun file(title: String, extensions: List<String> = emptyList()): String? =
         files(title, extensions).firstOrNull()
 
-    fun directory(title: String, start: String? = null): String? = runCatching {
-        val chooser = JFileChooser().apply {
-            dialogTitle = title
-            fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-            isAcceptAllFileFilterUsed = false
-            val s = start?.let { File(it) }
-            if (s != null && s.isDirectory) currentDirectory = s
-        }
-        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-            chooser.selectedFile?.absolutePath
-        } else null
-    }.getOrNull()
+    fun directory(title: String, start: String? = null): String? =
+        NativeFile.chooseDirectory(title, start)?.absolutePath
 
     fun saveFile(title: String, defaultName: String, extensions: List<String> = emptyList()): String? =
-        runCatching {
-            val chooser = JFileChooser().apply {
-                dialogTitle = title
-                selectedFile = File(defaultName)
-                if (extensions.isNotEmpty()) {
-                    fileFilter = FileNameExtensionFilter(
-                        extensions.joinToString(", ") { "*.$it" },
-                        *extensions.toTypedArray()
-                    )
-                }
-            }
-            if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
-                chooser.selectedFile?.absolutePath
-            } else null
-        }.getOrNull()
+        NativeFile.saveFile(title, defaultName, extensions)?.absolutePath
 }
 
 /**

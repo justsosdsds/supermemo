@@ -1136,23 +1136,12 @@ evision 的 setter 是 private，
 
     /** 弹出文件选择框选 EPUB，然后导入 */
     fun pickAndImportEpub() {
-        val picked = runCatching {
-            val ch = javax.swing.JFileChooser().apply {
-                dialogTitle = "选择要导入的 EPUB 文件"
-                fileSelectionMode = javax.swing.JFileChooser.FILES_ONLY
-                isAcceptAllFileFilterUsed = false
-                fileFilter = object : javax.swing.filechooser.FileFilter() {
-                    override fun accept(f: java.io.File) =
-                        f.isDirectory || f.name.endsWith(".epub", ignoreCase = true)
-                    override fun getDescription() = "EPUB 电子书 (*.epub)"
-                }
-                collectionPath?.let { p -> java.io.File(p) }?.takeIf { it.isDirectory }
-                    ?.let { currentDirectory = it }
-            }
-            if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
-                ch.selectedFile
-            } else null
-        }.getOrNull()
+        // 系统自带文件对话框（java.awt.FileDialog），不再是 Swing 自绘的
+        val picked = NativeFile.openFile(
+            "选择要导入的 EPUB 文件",
+            listOf("epub"),
+            collectionPath
+        )
         if (picked != null) importEpubFile(picked)
     }
 

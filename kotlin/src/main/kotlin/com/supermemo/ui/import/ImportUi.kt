@@ -1,5 +1,7 @@
 package com.supermemo.ui.import
 
+import com.supermemo.ui.NativeFile
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -218,37 +220,9 @@ internal fun DialogCaption(text: String, warn: Boolean = false) {
  */
 internal object DialogPickers {
 
-    fun files(title: String, extensions: List<String>): List<String> = runCatching {
-        val chooser = JFileChooser().apply {
-            dialogTitle = title
-            isMultiSelectionEnabled = true
-            fileSelectionMode = JFileChooser.FILES_ONLY
-            if (extensions.isNotEmpty()) {
-                fileFilter = FileNameExtensionFilter(
-                    extensions.joinToString(", ") { "*.$it" },
-                    *extensions.toTypedArray()
-                )
-            }
-        }
-        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-            chooser.selectedFiles.map { it.absolutePath }
-        } else {
-            emptyList()
-        }
-    }.getOrDefault(emptyList())
+    fun files(title: String, extensions: List<String>): List<String> =
+        NativeFile.openFiles(title, extensions, multi = true).map { it.absolutePath }
 
-    fun directory(title: String, start: String? = null): String? = runCatching {
-        val chooser = JFileChooser().apply {
-            dialogTitle = title
-            fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-            isAcceptAllFileFilterUsed = false
-            val s = start?.let { File(it) }
-            if (s != null && s.isDirectory) currentDirectory = s
-        }
-        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-            chooser.selectedFile?.absolutePath
-        } else {
-            null
-        }
-    }.getOrNull()
+    fun directory(title: String, start: String? = null): String? =
+        NativeFile.chooseDirectory(title, start)?.absolutePath
 }

@@ -301,6 +301,9 @@ object AppShell {
                         when (openDialog) {
                             "notes" -> controller.notesVisible = true
                             "highlights" -> controller.highlightsVisible = true
+                            // 诊断：直接弹系统文件/目录对话框，用于核验「是不是原生对话框」
+                            "epub-import" -> controller.pickAndImportEpub()
+                            "open-collection" -> onBrowse()
                         }
                         println("[SHELL] 打开浮层: " + openDialog)
                     }
@@ -946,6 +949,8 @@ object AppShell {
                     ctrl && shift && e.keyCode == KeyEvent.VK_C -> { controller.clozeSelection(); true }
                     // Next repetition：Ctrl+Enter（学习队列推进）
                     ctrl && !shift && e.keyCode == KeyEvent.VK_ENTER -> { controller.nextRepetition(); true }
+                    // 导入 EPUB：菜单加速键在 Compose 面板有焦点时收不到，这里兜一层
+                    ctrl && shift && e.keyCode == KeyEvent.VK_E -> { controller.pickAndImportEpub(); true }
                     // 页面缩放：Ctrl+= / Ctrl+- / Ctrl+0（与浏览器一致）
                     ctrl && !shift && e.keyCode == KeyEvent.VK_EQUALS -> { controller.zoomIn(); true }
                     ctrl && !shift && e.keyCode == KeyEvent.VK_PLUS -> { controller.zoomIn(); true }
