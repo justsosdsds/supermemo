@@ -91,6 +91,7 @@ internal class ReaderSession(
         controller.onFoldMode = { on -> runCatching { backend.setFoldMode(on) } }
         controller.onUnfoldAll = { runCatching { backend.unfoldAll() } }
         controller.onApplyFolds = { json -> runCatching { backend.applyFolds(json) } }
+        controller.onAutoFold = { text -> runCatching { backend.foldByText(text) } }
         backend.onFoldChanged = { payload -> controller.handleFoldChanged(payload) }
         backend.onRegionExtract = { payload -> controller.handleRegionExtract(payload) }
         backend.onGotoRegionSlot = { target ->

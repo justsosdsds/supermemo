@@ -242,6 +242,17 @@ class JcefReaderBackend(
         }
     }
 
+    /** 按文本前缀折叠某个块（「摘录后自动折叠」用） */
+    fun foldByText(text: String) {
+        if (text.isBlank()) return
+        val br = browser ?: return
+        runCatching {
+            br.executeJavaScript(
+                "window.smFoldByText && window.smFoldByText(" + jsStr(text.take(40)) + ");", "", 0
+            )
+        }
+    }
+
     fun unfoldAll() {
         val br = browser ?: return
         runCatching {

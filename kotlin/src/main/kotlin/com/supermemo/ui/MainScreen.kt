@@ -524,6 +524,16 @@ internal fun ViewSwitcher(controller: AppController) {
             enabled = controller.hasCollection
         ) { controller.toggleFoldMode() }
         ActionChip("展开全部", enabled = controller.hasCollection) { controller.unfoldAll() }
+        // 可选：摘录后自动把被摘的那段折起来
+        ActionChip(
+            if (controller.autoFoldAfterExtract) "自动折叠✓" else "自动折叠",
+            enabled = controller.hasCollection
+        ) {
+            controller.autoFoldAfterExtract = !controller.autoFoldAfterExtract
+            controller.setStatus(
+                if (controller.autoFoldAfterExtract) "摘录后将自动折叠该段" else "已关闭摘录后自动折叠"
+            )
+        }
 
         // 学习会话（按 priority.sub 取到期元素）
         ActionChip(

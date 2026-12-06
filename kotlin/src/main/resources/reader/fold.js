@@ -216,4 +216,26 @@
       if (list[i].parentNode) list[i].parentNode.removeChild(list[i]);
     }
   };
+
+  /** 按文本前缀折叠某个块（摘录后自动折叠用） */
+  window.smFoldByText = function (text) {
+    if (!text) return false;
+    blocks = collectBlocks();
+    var key = String(text).trim().slice(0, 40);
+    for (var i = 0; i < blocks.length; i++) {
+      if (blocks[i].textContent.trim().indexOf(key) === 0) {
+        applyFold(blocks[i], true);
+        try {
+          window.cefQuery({
+            request: JSON.stringify({
+              kind: 'foldChanged', index: i, folded: true, text: key
+            }),
+            onSuccess: function () { }, onFailure: function () { }
+          });
+        } catch (e) { }
+        return true;
+      }
+    }
+    return false;
+  };
 })();

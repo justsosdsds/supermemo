@@ -960,6 +960,7 @@ evision 的 setter 是 private，
                 }
             }
             setStatus("区域摘录已保存（${bytes.size / 1024} KB）→ 槽位 #${r.newSlot}")
+            maybeAutoFold(text)
             println("[REGION] 已保存 $rel (${bytes.size} 字节) -> slot ${r.newSlot}")
         } else {
             setStatus("区域摘录失败：${r.message}", StatusLevel.WARN)
@@ -987,7 +988,10 @@ evision 的 setter 是 private，
             }
         }.getOrElse { com.supermemo.core.LearnResult(false, slot, "异常：${it.message}") }
         applyResult("区域摘录", r)
-        if (r.ok) refreshTreeQuietly()
+        if (r.ok) {
+            refreshTreeQuietly()
+            maybeAutoFold(text)
+        }
     }
 
     // ── 极简 JSON 取值（只处理本文件产生的扁平对象） ──
@@ -1108,6 +1112,16 @@ evision 的 setter 是 private，
 
     /** 阅读区挂上来的：把折叠 JSON 交给页面 */
     var onApplyFolds: (String) -> Unit = { }
+
+    /** 阅读区挂上来的：按文本前缀折叠（摘录后自动折叠） */
+    var onAutoFold: (String) -> Unit = { }
+
+    /** 摘录完成后按开关决定是否自动折叠这段 */
+    private fun maybeAutoFold(text: String) {
+        if (!autoFoldAfterExtract) return
+        if (text.isBlank()) return
+        runCatching { onAutoFold(text.take(40)) }
+    }
 
     fun clozeSelection() {
         val sel = requireSelection() ?: return
