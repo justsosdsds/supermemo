@@ -25,6 +25,8 @@ dependencies {
     implementation("me.friwi:jcefmaven:135.0.20")
     // 原生标题栏深色：Windows DWM 没有 Java API，只能走 JNA
     implementation("net.java.dev.jna:jna:5.6.0")
+    // 新版 Windows 文件对话框（IFileOpenDialog）需要 COM 的 Guid/Ole32
+    implementation("net.java.dev.jna:jna-platform:5.6.0")
 
     testImplementation(kotlin("test"))
 }

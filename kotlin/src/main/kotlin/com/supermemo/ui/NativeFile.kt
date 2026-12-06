@@ -48,25 +48,31 @@ object NativeFile {
         extensions: List<String> = emptyList(),
         startDir: String? = null,
         multi: Boolean = false
-    ): List<File> = runCatching {
-        val dlg = FileDialog(ownerFrame(), title, FileDialog.LOAD)
-        if (!startDir.isNullOrBlank()) {
-            runCatching { dlg.directory = startDir }
-        }
-        // Windows：把 *.ext 放进文件名框，等价于「只显示这类文件」
-        if (extensions.isNotEmpty()) dlg.file = "*." + extensions.first()
-        dlg.isMultipleMode = multi
-        dlg.isVisible = true
-        val f = dlg.file
-        if (f == null) {
-            // 用户取消
-            emptyList()
-        } else if (multi) {
-            (dlg.files ?: emptyArray()).map { File(dlg.directory, it.name) }
-        } else {
-            listOf(File(dlg.directory, f))
-        }
-    }.getOrDefault(emptyList())
+    ): List<File> {
+        // 先试**新版** Explorer 风格对话框（IFileOpenDialog）；
+        // 返回 null = COM 不可用或出错 → 退回经典 FileDialog，功能不丢
+        ModernFileDialog.openFiles(title, extensions, multi)?.let { return it }
+
+        return runCatching {
+            val dlg = FileDialog(ownerFrame(), title, FileDialog.LOAD)
+            if (!startDir.isNullOrBlank()) {
+                runCatching { dlg.directory = startDir }
+            }
+            // Windows：把 *.ext 放进文件名框，等价于「只显示这类文件」
+            if (extensions.isNotEmpty()) dlg.file = "*." + extensions.first()
+            dlg.isMultipleMode = multi
+            dlg.isVisible = true
+            val f = dlg.file
+            if (f == null) {
+                // 用户取消
+                emptyList()
+            } else if (multi) {
+                (dlg.files ?: emptyArray()).map { File(dlg.directory, it.name) }
+            } else {
+                listOf(File(dlg.directory, f))
+            }
+        }.getOrDefault(emptyList())
+    }
 
     fun openFile(
         title: String,
@@ -80,19 +86,23 @@ object NativeFile {
         title: String,
         defaultName: String,
         extensions: List<String> = emptyList()
-    ): File? = runCatching {
-        val dlg = FileDialog(ownerFrame(), title, FileDialog.SAVE)
-        if (defaultName.isNotBlank()) dlg.file = defaultName
-        dlg.isVisible = true
-        val f = dlg.file ?: return@runCatching null
-        var out = File(dlg.directory, f)
-        // 用户没写扩展名时补上第一个（避免存成无后缀文件）
-        if (extensions.isNotEmpty()) {
-            val ext = extensions.first()
-            if (!out.name.contains('.')) out = File(out.absolutePath + "." + ext)
-        }
-        out
-    }.getOrNull()
+    ): File? {
+        // 新版优先，失败退回经典
+        ModernFileDialog.saveFile(title, defaultName, extensions)?.let { return it }
+        return runCatching {
+            val dlg = FileDialog(ownerFrame(), title, FileDialog.SAVE)
+            if (defaultName.isNotBlank()) dlg.file = defaultName
+            dlg.isVisible = true
+            val f = dlg.file ?: return@runCatching null
+            var out = File(dlg.directory, f)
+            // 用户没写扩展名时补上第一个（避免存成无后缀文件）
+            if (extensions.isNotEmpty()) {
+                val ext = extensions.first()
+                if (!out.name.contains('.')) out = File(out.absolutePath + "." + ext)
+            }
+            out
+        }.getOrNull()
+    }
 
     // ── 选择目录（系统 SHBrowseForFolder） ──────────────────────
 
