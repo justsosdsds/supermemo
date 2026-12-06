@@ -278,7 +278,13 @@
     var ry = (y0 - r.top) / r.height;
     var rh = (y2 - y0) / r.height;
     if (rh < 0.01) return;
-    window.smFoldBand(d.page, ry, rh);
+    if (d.page > 0 && window.smPdfFoldBand) {
+      // PDF：走分段渲染，页面高度真的变矮
+      window.smPdfFoldBand(d.page, ry, rh);
+    } else {
+      // 图片：没有可分段的渲染层，用压缩条遮盖
+      window.smFoldBand(0, ry, rh);
+    }
     try {
       window.cefQuery({
         request: JSON.stringify({

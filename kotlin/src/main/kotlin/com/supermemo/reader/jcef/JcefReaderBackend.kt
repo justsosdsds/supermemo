@@ -261,6 +261,7 @@ class JcefReaderBackend(
         runCatching {
             br.executeJavaScript(
                 "window.smUnfoldAll && window.smUnfoldAll();" +
+                    "window.smPdfUnfoldBands && window.smPdfUnfoldBands(0);" +
                     "window.smUnfoldBands && window.smUnfoldBands();", "", 0
             )
         }
@@ -271,7 +272,8 @@ class JcefReaderBackend(
         val br = browser ?: return
         runCatching {
             br.executeJavaScript(
-                "window.smFoldBand && window.smFoldBand(" + pageNum + "," + ry + "," + rh + ");",
+                // page>0 = PDF，走分段渲染（页面真的变矮）；page=0 = 图片，用遮盖条
+                (if (pageNum > 0) "window.smPdfFoldBand && window.smPdfFoldBand(" else "window.smFoldBand && window.smFoldBand(") + pageNum + "," + ry + "," + rh + ");",
                 "", 0
             )
         }

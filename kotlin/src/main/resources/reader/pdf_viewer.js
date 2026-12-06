@@ -33,6 +33,8 @@
   var scale = 1.0;
   var pages = [];            // { div, canvas, text, rendered, vp, task, num }
   var currentPage = 1;
+  /** 每页的折叠区间：pageNum → [{ry, rh}]（比例） */
+  var pageFolds = {};
   var observer = null;
 
   // ── 小工具 ────────────────────────────────────────────────
@@ -130,19 +132,68 @@
       p.div.style.width = Math.floor(cssVp.width) + 'px';
       p.div.style.height = Math.floor(cssVp.height) + 'px';
 
-      var ctx = c.getContext('2d');
-      var task = page.render({ canvasContext: ctx, viewport: vp });
+      // ── 折叠：把被折的那几段从画面上「抽掉」，页面**真的变矮** ──
+      var folds = (pageFolds[pageNum] || []).slice().sort(function (a, b) { return a.ry - b.ry; });
+      var fr = 0;
+      folds.forEach(function (f) { fr += f.rh; });
+      if (fr > 0.9) fr = 0.9;
+
+      var fullH = Math.floor(vp.height);
+      var visH = Math.max(1, Math.floor(fullH * (1 - fr)));
+
+      if (fr <= 0) {
+        // 没有折叠：直接画到页面 canvas（原路径，零开销）
+        var ctx0 = c.getContext('2d');
+        var task0 = page.render({ canvasContext: ctx0, viewport: vp });
+        p.task = task0;
+        task0.promise.then(function () {
+          p.rendered = true;
+          p.rendering = false;
+          renderText(page, p, cssVp, []);
+        }, function () { p.rendering = false; });
+        return;
+      }
+
+      // 有折叠：先整页离屏渲染，再把「没被折的段」拼到可见 canvas 上
+      var off = document.createElement('canvas');
+      off.width = Math.floor(vp.width);
+      off.height = fullH;
+      var octx = off.getContext('2d');
+      var task = page.render({ canvasContext: octx, viewport: vp });
       p.task = task;
       task.promise.then(function () {
+        c.width = Math.floor(vp.width);
+        c.height = visH;
+        c.style.width = Math.floor(cssVp.width) + 'px';
+        c.style.height = Math.floor(cssVp.height * (1 - fr)) + 'px';
+        var ctx = c.getContext('2d');
+        var dy = 0, cursor = 0;
+        folds.forEach(function (f) {
+          var y0 = Math.max(cursor, Math.floor(f.ry * fullH));
+          var y1 = Math.min(fullH, Math.floor((f.ry + f.rh) * fullH));
+          if (y1 <= y0) return;
+          if (y0 > cursor) {
+            ctx.drawImage(off, 0, cursor, off.width, y0 - cursor, 0, dy, off.width, y0 - cursor);
+            dy += (y0 - cursor);
+          }
+          cursor = y1;
+        });
+        if (cursor < fullH) {
+          ctx.drawImage(off, 0, cursor, off.width, fullH - cursor, 0, dy, off.width, fullH - cursor);
+        }
+        p.div.style.height = c.style.height;
         p.rendered = true;
         p.rendering = false;
-        // 文本层：让选区/复制/文字摘录照常可用
-        renderText(page, p, cssVp);
+        renderText(page, p, cssVp, folds);
       }, function () { p.rendering = false; });
     }, function () { p.rendering = false; });
   }
 
-  function renderText(page, p, viewport) {
+  /**
+   * 文本层。folds 非空时要把折掉的高度从各 span 的 top 里减掉，
+   * 否则文字层和拼接后的画面错位（选中会落到错误的行上）。
+   */
+  function renderText(page, p, viewport, folds) {
     page.getTextContent().then(function (tc) {
       p.text.innerHTML = '';
       p.text.style.width = Math.floor(viewport.width) + 'px';
@@ -153,12 +204,29 @@
         'color:transparent;user-select:text;';
       p.text.appendChild(layer);
       try {
+        var divs = [];
         window.pdfjsLib.renderTextLayer({
           textContent: tc,
           container: layer,
           viewport: viewport,
-          textDivs: []
+          textDivs: divs
         });
+        if (folds && folds.length && viewport.height > 0) {
+          var cssH = viewport.height;
+          var cuts = folds.map(function (f) {
+            return { top: f.ry * cssH, bottom: (f.ry + f.rh) * cssH, h: f.rh * cssH };
+          });
+          var spans = layer.querySelectorAll('span');
+          for (var si = 0; si < spans.length; si++) {
+            var sp = spans[si];
+            var t = parseFloat(sp.style.top || '0') || 0;
+            var shift = 0;
+            for (var ci = 0; ci < cuts.length; ci++) {
+              if (t >= cuts[ci].bottom) shift += cuts[ci].h;
+            }
+            if (shift > 0) sp.style.top = (t - shift) + 'px';
+          }
+        }
       } catch (e) { say('text layer: ' + e); }
     });
   }
@@ -389,6 +457,37 @@
         return out.toDataURL('image/png');
       });
     });
+  };
+
+  /** PDF：把某一页的某段纵向区间折起来（页面高度会真的变矮） */
+  window.smPdfFoldBand = function (pageNum, ry, rh) {
+    var arr = pageFolds[pageNum] || (pageFolds[pageNum] = []);
+    arr.push({ ry: ry, rh: rh });
+    arr.sort(function (a, b) { return a.ry - b.ry; });
+    var p = pages[pageNum - 1];
+    if (p) {
+      p.rendered = false;
+      p.rendering = false;
+      if (p.task) { try { p.task.cancel(); } catch (e) { } }
+      renderPage(pageNum - 1);
+    }
+    return arr.length;
+  };
+
+  /** 展开某页的全部折叠 */
+  window.smPdfUnfoldBands = function (pageNum) {
+    if (pageNum) {
+      delete pageFolds[pageNum];
+      var p = pages[pageNum - 1];
+      if (p) { p.rendered = false; p.rendering = false; renderPage(pageNum - 1); }
+    } else {
+      pageFolds = {};
+      pages.forEach(function (pp, i) {
+        pp.rendered = false;
+        pp.rendering = false;
+        renderPage(i);
+      });
+    }
   };
 
   /** 当前页号（区域摘录要记录） */
