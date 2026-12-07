@@ -1132,6 +1132,21 @@ evision 的 setter 是 private，
         setStatus("已折叠该区间（${(rh * 100).toInt()}%）")
     }
 
+    /** 用户点了折缝条：移除这条区间折叠的持久化记录 */
+    fun handleBandUnfolded(payload: String) {
+        val root = collectionPath ?: return
+        val w = writer ?: return
+        val ref = runCatching { com.supermemo.reader.SourceResolver.parseRef(bodyHtml) }.getOrNull() ?: return
+        val page = jsonInt(payload, "page") ?: 0
+        val ry = jsonNum(payload, "ry") ?: return
+        runCatching {
+            val lib = com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
+            lib.removeBandFold(ref.first, currentSlot, ry)
+        }
+        println("[FOLD] 已展开一条区间折叠 page=$page ry=$ry")
+        setStatus("已展开该区间")
+    }
+
     /** 打开元素时把已保存的区间折叠画上去 */
     fun applySavedBands() {
         val root = collectionPath ?: return

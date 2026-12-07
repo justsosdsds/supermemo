@@ -185,6 +185,7 @@
         p.rendered = true;
         p.rendering = false;
         renderText(page, p, cssVp, folds);
+        drawSeams(p, folds, cssVp);
       }, function () { p.rendering = false; });
     }, function () { p.rendering = false; });
   }
@@ -467,6 +468,46 @@
       }
     } catch (e) { }
   }
+  /**
+   * 在折叠缝处画一条**可见痕迹**（可点击展开）。
+   *
+   * 为什么需要：真压缩把内容从画面上拿掉了，用户看不出"这里折过"。
+   * 折缝条既标明折叠位置，也是展开的入口。
+   */
+  function drawSeams(p, folds, cssVp) {
+    var old = p.div.querySelectorAll('.sm-fold-seam');
+    for (var i = 0; i < old.length; i++) {
+      if (old[i].parentNode) old[i].parentNode.removeChild(old[i]);
+    }
+    if (!folds || !folds.length) return;
+    var fullH = cssVp.height;
+    var removed = 0;
+    for (var k = 0; k < folds.length; k++) {
+      (function (f, idx) {
+        var y = f.ry * fullH - removed;
+        removed += f.rh * fullH;
+        var seam = document.createElement('div');
+        seam.className = 'sm-fold-seam';
+        seam.setAttribute('data-sm-fold-idx', idx);
+        seam.style.cssText = [
+          'position:absolute', 'left:0', 'right:0',
+          'top:' + Math.max(0, Math.floor(y)) + 'px', 'height:20px',
+          'background:rgba(28,31,36,0.94)',
+          'border-top:2px solid rgba(127,179,255,0.95)',
+          'border-bottom:2px solid rgba(127,179,255,0.95)',
+          'display:flex', 'align-items:center', 'justify-content:center',
+          'cursor:pointer', 'z-index:2147482600', 'box-sizing:border-box',
+          'color:#9fb8d8', 'font:11px system-ui,"Microsoft YaHei",sans-serif'
+        ].join(';');
+        seam.textContent = '已折叠 ' + Math.round(f.rh * 100) + '% · 点击展开';
+        seam.onclick = function (ev) {
+          ev.stopPropagation();
+          window.smPdfUnfoldBandOne(p.num, idx);
+        };
+        p.div.appendChild(seam);
+      })(folds[k], k);
+    }
+  }
   /** PDF：把某一页的某段纵向区间折起来（页面高度会真的变矮） */
   window.smPdfFoldBand = function (pageNum, ry, rh) {
     var arr = pageFolds[pageNum] || (pageFolds[pageNum] = []);
@@ -480,6 +521,21 @@
       renderPage(pageNum - 1);
     }
     return arr.length;
+  };
+
+  /** 展开某页的一条折叠并持久化 */
+  window.smPdfUnfoldBandOne = function (pageNum, idx) {
+    var arr = pageFolds[pageNum];
+    if (!arr || !arr[idx]) return;
+    var removed = arr.splice(idx, 1)[0];
+    var p = pages[pageNum - 1];
+    if (p) { p.rendered = false; p.rendering = false; renderPage(pageNum - 1); }
+    try {
+      window.cefQuery({
+        request: JSON.stringify({ kind: 'bandUnfolded', page: pageNum, ry: removed.ry }),
+        onSuccess: function () { }, onFailure: function () { }
+      });
+    } catch (e) { }
   };
 
   /** 展开某页的全部折叠 */

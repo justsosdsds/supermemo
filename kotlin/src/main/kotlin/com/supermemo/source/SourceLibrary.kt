@@ -734,6 +734,21 @@ class SourceLibraryImpl(
         return true
     }
 
+    /** 移除一条区间折叠（用户点「展开」时调用） */
+    fun removeBandFold(sourceId: String, slot: Int, ry: Double): Boolean {
+        val dir = sourceDirOrNull(sourceId) ?: return false
+        val mf = readManifest(dir) ?: return false
+        val cur = mf.extra["bandfolds"] ?: return true
+        val kept = Regex("\\{[^}]*\\}").findAll(cur).map { it.value }.filter { t ->
+            val s = Regex("\"slot\"\\s*:\\s*(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull()
+            val r = Regex("\"ry\"\\s*:\\s*(-?[0-9.eE+-]+)").find(t)?.groupValues?.get(1)?.toDoubleOrNull()
+            if (s != slot || r == null) true else Math.abs(r - ry) > 0.0001
+        }.toList()
+        val extra = LinkedHashMap(mf.extra)
+        if (kept.isEmpty()) extra.remove("bandfolds") else extra["bandfolds"] = kept.joinToString(",", "[", "]")
+        return runCatching { writeManifest(dir, mf.copy(extra = extra)) }.isSuccess
+    }
+
     /** 某元素的所有区间折叠（只在打开该元素时应用） */
     fun bandsOf(sourceId: String, slot: Int): List<DoubleArray> {
         val dir = sourceDirOrNull(sourceId) ?: return emptyList()
