@@ -720,14 +720,28 @@ class SourceLibraryImpl(
     }
 
     /** 记录一条 PDF/图片的纵向区间折叠 */
-    fun setBandFold(sourceId: String, slot: Int, page: Int, ry: Double, rh: Double): Boolean {
+    fun setBandFold(
+        sourceId: String,
+        slot: Int,
+        page: Int,
+        ry: Double,
+        rh: Double,
+        folded: Boolean = true
+    ): Boolean {
         val dir = sourceDirOrNull(sourceId) ?: return false
         val mf = readManifest(dir) ?: return false
         val cur = mf.extra["bandfolds"] ?: "[]"
+        // 同一条折叠（同 slot/page/ry）只保留一份，替换它的 folded 状态
+        val kept = Regex("\\{[^}]*\\}").findAll(cur).map { it.value }.filter { t ->
+            val s = Regex("\"slot\"\\s*:\\s*(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull()
+            val pg = Regex("\"page\"\\s*:\\s*(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull()
+            val r = Regex("\"ry\"\\s*:\\s*(-?[0-9.eE+-]+)").find(t)?.groupValues?.get(1)?.toDoubleOrNull()
+            !(s == slot && pg == page && r != null && Math.abs(r - ry) <= 0.0005)
+        }.toList()
         val entry = "{\"slot\":" + slot + ",\"page\":" + page +
-            ",\"ry\":" + fmt6(ry) + ",\"rh\":" + fmt6(rh) + "}"
-        val trimmed = cur.trim().removePrefix("[").removeSuffix("]")
-        val merged = if (trimmed.isBlank()) "[$entry]" else "[$trimmed,$entry]"
+            ",\"ry\":" + fmt6(ry) + ",\"rh\":" + fmt6(rh) +
+            ",\"folded\":" + (if (folded) "true" else "false") + "}"
+        val merged = (kept + entry).joinToString(",", "[", "]")
         val extra = LinkedHashMap(mf.extra)
         extra["bandfolds"] = merged
         runCatching { writeManifest(dir, mf.copy(extra = extra)) }.getOrElse { return false }
@@ -761,7 +775,9 @@ class SourceLibraryImpl(
             val page = Regex("\"page\"\\s*:\\s*(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull() ?: 0
             val ry = Regex("\"ry\"\\s*:\\s*(-?[0-9.eE+-]+)").find(t)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
             val rh = Regex("\"rh\"\\s*:\\s*(-?[0-9.eE+-]+)").find(t)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-            doubleArrayOf(page.toDouble(), ry, rh)
+            // 第 4 位：1 = 折叠中，0 = 已展开（展开后仍要画细标记，供再折叠/删除）
+            val folded = if (t.contains("\"folded\":false")) 0.0 else 1.0
+            doubleArrayOf(page.toDouble(), ry, rh, folded)
         }.toList()
     }
     /** 某份原文上所有区域摘录标记 */

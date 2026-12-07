@@ -1147,6 +1147,36 @@ evision 的 setter 是 private，
         setStatus("已展开该区间")
     }
 
+    /** 用户点了折缝条：切换折叠状态并持久化 */
+    fun handleBandToggled(payload: String) {
+        val root = collectionPath ?: return
+        val w = writer ?: return
+        val ref = runCatching { com.supermemo.reader.SourceResolver.parseRef(bodyHtml) }.getOrNull() ?: return
+        val page = jsonInt(payload, "page") ?: 0
+        val ry = jsonNum(payload, "ry") ?: return
+        val rh = jsonNum(payload, "rh") ?: return
+        val folded = payload.contains("\"folded\":true")
+        runCatching {
+            com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
+                .setBandFold(ref.first, currentSlot, page, ry, rh, folded)
+        }
+        setStatus(if (folded) "已折叠该区间" else "已展开该区间")
+        println("[FOLD] bandToggled page=$page ry=$ry folded=$folded")
+    }
+
+    /** 右键菜单「删除折叠」：移除这条折叠的记录 */
+    fun handleBandDeleted(payload: String) {
+        val root = collectionPath ?: return
+        val w = writer ?: return
+        val ref = runCatching { com.supermemo.reader.SourceResolver.parseRef(bodyHtml) }.getOrNull() ?: return
+        val ry = jsonNum(payload, "ry") ?: return
+        runCatching {
+            com.supermemo.source.SourceLibraryImpl(java.io.File(root), w)
+                .removeBandFold(ref.first, currentSlot, ry)
+        }
+        setStatus("已删除该折叠")
+        println("[FOLD] bandDeleted ry=$ry")
+    }
     /** 打开元素时把已保存的区间折叠画上去 */
     fun applySavedBands() {
         val root = collectionPath ?: return
@@ -1161,7 +1191,9 @@ evision 的 setter 是 private，
             if (bands.isEmpty()) return@Thread
             javax.swing.SwingUtilities.invokeLater {
                 bands.forEach { b ->
-                    runCatching { onFoldBand(b[0].toInt(), b[1], b[2]) }
+                    // b[3] = 1 表示折叠中，0 表示已展开（只画细标记）
+                    val isFolded = b.size < 4 || b[3] > 0.5
+                    runCatching { onFoldBandState(b[0].toInt(), b[1], b[2], isFolded) }
                 }
                 // 折叠改变了页面高度 → 区域边框的百分比基准变了，必须重画。
                 // 不能靠固定延迟猜时机（早先标记 1800ms、折叠 2200ms，
@@ -1179,6 +1211,8 @@ evision 的 setter 是 private，
 
     /** 阅读区挂上来的：画一条区间折叠 */
     var onFoldBand: (Int, Double, Double) -> Unit = { _, _, _ -> }
+    /** 带上 folded 状态的版本（展开后仍要登记细标记） */
+    var onFoldBandState: (Int, Double, Double, Boolean) -> Unit = { _, _, _, _ -> }
 
     /** 打开某个元素时应用已保存的折叠 */
     fun applySavedFolds() {

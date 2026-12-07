@@ -133,7 +133,10 @@
       p.div.style.height = Math.floor(cssVp.height) + 'px';
 
       // ── 折叠：把被折的那几段从画面上「抽掉」，页面**真的变矮** ──
-      var folds = (pageFolds[pageNum] || []).slice().sort(function (a, b) { return a.ry - b.ry; });
+      // 注意：pageFolds 里的条目有 folded 标记 —— 展开后仍然保留条目，
+      // 这样页面上还能看到一条细标记，可以再折回去或右键删除。
+      var allFolds = (pageFolds[pageNum] || []).slice().sort(function (a, b) { return a.ry - b.ry; });
+      var folds = allFolds.filter(function (f) { return f.folded !== false; });
       var fr = 0;
       folds.forEach(function (f) { fr += f.rh; });
       if (fr > 0.9) fr = 0.9;
@@ -150,6 +153,10 @@
           p.rendered = true;
           p.rendering = false;
           renderText(page, p, cssVp, []);
+          // 即使当前没有折叠中的区间，也要（重）画标记：
+          // 已展开的条目仍要留一条细标记，否则展开后连"曾经折过"都看不出来，
+          // 而且旧的折缝条不会被清掉（实测：展开后仍显示"已折叠"）。
+          drawSeams(p, allFolds, cssVp);
         }, function () { p.rendering = false; });
         return;
       }
@@ -185,7 +192,7 @@
         p.rendered = true;
         p.rendering = false;
         renderText(page, p, cssVp, folds);
-        drawSeams(p, folds, cssVp);
+        drawSeams(p, allFolds, cssVp);
       }, function () { p.rendering = false; });
     }, function () { p.rendering = false; });
   }
@@ -474,44 +481,153 @@
    * 为什么需要：真压缩把内容从画面上拿掉了，用户看不出"这里折过"。
    * 折缝条既标明折叠位置，也是展开的入口。
    */
-  function drawSeams(p, folds, cssVp) {
+  function drawSeams(p, entries, cssVp) {
     var old = p.div.querySelectorAll('.sm-fold-seam');
     for (var i = 0; i < old.length; i++) {
       if (old[i].parentNode) old[i].parentNode.removeChild(old[i]);
     }
-    if (!folds || !folds.length) return;
+    if (!entries || !entries.length) return;
     var fullH = cssVp.height;
     var removed = 0;
-    for (var k = 0; k < folds.length; k++) {
+    for (var k = 0; k < entries.length; k++) {
       (function (f, idx) {
+        var folded = f.folded !== false;
         var y = f.ry * fullH - removed;
-        removed += f.rh * fullH;
+        if (folded) removed += f.rh * fullH;
+
         var seam = document.createElement('div');
         seam.className = 'sm-fold-seam';
         seam.setAttribute('data-sm-fold-idx', idx);
+        seam.setAttribute('data-sm-folded', folded ? '1' : '0');
         seam.style.cssText = [
           'position:absolute', 'left:0', 'right:0',
-          'top:' + Math.max(0, Math.floor(y)) + 'px', 'height:20px',
-          'background:rgba(28,31,36,0.94)',
-          'border-top:2px solid rgba(127,179,255,0.95)',
-          'border-bottom:2px solid rgba(127,179,255,0.95)',
+          'top:' + Math.max(0, Math.floor(y)) + 'px',
+          'height:' + (folded ? '20px' : '16px'),
+          'background:' + (folded ? 'rgba(28,31,36,0.94)' : 'rgba(40,52,70,0.92)'),
+          'border-top:' + (folded ? '2px' : '1px') + ' solid rgba(127,179,255,0.95)',
+          'border-bottom:' + (folded ? '2px' : '1px') + ' solid rgba(127,179,255,0.95)',
           'display:flex', 'align-items:center', 'justify-content:center',
           'cursor:pointer', 'z-index:2147482600', 'box-sizing:border-box',
-          'color:#9fb8d8', 'font:11px system-ui,"Microsoft YaHei",sans-serif'
+          'color:#9fb8d8', 'font:11px system-ui,"Microsoft YaHei",sans-serif',
+          'white-space:nowrap', 'overflow:hidden'
         ].join(';');
-        seam.textContent = '已折叠 ' + Math.round(f.rh * 100) + '% · 点击展开';
+        seam.textContent = folded
+          ? ('已折叠 ' + Math.round(f.rh * 100) + '% · 点击展开')
+          : ('已展开 ' + Math.round(f.rh * 100) + '% · 点击折叠');
+        seam.title = '左键：展开/折叠　右键：更多';
         seam.onclick = function (ev) {
           ev.stopPropagation();
-          window.smPdfUnfoldBandOne(p.num, idx);
+          window.smPdfToggleBand(p.num, idx);
+        };
+        seam.oncontextmenu = function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          showFoldMenu(ev.clientX, ev.clientY, p.num, idx, folded);
         };
         p.div.appendChild(seam);
-      })(folds[k], k);
+      })(entries[k], k);
     }
   }
+
+  // ── 折叠标记的右键菜单 ────────────────────────────────────────
+  var foldMenu = null;
+  function closeFoldMenu() {
+    if (foldMenu && foldMenu.parentNode) foldMenu.parentNode.removeChild(foldMenu);
+    foldMenu = null;
+  }
+  function showFoldMenu(x, y, pageNum, idx, folded) {
+    closeFoldMenu();
+    var m = document.createElement('div');
+    m.className = 'sm-fold-menu';
+    m.style.cssText = [
+      'position:fixed', 'left:' + x + 'px', 'top:' + y + 'px',
+      'z-index:2147483100', 'min-width:150px',
+      'background:rgba(28,31,36,0.98)', 'color:#d7dbe0',
+      'border:1px solid #3a4048', 'border-radius:6px',
+      'box-shadow:0 6px 20px rgba(0,0,0,0.5)',
+      'padding:4px 0', 'font:12px system-ui,"Microsoft YaHei",sans-serif'
+    ].join(';');
+
+    function addItem(label, danger, fn) {
+      var it = document.createElement('div');
+      it.textContent = label;
+      it.style.cssText = [
+        'padding:6px 14px', 'cursor:pointer',
+        'color:' + (danger ? '#ff9e95' : '#d7dbe0')
+      ].join(';');
+      it.onmouseenter = function () { it.style.background = '#333a43'; };
+      it.onmouseleave = function () { it.style.background = 'transparent'; };
+      it.onclick = function (ev) {
+        ev.stopPropagation();
+        closeFoldMenu();
+        fn();
+      };
+      m.appendChild(it);
+    }
+
+    addItem(folded ? '展开' : '折叠', false, function () {
+      window.smPdfToggleBand(pageNum, idx);
+    });
+    addItem('删除折叠', true, function () {
+      window.smPdfDeleteBand(pageNum, idx);
+    });
+
+    (document.body || document.documentElement).appendChild(m);
+    foldMenu = m;
+    setTimeout(function () {
+      document.addEventListener('mousedown', function once(ev2) {
+        if (foldMenu && !m.contains(ev2.target)) closeFoldMenu();
+        document.removeEventListener('mousedown', once, true);
+      }, true);
+    }, 0);
+  }
+
+  /** 登记一条「已展开」的折叠记录（只画细标记，不压缩） */
+  window.smPdfAddExpanded = function (pageNum, ry, rh) {
+    var arr = pageFolds[pageNum] || (pageFolds[pageNum] = []);
+    arr.push({ ry: ry, rh: rh, folded: false });
+    arr.sort(function (a, b) { return a.ry - b.ry; });
+    var p = pages[pageNum - 1];
+    if (p) { p.rendered = false; p.rendering = false; renderPage(pageNum - 1); }
+  };
+
+  /** 切换某一条折叠（展开 ↔ 折叠），并持久化 */
+  window.smPdfToggleBand = function (pageNum, idx) {
+    var arr = pageFolds[pageNum];
+    if (!arr || !arr[idx]) return;
+    var f = arr[idx];
+    f.folded = (f.folded === false);
+    var p = pages[pageNum - 1];
+    if (p) { p.rendered = false; p.rendering = false; renderPage(pageNum - 1); }
+    try {
+      window.cefQuery({
+        request: JSON.stringify({
+          kind: 'bandToggled', page: pageNum,
+          ry: f.ry, rh: f.rh, folded: f.folded
+        }),
+        onSuccess: function () { }, onFailure: function () { }
+      });
+    } catch (e) { }
+  };
+
+  /** 删除某一条折叠（右键菜单「删除折叠」） */
+  window.smPdfDeleteBand = function (pageNum, idx) {
+    var arr = pageFolds[pageNum];
+    if (!arr || !arr[idx]) return;
+    var f = arr.splice(idx, 1)[0];
+    var p = pages[pageNum - 1];
+    if (p) { p.rendered = false; p.rendering = false; renderPage(pageNum - 1); }
+    try {
+      window.cefQuery({
+        request: JSON.stringify({ kind: 'bandDeleted', page: pageNum, ry: f.ry }),
+        onSuccess: function () { }, onFailure: function () { }
+      });
+    } catch (e) { }
+  };
   /** PDF：把某一页的某段纵向区间折起来（页面高度会真的变矮） */
   window.smPdfFoldBand = function (pageNum, ry, rh) {
     var arr = pageFolds[pageNum] || (pageFolds[pageNum] = []);
-    arr.push({ ry: ry, rh: rh });
+    arr.push({ ry: ry, rh: rh, folded: true });
     arr.sort(function (a, b) { return a.ry - b.ry; });
     var p = pages[pageNum - 1];
     if (p) {
@@ -556,7 +672,8 @@
 
   /** 某页当前的折叠区间（供区域边框做坐标映射） */
   window.smPdfFoldMap = function (pageNum) {
-    return (pageFolds[pageNum] || []).slice().sort(function (a, b) { return a.ry - b.ry; });
+    return (pageFolds[pageNum] || []).filter(function (f) { return f.folded !== false; })
+      .slice().sort(function (a, b) { return a.ry - b.ry; });
   };
 
   /** 当前页号（区域摘录要记录） */

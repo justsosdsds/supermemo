@@ -98,6 +98,11 @@ internal class ReaderSession(
         backend.onFoldChanged = { payload -> controller.handleFoldChanged(payload) }
         backend.onBandFoldChanged = { payload -> controller.handleBandFoldChanged(payload) }
         backend.onBandUnfolded = { payload -> controller.handleBandUnfolded(payload) }
+        backend.onBandToggled = { payload -> controller.handleBandToggled(payload) }
+        backend.onBandDeleted = { payload -> controller.handleBandDeleted(payload) }
+        controller.onFoldBandState = { page, ry, rh, folded ->
+            runCatching { backend.foldBand(page, ry, rh, folded) }
+        }
         controller.onFoldBand = { page, ry, rh -> runCatching { backend.foldBand(page, ry, rh) } }
         controller.onRefreshRegions = {
             runCatching { applyRegionMarkers(currentSlot) }

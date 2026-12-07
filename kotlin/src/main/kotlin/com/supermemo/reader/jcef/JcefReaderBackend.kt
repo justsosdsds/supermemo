@@ -220,6 +220,10 @@ class JcefReaderBackend(
     /** PDF/图片的纵向区间折叠变化（page / ry / rh） */
     @Volatile var onBandFoldChanged: ((String) -> Unit)? = null
 
+    /** 折叠状态切换（展开 ↔ 折叠） */
+    @Volatile var onBandToggled: ((String) -> Unit)? = null
+    /** 右键菜单「删除折叠」 */
+    @Volatile var onBandDeleted: ((String) -> Unit)? = null
     /** 用户点了折缝条要展开某一条 */
     @Volatile var onBandUnfolded: ((String) -> Unit)? = null
 
@@ -271,12 +275,15 @@ class JcefReaderBackend(
     }
 
     /** PDF/图片：折叠一段纵向区间（比例） */
-    fun foldBand(pageNum: Int, ry: Double, rh: Double) {
+    fun foldBand(pageNum: Int, ry: Double, rh: Double, folded: Boolean = true) {
         val br = browser ?: return
         runCatching {
             br.executeJavaScript(
                 // page>0 = PDF，走分段渲染（页面真的变矮）；page=0 = 图片，用遮盖条
-                (if (pageNum > 0) "window.smPdfFoldBand && window.smPdfFoldBand(" else "window.smFoldBand && window.smFoldBand(") + pageNum + "," + ry + "," + rh + ");",
+                (if (pageNum > 0)
+                    (if (folded) "window.smPdfFoldBand && window.smPdfFoldBand("
+                     else "window.smPdfAddExpanded && window.smPdfAddExpanded(")
+                 else "window.smFoldBand && window.smFoldBand(") + pageNum + "," + ry + "," + rh + ");",
                 "", 0
             )
         }
@@ -593,6 +600,16 @@ class JcefReaderBackend(
                                 lastReading = it
                                 onReading?.invoke(it)
                             }
+                            callback?.success("ok")
+                            return true
+                        }
+                        "bandToggled" -> {
+                            onBandToggled?.invoke(request)
+                            callback?.success("ok")
+                            return true
+                        }
+                        "bandDeleted" -> {
+                            onBandDeleted?.invoke(request)
                             callback?.success("ok")
                             return true
                         }
